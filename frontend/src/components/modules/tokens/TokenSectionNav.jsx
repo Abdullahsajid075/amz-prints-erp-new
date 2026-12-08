@@ -14,7 +14,7 @@ export default function TokenSectionNav() {
         to="/tokens"
         end
         className={cls}
-        style={({ isActive }) => ({ backgroundColor: isActive ? '#ff6d00' : undefined })}
+        style={({ isActive }) => ({ backgroundColor: isActive ? '#c84208' : undefined })}
         data-testid="token-tab-booking"
       >
         <Ticket className="h-4 w-4" />
@@ -23,7 +23,7 @@ export default function TokenSectionNav() {
       <NavLink
         to="/tokens/counter"
         className={cls}
-        style={({ isActive }) => ({ backgroundColor: isActive ? '#0747a3' : undefined })}
+        style={({ isActive }) => ({ backgroundColor: isActive ? '#24211e' : undefined })}
         data-testid="token-tab-screen"
       >
         <Monitor className="h-4 w-4" />

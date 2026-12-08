@@ -6,7 +6,7 @@ import { formatCurrency } from '@/utils/helpers';
 import { Calculator, Plus } from 'lucide-react';
 
 /** Quick POS line calculator: piece rate or size-based (mm → sq ft). */
-export default function POSCalculator({ accent = '#ff6d00', onAdd }) {
+export default function POSCalculator({ accent = '#c84208', onAdd }) {
   const [name, setName] = useState('Custom print');
   const [qty, setQty] = useState('1');
   const [widthMm, setWidthMm] = useState('');

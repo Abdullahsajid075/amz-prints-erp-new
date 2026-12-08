@@ -99,7 +99,7 @@ const normalizeEmployee = (e) => ({
 
 const Employees = () => {
   const { primary, company } = useBrand();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');

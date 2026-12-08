@@ -18,7 +18,7 @@ const TOKEN_KEY = 'amz_customer_portal_token';
 
 export default function CustomerPortal() {
   const { company, primary } = useBrand();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
   const [params] = useSearchParams();
   const qrCustomerId = params.get('c') || params.get('cid') || '';
   const qrRef = useRef(null);
@@ -113,7 +113,7 @@ export default function CustomerPortal() {
         <div className="max-w-md mx-auto">
           <div className="text-center mb-6">
             <p className="text-[10px] uppercase tracking-[0.18em] font-bold" style={{ color: accent }}>Customer portal</p>
-            <h1 className="text-2xl font-bold mt-1" style={{ color: '#0747a3' }}>{company?.name || 'AMZ Prints'}</h1>
+            <h1 className="text-2xl font-bold mt-1" style={{ color: '#24211e' }}>{company?.name || 'AMZ Prints'}</h1>
             <p className="text-sm text-slate-500 mt-1">Login required to view ledger, card, and QR profile.</p>
             {qrCustomerId && (
               <p className="text-xs text-amber-700 mt-2 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
@@ -156,7 +156,7 @@ export default function CustomerPortal() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[10px] uppercase tracking-[0.16em] font-bold" style={{ color: accent }}>Verified account</p>
-            <h1 className="text-2xl font-bold" style={{ color: '#0747a3' }}>{customer?.name || 'Customer'}</h1>
+            <h1 className="text-2xl font-bold" style={{ color: '#24211e' }}>{customer?.name || 'Customer'}</h1>
             <p className="text-sm text-slate-500">ID {customer?.customerCode || customer?.id}</p>
           </div>
           <Button variant="outline" onClick={logout}><LogOut className="h-4 w-4 mr-1" />Logout</Button>
@@ -174,7 +174,7 @@ export default function CustomerPortal() {
           <CardHeader><CardTitle className="text-base flex items-center gap-2"><IdCard className="h-4 w-4" />Customer card &amp; QR</CardTitle></CardHeader>
           <CardContent className="flex flex-col sm:flex-row gap-6 items-start">
             <div ref={qrRef} className="bg-white p-3 border rounded-xl">
-              <QRCodeCanvas value={portalLink} size={148} level="M" includeMargin fgColor="#0747a3" bgColor="#ffffff" />
+              <QRCodeCanvas value={portalLink} size={148} level="M" includeMargin fgColor="#24211e" bgColor="#ffffff" />
             </div>
             <div className="space-y-2 text-sm">
               <p>QR opens this portal. A matching login is required — private balances are never public.</p>

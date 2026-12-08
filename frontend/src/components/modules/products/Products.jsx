@@ -432,7 +432,7 @@ const Products = () => {
               <RefreshCw className={`h-4 w-4 mr-1.5 ${publishing ? 'animate-spin' : ''}`} />
               {publishing ? 'Pushing…' : 'Push to website'}
             </Button>
-            <Button onClick={openCreateDialog} style={{ backgroundColor: '#ff6d00' }} className="text-white h-9 rounded-xl" data-testid="add-product-button">
+            <Button onClick={openCreateDialog} style={{ backgroundColor: '#c84208' }} className="text-white h-9 rounded-xl" data-testid="add-product-button">
               <Plus className="h-4 w-4 mr-1.5" />
               Add
             </Button>
@@ -452,7 +452,7 @@ const Products = () => {
                 type="button"
                 size="sm"
                 variant={typeFilter === tab.value ? 'default' : 'outline'}
-                style={typeFilter === tab.value ? { backgroundColor: '#ff6d00' } : undefined}
+                style={typeFilter === tab.value ? { backgroundColor: '#c84208' } : undefined}
                 className={`h-7 text-xs rounded-lg ${typeFilter === tab.value ? 'text-white' : ''}`}
                 onClick={() => setTypeFilter(tab.value)}
               >
@@ -499,7 +499,7 @@ const Products = () => {
             <div className="text-center py-10">
               <Package className="h-8 w-8 mx-auto text-slate-300 mb-2" />
               <p className="text-sm text-slate-500 mb-3">No items yet.</p>
-              <Button onClick={openCreateDialog} style={{ backgroundColor: '#ff6d00' }} className="text-white h-8 text-sm rounded-xl">
+              <Button onClick={openCreateDialog} style={{ backgroundColor: '#c84208' }} className="text-white h-8 text-sm rounded-xl">
                 <Plus className="h-3.5 w-3.5 mr-1" />Add first
               </Button>
             </div>
@@ -534,7 +534,7 @@ const Products = () => {
                       )}
                     </div>
                     <div className="p-3 space-y-1.5">
-                      <p className="text-sm font-semibold leading-snug line-clamp-2 min-h-[2.5rem]" style={{ color: '#0747a3' }}>
+                      <p className="text-sm font-semibold leading-snug line-clamp-2 min-h-[2.5rem]" style={{ color: '#24211e' }}>
                         {product.name}
                       </p>
                       <div className="flex flex-wrap gap-1">
@@ -562,14 +562,14 @@ const Products = () => {
                         ) : null}
                       </div>
                       {Number(product.salePrice) > 0 ? (
-                        <p className="text-base font-bold" style={{ color: '#ff6d00' }}>
+                        <p className="text-base font-bold" style={{ color: '#c84208' }}>
                           <span className="text-gray-400 text-xs font-medium line-through mr-1.5">
                             {formatCurrency(product.basePrice ?? product.rate ?? 0)}
                           </span>
                           {formatCurrency(product.salePrice)}
                         </p>
                       ) : (
-                        <p className="text-base font-bold" style={{ color: '#ff6d00' }}>
+                        <p className="text-base font-bold" style={{ color: '#c84208' }}>
                           {formatCurrency(product.basePrice ?? product.rate ?? 0)}
                         </p>
                       )}
@@ -630,7 +630,7 @@ const Products = () => {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="product-dialog">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold" style={{ color: '#0747a3' }}>
+            <DialogTitle className="text-xl font-bold" style={{ color: '#24211e' }}>
               {editingProduct ? (isService ? 'Edit Service' : 'Edit Product') : (isService ? 'Add Service' : 'Add Product')}
             </DialogTitle>
             <DialogDescription>
@@ -1083,7 +1083,7 @@ const Products = () => {
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
                 <X className="h-4 w-4 mr-1" />Cancel
               </Button>
-              <Button type="submit" style={{ backgroundColor: '#ff6d00' }} className="text-white" disabled={saving || imageBusy}>
+              <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving || imageBusy}>
                 <Save className="h-4 w-4 mr-1" />
                 {saving ? 'Saving…' : 'Save'}
               </Button>

@@ -21,7 +21,7 @@ const PublicOrderTracking = () => {
   const { code: routeCode } = useParams();
   const navigate = useNavigate();
   const { company, primary } = useBrand();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
 
   const [query, setQuery] = useState(routeCode || '');
   const [order, setOrder] = useState(null);
@@ -129,7 +129,7 @@ const PublicOrderTracking = () => {
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <h1 className="text-lg font-bold truncate" style={{ color: '#0747a3' }}>{companyName}</h1>
+            <h1 className="text-lg font-bold truncate" style={{ color: '#24211e' }}>{companyName}</h1>
             <p className="text-xs text-gray-500">Order Tracking · No login required</p>
           </div>
           <Link
@@ -146,7 +146,7 @@ const PublicOrderTracking = () => {
           <div className="h-1.5" style={{ backgroundColor: accent }} />
           <div className="p-5 sm:p-6 space-y-4">
             <div>
-              <h2 className="text-2xl font-bold" style={{ color: '#0747a3' }}>Track your order</h2>
+              <h2 className="text-2xl font-bold" style={{ color: '#24211e' }}>Track your order</h2>
               <p className="text-sm text-gray-600 mt-1">
                 Enter Order ID or Tracking Number.
               </p>
@@ -192,7 +192,7 @@ const PublicOrderTracking = () => {
                   <User className="h-5 w-5 shrink-0" style={{ color: accent }} />
                   <div className="min-w-0">
                     <p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold">Customer</p>
-                    <p className="text-xl font-bold truncate" style={{ color: '#0747a3' }}>
+                    <p className="text-xl font-bold truncate" style={{ color: '#24211e' }}>
                       {order.customerName || '—'}
                     </p>
                   </div>
@@ -237,7 +237,7 @@ const PublicOrderTracking = () => {
                       <li
                         key={`${name}-${i}`}
                         className="rounded-xl bg-gray-50 border border-gray-100 px-4 py-3 text-sm font-semibold"
-                        style={{ color: '#0747a3' }}
+                        style={{ color: '#24211e' }}
                       >
                         {name}
                       </li>

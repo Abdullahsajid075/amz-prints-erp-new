@@ -32,13 +32,13 @@ const PIPELINE = [
 ];
 
 const QUICK_ACTIONS = [
-  { label: 'New Order', path: '/orders/new', module: 'orders', icon: Plus, tint: '#ff6d00' },
-  { label: 'Token', path: '/tokens', module: 'tokens', icon: Ticket, tint: '#0EA5E9' },
-  { label: 'POS Sale', path: '/pos', module: 'pos', icon: Store, tint: '#10B981' },
-  { label: 'Quotation', path: '/quotations/new', module: 'quotations', icon: FileText, tint: '#8B5CF6' },
-  { label: 'Invoice', path: '/invoices/new', module: 'invoices', icon: FileSpreadsheet, tint: '#F59E0B' },
-  { label: 'Customer', path: '/customers', module: 'customers', icon: Users, tint: '#64748B' },
-  { label: 'Cost Calc', path: '/calculator', module: 'calculator', icon: Calculator, tint: '#0D9488' },
+  { label: 'New Order', path: '/orders/new', module: 'orders', icon: Plus, tint: '#c84208' },
+  { label: 'Token', path: '/tokens', module: 'tokens', icon: Ticket, tint: '#3c312a' },
+  { label: 'POS Sale', path: '/pos', module: 'pos', icon: Store, tint: '#3c312a' },
+  { label: 'Quotation', path: '/quotations/new', module: 'quotations', icon: FileText, tint: '#3c312a' },
+  { label: 'Invoice', path: '/invoices/new', module: 'invoices', icon: FileSpreadsheet, tint: '#3c312a' },
+  { label: 'Customer', path: '/customers', module: 'customers', icon: Users, tint: '#3c312a' },
+  { label: 'Cost Calc', path: '/calculator', module: 'calculator', icon: Calculator, tint: '#3c312a' },
 ];
 
 function greetingForHour(h) {
@@ -115,7 +115,7 @@ const Overview = () => {
   const navigate = useNavigate();
   const { user, canAccessModule } = useAuth();
   const { primary } = useBrand();
-  const brand = primary || '#ff6d00';
+  const brand = primary || '#c84208';
 
   const quickActions = useMemo(
     () => QUICK_ACTIONS.filter((a) => canAccessModule(a.module)),
@@ -349,10 +349,10 @@ const Overview = () => {
   const canSeeAccounts = canAccessModule('accounts');
 
   const documentTiles = [
-    { key: 'quotations', testId: 'stat-total-quotations', label: 'Quotations', value: stats.totalQuotations || 0, icon: FileText, tint: '#8B5CF6', module: 'quotations' },
+    { key: 'quotations', testId: 'stat-total-quotations', label: 'Quotations', value: stats.totalQuotations || 0, icon: FileText, tint: '#493b31', module: 'quotations' },
     { key: 'orders', testId: 'stat-total-orders', label: 'Orders', value: stats.totalOrders || 0, sub: `${stats.pendingOrders || 0} in pipeline`, icon: ShoppingCart, tint: brand, module: 'orders' },
-    { key: 'invoices', testId: 'stat-total-invoices', label: 'Invoices', value: stats.totalInvoices || 0, icon: FileSpreadsheet, tint: '#0EA5E9', module: 'invoices' },
-    { key: 'customers', testId: 'stat-customers', label: 'Customers', value: stats.activeCustomers || 0, icon: Users, tint: '#64748B', module: 'customers' },
+    { key: 'invoices', testId: 'stat-total-invoices', label: 'Invoices', value: stats.totalInvoices || 0, icon: FileSpreadsheet, tint: '#493b31', module: 'invoices' },
+    { key: 'customers', testId: 'stat-customers', label: 'Customers', value: stats.activeCustomers || 0, icon: Users, tint: '#493b31', module: 'customers' },
   ].filter((t) => canAccessModule(t.module));
 
   const financeTiles = [
@@ -380,15 +380,7 @@ const Overview = () => {
         </div>
       )}
       {/* Command hero — ink + brand accent */}
-      <div
-        className="relative overflow-hidden rounded-2xl text-white shadow-[0_16px_40px_rgba(28,36,48,0.18)]"
-        style={{
-          background: `
-            radial-gradient(720px 300px at 8% -10%, ${brand}73, transparent 58%),
-            linear-gradient(148deg, #05357c 0%, #0747a3 42%, #042a63 100%)
-          `,
-        }}
-      >
+      <div className="erp-overview-hero">
         <div className="relative p-5 sm:p-6">
           <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-5">
             <div className="min-w-0">
@@ -405,7 +397,7 @@ const Overview = () => {
             {canSeeOrders && (
               <div className="flex flex-col gap-2 sm:items-stretch">
                 <form onSubmit={handleJump} className="flex gap-2">
-                  <div className="relative flex-1 min-w-[200px]">
+                  <div className="relative flex-1 min-w-0">
                     <Search
                       className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 pointer-events-none"
                       style={{ color: brand }}
@@ -415,13 +407,12 @@ const Overview = () => {
                       value={jumpQuery}
                       onChange={(e) => setJumpQuery(e.target.value)}
                       placeholder="Find order / tracking / customer"
-                      className="pl-9 h-10 w-full sm:w-[260px] bg-white border-0 text-ink placeholder:text-slate-400 shadow-sm rounded-xl"
+                      className="pl-9 h-10 w-full bg-white border-0 text-ink placeholder:text-slate-400 shadow-sm rounded-xl"
                     />
                   </div>
                   <Button
                     type="submit"
-                    className="h-10 shrink-0 bg-white font-bold shadow-sm rounded-xl"
-                    style={{ color: brand }}
+                    className="h-10 shrink-0 bg-[var(--erp-orange-highlight)] text-[#241208] font-bold shadow-sm rounded-xl"
                   >
                     Go
                   </Button>
@@ -441,7 +432,7 @@ const Overview = () => {
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="h-7 text-[11px] px-2 rounded-lg"
+                          className="h-7 text-[11px] px-2 rounded-lg text-ink"
                           disabled={loading}
                           onClick={() => {
                             const next = datePresets()[p.key];
@@ -459,7 +450,7 @@ const Overview = () => {
                         type="date"
                         value={dateRange.from}
                         onChange={(e) => setDateRange({ ...dateRange, from: e.target.value })}
-                        className="h-9 w-[148px] border-slate-200 bg-white text-ink [color-scheme:light] rounded-lg"
+                        className="h-9 w-[130px] sm:w-[148px] border-slate-200 bg-white text-ink [color-scheme:light] rounded-lg"
                         data-testid="date-from-input"
                       />
                     </label>
@@ -469,7 +460,7 @@ const Overview = () => {
                         type="date"
                         value={dateRange.to}
                         onChange={(e) => setDateRange({ ...dateRange, to: e.target.value })}
-                        className="h-9 w-[148px] border-slate-200 bg-white text-ink [color-scheme:light] rounded-lg"
+                        className="h-9 w-[130px] sm:w-[148px] border-slate-200 bg-white text-ink [color-scheme:light] rounded-lg"
                         data-testid="date-to-input"
                       />
                     </label>
@@ -488,6 +479,7 @@ const Overview = () => {
                     onClick={fetchOverviewData}
                     className="h-10 w-10 shrink-0 bg-white hover:bg-white/90 shadow-sm rounded-xl"
                     style={{ color: brand }}
+                    aria-label="Refresh overview"
                     disabled={loading}
                     title="Refresh"
                   >
@@ -737,17 +729,17 @@ const Overview = () => {
                       <stop offset="100%" stopColor={brand} stopOpacity={0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" vertical={false} />
-                  <XAxis dataKey="month" stroke="#94A3B8" fontSize={12} tickLine={false} axisLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e8ded4" vertical={false} />
+                  <XAxis dataKey="month" stroke="#83766a" fontSize={12} tickLine={false} axisLine={false} />
                   <YAxis
-                    stroke="#94A3B8"
+                    stroke="#83766a"
                     fontSize={12}
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={(v) => `Rs ${(v / 1000).toFixed(0)}k`}
                   />
                   <Tooltip
-                    contentStyle={{ background: '#1F2937', border: 'none', borderRadius: 8, color: '#fff' }}
+                    contentStyle={{ background: '#2a231e', border: 'none', borderRadius: 8, color: '#fff' }}
                     formatter={(v, name) => (name === 'sales' ? formatCurrency(v) : v)}
                   />
                   <Area type="monotone" dataKey="sales" stroke={brand} strokeWidth={2.5} fill="url(#dashSalesFill)" />
@@ -762,7 +754,7 @@ const Overview = () => {
             ) : (
               <ResponsiveContainer width="100%" height={280}>
                 <BarChart data={chartData.orderStatus} layout="vertical" margin={{ left: 8, right: 8 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" horizontal={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e8ded4" horizontal={false} />
                   <XAxis type="number" hide />
                   <YAxis
                     type="category"
@@ -772,7 +764,7 @@ const Overview = () => {
                     tickLine={false}
                     axisLine={false}
                   />
-                  <Tooltip contentStyle={{ background: '#1F2937', border: 'none', borderRadius: 8, color: '#fff' }} />
+                  <Tooltip contentStyle={{ background: '#2a231e', border: 'none', borderRadius: 8, color: '#fff' }} />
                   <Bar dataKey="value" fill={brand} radius={[0, 6, 6, 0]} barSize={14} />
                 </BarChart>
               </ResponsiveContainer>

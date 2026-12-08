@@ -18,7 +18,7 @@ import { toast } from 'sonner';
 const POSStatement = () => {
   const navigate = useNavigate();
   const { primary, company } = useBrand();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [from, setFrom] = useState('');
@@ -177,7 +177,7 @@ const POSStatement = () => {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={exportCsv}><FileSpreadsheet className="h-4 w-4 mr-1" />CSV</Button>
-            <Button className="text-[#1a0f08] font-bold" style={{ background: 'linear-gradient(135deg,#f4c56a,#ff6d00)' }} onClick={printStatement}>
+            <Button className="text-[#1a0f08] font-bold" style={{ background: 'linear-gradient(135deg,#f4c56a,#c84208)' }} onClick={printStatement}>
               <Printer className="h-4 w-4 mr-1" />Print
             </Button>
           </div>
@@ -199,7 +199,7 @@ const POSStatement = () => {
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
         <Card className="border-0 shadow-sm">
           <CardContent className="p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white" style={{ background: 'linear-gradient(135deg,#f4c56a,#ff6d00)' }}>
+            <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white" style={{ background: 'linear-gradient(135deg,#f4c56a,#c84208)' }}>
               <ShoppingBag className="h-5 w-5" />
             </div>
             <div>

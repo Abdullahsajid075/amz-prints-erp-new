@@ -32,7 +32,7 @@ const QuotationForm = ({ printMode = false }) => {
   const { quotationId } = useParams();
   const isEdit = !!quotationId;
   const { company, primary } = useBrand();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
 
   const [form, setForm] = useState({
     customerId: '',
@@ -368,7 +368,7 @@ const QuotationForm = ({ printMode = false }) => {
                 </div>
               )}
               <div>
-                <h2 className="text-xl font-bold" style={{ color: '#0747a3' }}>{company.name || 'AMZ Prints'}</h2>
+                <h2 className="text-xl font-bold" style={{ color: '#24211e' }}>{company.name || 'AMZ Prints'}</h2>
                 <p className="text-sm text-gray-600">{company.tagline}</p>
                 <p className="text-xs text-gray-500 mt-1">{[company.address, company.phone, company.email].filter(Boolean).join(' · ')}</p>
               </div>
@@ -396,7 +396,7 @@ const QuotationForm = ({ printMode = false }) => {
 
           <table className="w-full text-sm mb-6">
             <thead>
-              <tr style={{ backgroundColor: '#0747a3', color: '#fff' }}>
+              <tr style={{ backgroundColor: '#24211e', color: '#fff' }}>
                 <th className="text-left p-3">#</th>
                 <th className="text-left p-3">Description</th>
                 <th className="text-right p-3">Qty</th>
@@ -478,7 +478,7 @@ const QuotationForm = ({ printMode = false }) => {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <FileText className="h-5 w-5 shrink-0" style={{ color: accent }} />
-                <h1 className="text-xl sm:text-2xl font-bold truncate" style={{ color: '#0747a3' }}>
+                <h1 className="text-xl sm:text-2xl font-bold truncate" style={{ color: '#24211e' }}>
                   {isEdit ? 'Edit Quotation' : 'New Quotation'}
                 </h1>
               </div>

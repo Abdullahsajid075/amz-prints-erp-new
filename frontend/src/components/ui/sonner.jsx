@@ -17,7 +17,7 @@ const Toaster = ({
           title: "group-[.toast]:text-sm group-[.toast]:font-semibold",
           description: "group-[.toast]:text-slate-500",
           actionButton:
-            "group-[.toast]:bg-[#ff6d00] group-[.toast]:text-white",
+            "group-[.toast]:bg-[#c84208] group-[.toast]:text-white",
           cancelButton:
             "group-[.toast]:bg-slate-100 group-[.toast]:text-slate-600",
           success: "group-[.toaster]:border-emerald-200 group-[.toaster]:bg-emerald-50",

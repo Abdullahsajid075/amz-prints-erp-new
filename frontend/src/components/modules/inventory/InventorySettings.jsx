@@ -166,10 +166,10 @@ const InventorySettings = () => {
           <Button variant="outline" size="sm" onClick={() => navigate('/warehouse/inventory')}>
             <ArrowLeft className="h-4 w-4 mr-1" />Inventory
           </Button>
-          <h1 className="text-2xl font-bold mt-3" style={{ color: '#0747a3' }}>Product settings</h1>
+          <h1 className="text-2xl font-bold mt-3" style={{ color: '#24211e' }}>Product settings</h1>
           <p className="text-sm text-slate-500">Categories, materials, variations, stock rules, Inventory Mode, and POS sticker-roll tags.</p>
         </div>
-        <Button className="text-white" style={{ backgroundColor: '#ff6d00' }} onClick={save} disabled={saving}>
+        <Button className="text-white" style={{ backgroundColor: '#c84208' }} onClick={save} disabled={saving}>
           <Save className="h-4 w-4 mr-1" />{saving ? 'Saving…' : 'Save'}
         </Button>
       </div>
@@ -244,7 +244,7 @@ const InventorySettings = () => {
                 size="sm"
                 variant={active ? 'default' : 'outline'}
                 className={active ? 'text-white' : ''}
-                style={active ? { backgroundColor: '#ff6d00' } : undefined}
+                style={active ? { backgroundColor: '#c84208' } : undefined}
                 onClick={() => setTagCfg((c) => ({ ...c, widthMm: preset.widthMm, heightMm: preset.heightMm }))}
               >
                 {preset.label}
@@ -276,7 +276,7 @@ const InventorySettings = () => {
           <Button type="button" variant="outline" onClick={() => printChosen(chosen, { allowZeroStock: true })} disabled={!chosen.length}>
             <Printer className="h-4 w-4 mr-1" /> Print selected ({chosen.length})
           </Button>
-          <Button type="button" onClick={() => printChosen(products)} className="text-white" style={{ backgroundColor: '#ff6d00' }}>
+          <Button type="button" onClick={() => printChosen(products)} className="text-white" style={{ backgroundColor: '#c84208' }}>
             <Printer className="h-4 w-4 mr-1" /> Print all in-stock tags
           </Button>
         </div>

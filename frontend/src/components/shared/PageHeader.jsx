@@ -15,7 +15,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        'flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-1',
+        'erp-page-header flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3',
         className
       )}
       data-testid={testId}
@@ -26,7 +26,7 @@ export function PageHeader({
             {eyebrow}
           </p>
         ) : null}
-        <h2 className="font-display text-2xl font-bold text-ink tracking-tight truncate">
+        <h2 className="erp-page-title font-display font-bold text-ink tracking-tight">
           {title}
         </h2>
         {subtitle ? (

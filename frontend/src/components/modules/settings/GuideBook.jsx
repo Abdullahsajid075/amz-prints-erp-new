@@ -47,7 +47,7 @@ export default function GuideBook({ settings, onChange, primary }) {
       <Card className="overflow-hidden border-0 shadow-md">
         <div
           className="text-white p-5 sm:p-6"
-          style={{ background: `linear-gradient(135deg, #0747a3 0%, ${primary || '#ff6d00'} 100%)` }}
+          style={{ background: `linear-gradient(135deg, #24211e 0%, ${primary || '#c84208'} 100%)` }}
         >
           <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
             <div>

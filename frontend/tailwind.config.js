@@ -8,8 +8,8 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-        display: ['Outfit', '"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+        sans: ['"DM Sans"', 'system-ui', 'sans-serif'],
+        display: ['"Bricolage Grotesque"', '"DM Sans"', 'system-ui', 'sans-serif'],
       },
       borderRadius: {
         lg: 'var(--radius)',
@@ -51,19 +51,24 @@ module.exports = {
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
         ink: {
-          DEFAULT: '#0747a3',
-          soft: '#05357c',
+          DEFAULT: 'var(--ink)',
+          soft: 'var(--ink-soft)',
         },
         sidebar: {
           DEFAULT: 'var(--sidebar)',
-          foreground: '#F4F7FC',
-          muted: '#C5D4EE',
+          foreground: '#f9f3ec',
+          muted: '#c0b2a5',
           border: 'rgba(255,255,255,0.14)',
         },
         brand: {
           DEFAULT: 'var(--brand-primary)',
-          orange: '#ff6d00',
-          blue: '#0747a3',
+          orange: '#c84208',
+          graphite: '#24211e',
+        },
+        slate: {
+          50: '#f9f7f4', 100: '#f1ede8', 200: '#e6ded6', 300: '#d3c8bd',
+          400: '#9c9085', 500: '#71655b', 600: '#60544a', 700: '#493f37',
+          800: '#352d27', 900: '#241f1b', 950: '#171412',
         },
         chart: {
           '1': 'hsl(var(--chart-1))',

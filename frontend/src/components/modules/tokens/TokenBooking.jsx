@@ -440,7 +440,7 @@ const TokenBooking = () => {
     <div className="space-y-3" data-testid="token-booking">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold" style={{ color: '#0747a3' }}>Token</h1>
+          <h1 className="text-3xl font-bold" style={{ color: '#24211e' }}>Token</h1>
           <p className="text-sm text-gray-500 mt-1">1. Booking · 2. Screen · Call Next · voice: TOKEN PLEASE PROCEED TO THE COUNTER</p>
           <div className="mt-3">
             <TokenSectionNav />
@@ -456,7 +456,7 @@ const TokenBooking = () => {
           </Button>
           <Button
             className="text-white"
-            style={{ backgroundColor: '#ff6d00' }}
+            style={{ backgroundColor: '#c84208' }}
             onClick={() => callNext()}
             disabled={!nextWaiting}
             data-testid="booking-call-next"
@@ -486,7 +486,7 @@ const TokenBooking = () => {
           <CardTitle className="text-base">Current token status</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="rounded-xl p-4 text-white" style={{ background: 'linear-gradient(135deg, #0747a3 0%, #0a2f66 100%)' }}>
+          <div className="rounded-xl p-4 text-white" style={{ background: 'linear-gradient(135deg, #24211e 0%, #0a2f66 100%)' }}>
             <div className="text-xs uppercase tracking-[0.18em] opacity-80">Now serving</div>
             <div className="text-4xl font-bold mt-1" data-testid="booking-now-serving">{nowServing?.tokenNo || '—'}</div>
             {nowServing ? (
@@ -513,7 +513,7 @@ const TokenBooking = () => {
             {tableBoard.map((table) => (
               <div key={table.counterName} className="rounded-xl border p-3 bg-white">
                 <div className="text-xs uppercase tracking-wide text-gray-500">{table.counterName}</div>
-                <div className="text-2xl font-bold mt-1" style={{ color: '#ff6d00' }}>
+                <div className="text-2xl font-bold mt-1" style={{ color: '#c84208' }}>
                   {table.nowServing?.tokenNo || '—'}
                 </div>
                 <div className="text-xs text-gray-500 mt-1">
@@ -542,7 +542,7 @@ const TokenBooking = () => {
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Ticket className="h-5 w-5" style={{ color: '#ff6d00' }} />
+              <Ticket className="h-5 w-5" style={{ color: '#c84208' }} />
               New Token
             </CardTitle>
           </CardHeader>
@@ -639,7 +639,7 @@ const TokenBooking = () => {
                 type="submit"
                 disabled={loading}
                 className="text-white"
-                style={{ backgroundColor: '#ff6d00' }}
+                style={{ backgroundColor: '#c84208' }}
                 data-testid="token-book-submit"
               >
                 <Plus className="h-4 w-4 mr-2" />
@@ -660,7 +660,7 @@ const TokenBooking = () => {
               <>
                 <div className="rounded-xl p-4 text-center" style={{ backgroundColor: '#FFF4EE' }}>
                   <div className="text-xs uppercase tracking-wide text-gray-500">Token</div>
-                  <div className="text-4xl font-bold mt-1" style={{ color: '#ff6d00' }}>{lastToken.tokenNo}</div>
+                  <div className="text-4xl font-bold mt-1" style={{ color: '#c84208' }}>{lastToken.tokenNo}</div>
                   <div className="text-sm mt-2 text-gray-700">{lastToken.counterName}</div>
                   <div className="text-sm text-gray-600">{lastToken.customerName}</div>
                   <div className="text-sm text-gray-600">{lastToken.service}</div>
@@ -679,7 +679,7 @@ const TokenBooking = () => {
                   </Button>
                   <Button
                     className="text-white"
-                    style={{ backgroundColor: '#ff6d00' }}
+                    style={{ backgroundColor: '#c84208' }}
                     onClick={() => callToken(lastToken)}
                     data-testid="token-booking-call"
                   >
@@ -718,7 +718,7 @@ const TokenBooking = () => {
             <Button
               size="sm"
               variant={listFilter === 'today' ? 'default' : 'outline'}
-              style={listFilter === 'today' ? { backgroundColor: '#ff6d00' } : undefined}
+              style={listFilter === 'today' ? { backgroundColor: '#c84208' } : undefined}
               className={listFilter === 'today' ? 'text-white' : ''}
               onClick={() => setListFilter('today')}
             >
@@ -727,7 +727,7 @@ const TokenBooking = () => {
             <Button
               size="sm"
               variant={listFilter === 'all' ? 'default' : 'outline'}
-              style={listFilter === 'all' ? { backgroundColor: '#ff6d00' } : undefined}
+              style={listFilter === 'all' ? { backgroundColor: '#c84208' } : undefined}
               className={listFilter === 'all' ? 'text-white' : ''}
               onClick={() => setListFilter('all')}
             >
@@ -759,7 +759,7 @@ const TokenBooking = () => {
                 <tbody>
                   {tokens.map((t) => (
                     <tr key={t.id || t.tokenNo} className="border-b border-gray-100 hover:bg-orange-50/40">
-                      <td className="py-2.5 pr-3 font-bold" style={{ color: '#ff6d00' }}>{t.tokenNo}</td>
+                      <td className="py-2.5 pr-3 font-bold" style={{ color: '#c84208' }}>{t.tokenNo}</td>
                       <td className="py-2.5 pr-3">
                         <div className="font-medium">{t.customerName}</div>
                         <div className="text-xs text-gray-500">{t.customerPhone}</div>
