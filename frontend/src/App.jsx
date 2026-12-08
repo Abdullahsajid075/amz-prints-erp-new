@@ -46,6 +46,7 @@ import CustomerPortal from '@/components/modules/portal/CustomerPortal';
 import Tasks from '@/components/modules/tasks/Tasks';
 import Broadcasts from '@/components/modules/broadcasts/Broadcasts';
 import Acknowledgments from '@/components/modules/acknowledgments/Acknowledgments';
+import { LiveOrdersProvider } from '@/context/LiveOrdersContext';
 
 /**
  * App shell (Brand + Auth) only mounts for protected routes.
@@ -58,7 +59,9 @@ function AuthenticatedApp() {
         <NotificationProvider>
           <ProtectedRoute>
             <HomeLauncherProvider>
-              <MainLayout />
+              <LiveOrdersProvider>
+                <MainLayout />
+              </LiveOrdersProvider>
             </HomeLauncherProvider>
           </ProtectedRoute>
           <Toaster position="top-right" richColors closeButton />

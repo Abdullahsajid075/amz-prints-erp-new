@@ -25,6 +25,8 @@ export const dashboardAPI = {
 };
 
 export const ordersAPI = {
+  sync: (since) => gasRequest('GET', '/orders/sync', withToken({ params: { since } })),
+  getRevision: () => gasRequest('GET', '/orders/revision', withToken()),
   getAll: (params) => gasRequest('GET', '/orders', withToken({ params })),
   getById: (id) => gasRequest('GET', `/orders/${id}`, withToken()),
   create: (data) => syncing('orders')(gasRequest('POST', '/orders', withToken({ data }))),
@@ -66,6 +68,10 @@ export const employeesAPI = {
 };
 
 export const productsAPI = {
+  getInventory: () => gasRequest('GET', '/products/inventory', withToken()).catch((error) => {
+    if (error?.response?.status !== 404) throw error;
+    return productsAPI.getAll();
+  }),
   getAll: (params) => gasRequest('GET', '/products', withToken({ params })),
   getById: (id) => gasRequest('GET', `/products/${id}`, withToken()),
   create: (data) => gasRequest('POST', '/products', withToken({ data })),

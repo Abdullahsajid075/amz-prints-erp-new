@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { asApiList, buildDashboardFromLists, dashboardLooksEmpty } from '@/utils/dashboardFromLists';
 import { useAuth, getUserDisplayName } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
+import { useOrderSync } from '@/hooks/useOrderSync';
+import { useLiveOrderData } from '@/context/LiveOrdersContext';
 import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import InventoryModeTag from '@/components/modules/dashboard/InventoryModeTag';
 import { formatCurrency, formatDate, getStatusColor } from '@/utils/helpers';
@@ -143,17 +145,22 @@ const Overview = () => {
   const [loadError, setLoadError] = useState('');
   const [taskSummary, setTaskSummary] = useState(null);
 
-  const fetchOverviewDataWith = useCallback(async (range) => {
+  const overviewRequest = useRef(0);
+  const fetchOverviewDataWith = useCallback(async (range, background = false) => {
+    const request = ++overviewRequest.current;
     const from = range?.from || '';
     const to = range?.to || '';
-    setLoading(true);
-    setLoadError('');
+    if (!background) {
+      setLoading(true);
+      setLoadError('');
+    }
     const params = {};
     if (from) params.from = from;
     if (to) params.to = to;
 
     const applyBundle = (bundle) => {
-      if (!bundle?.stats) return false;
+      if (request !== overviewRequest.current || !bundle?.stats) return false;
+      setLoadError('');
       setStats((prev) => ({ ...prev, ...bundle.stats }));
       if (bundle.charts) setChartData(bundle.charts);
       setRecentOrders(Array.isArray(bundle.recentOrders) ? bundle.recentOrders : []);
@@ -180,12 +187,11 @@ const Overview = () => {
     // there is nothing left to do here. Only fall back to re-fetching every
     // list and recomputing client-side when bootstrap failed or returned
     // nothing usable.
-    const bootHasData = !dashboardLooksEmpty(bootBundle?.stats, bootBundle?.recentOrders);
-
+    if (request !== overviewRequest.current) return;
     try {
-      if (bootHasData) {
+      if (bootBundle) {
         applyBundle(bootBundle);
-      } else {
+      } else if (!background) {
         const [ordersRes, invRes, expRes, payRes, custRes, purchRes] = await Promise.all([
           ordersAPI.getAll().catch(() => null),
           invoicesAPI.getAll().catch(() => null),
@@ -204,9 +210,9 @@ const Overview = () => {
           from,
           to,
         });
+        if (request !== overviewRequest.current) return;
         const liveHasData = !dashboardLooksEmpty(live.stats, live.recentOrders);
         applyBundle(live);
-        if (!liveHasData && bootBundle) applyBundle(bootBundle);
         if (!liveHasData) {
           const msg = bootErr?.response?.data?.message
             || bootErr?.message
@@ -233,8 +239,21 @@ const Overview = () => {
     return fetchOverviewDataWith(dateRange);
   }, [dateRange, fetchOverviewDataWith]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { fetchOverviewData(); }, []);
+  const { enabled: liveOrdersEnabled, revision, error: orderSyncError } = useLiveOrderData();
+  const lastOverviewRevision = useRef(undefined);
+  useEffect(() => {
+    if (!liveOrdersEnabled || (revision === undefined && !orderSyncError)) return;
+    const next = revision ?? null;
+    if (next === lastOverviewRevision.current) return;
+    const background = lastOverviewRevision.current !== undefined;
+    lastOverviewRevision.current = next;
+    fetchOverviewDataWith(dateRange, background);
+  }, [liveOrdersEnabled, revision, orderSyncError, dateRange, fetchOverviewDataWith]);
+
+  useOrderSync(
+    (_, initial) => fetchOverviewDataWith(dateRange, !initial),
+    { enabled: !liveOrdersEnabled, revisionOnly: true, onError: fetchOverviewData }
+  );
 
   useEffect(() => {
     if (!canAccessModule('tasks')) {

@@ -153,6 +153,8 @@ export async function gasRequest(method, path, options = {}) {
     || apiPath === '/dashboard/stats'
     || apiPath === '/dashboard/charts'
     || apiPath === '/orders'
+    || apiPath === '/orders/sync'
+    || apiPath === '/orders/revision'
     || apiPath === '/invoices'
     || apiPath === '/payments'
     || apiPath === '/expenses'

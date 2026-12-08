@@ -1,5 +1,6 @@
 const { supabase } = require('../db');
-const { handleLogin, validateToken, sanitizeUser } = require('../lib/auth');
+const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache } = require('../lib/auth');
+const { loadOrderSync } = require('../lib/orderSync');
 const { id, today, nowTime, dateKey, num, truthy, send, sendError } = require('../lib/util');
 const { websiteCatalogSyncScript } = require('../lib/websiteCatalogSync');
 const { cachedRead, clearCache } = require('../lib/memoCache');
@@ -307,17 +308,20 @@ async function ensureWalkIn() {
  * products/settings/customers above.
  */
 async function getDashboardRawData() {
-  return cachedRead('dashboard:raw', async () => {
-    const [orders, customers, expenses, purchases, invoices, payments] = await Promise.all([
-      dbSelectSafe('orders', LEAN_ORDER_COLS),
-      dbSelectSafe('customers', 'id,phone,name,credit_balance'),
-      dbSelectSafe('expenses', LEAN_EXPENSE_COLS),
-      dbSelectSafe('purchases', LEAN_PURCHASE_COLS),
-      dbSelectSafe('invoices', LEAN_INVOICE_COLS),
-      dbSelectSafe('payments', LEAN_PAYMENT_COLS),
-    ]);
-    return { orders, customers, expenses, purchases, invoices, payments };
-  }, 20000);
+  const [orders, related] = await Promise.all([
+    cachedRead('dashboard:orders', () => dbSelectSafe('orders', LEAN_ORDER_COLS), 20000),
+    cachedRead('dashboard:related', async () => {
+      const [customers, expenses, purchases, invoices, payments] = await Promise.all([
+        dbSelectSafe('customers', 'id,phone,name,credit_balance'),
+        dbSelectSafe('expenses', LEAN_EXPENSE_COLS),
+        dbSelectSafe('purchases', LEAN_PURCHASE_COLS),
+        dbSelectSafe('invoices', LEAN_INVOICE_COLS),
+        dbSelectSafe('payments', LEAN_PAYMENT_COLS),
+      ]);
+      return { customers, expenses, purchases, invoices, payments };
+    }, 20000),
+  ]);
+  return { orders, ...related };
 }
 
 /**
@@ -644,7 +648,7 @@ async function markLinkedOrderReady(purchase, user) {
 
 async function withInvoiceMeta(apiOrder) {
   if (!apiOrder) return apiOrder;
-  const { data: invoices } = await supabase.from('invoices').select('*');
+  const { data: invoices } = await supabase.from('invoices').select('id,order_id,order_ids,invoice_no,share_token');
   const keys = [apiOrder.orderId, apiOrder.id].filter(Boolean).map(String);
   const inv = (invoices || []).find((row) => {
     const ids = collectOrderIds({}, row);
@@ -1968,7 +1972,7 @@ async function dispatch(req, res) {
         }
         const linesIn = Array.isArray(body.products) ? body.products : (Array.isArray(body.items) ? body.items : []);
         if (!linesIn.length) return sendError(res, 'Cart is empty', 400);
-        const { data: catalog } = await supabase.from('products').select('*');
+        const catalog = await dbSelect('products', 'id,name,product_type,rate,sale_price,status');
         const products = [];
         let subtotal = 0;
         for (const line of linesIn) {
@@ -2061,11 +2065,28 @@ async function dispatch(req, res) {
     }
 
     // Auth required
-    const user = await validateToken(token);
+    const orderSyncRead = method === 'GET' && (path === '/orders/sync' || path === '/orders/revision');
+    const user = await validateToken(token, orderSyncRead);
     if (!user) return sendError(res, 'Unauthorized', 401);
 
     if (method === 'GET' && path === '/auth/me') return send(res, sanitizeUser(user));
     if (method === 'POST' && path === '/auth/logout') return send(res, { success: true });
+
+    if (orderSyncRead) {
+      const rawCursor = req.query?.since;
+      if (rawCursor != null && (typeof rawCursor !== 'string' || !/^\d{1,18}$/.test(rawCursor))) {
+        return sendError(res, 'Invalid order revision', 400);
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
+      try {
+        return send(res, await loadOrderSync(rawCursor ?? null, path === '/orders/revision'));
+      } catch (error) {
+        if (['PGRST202', '42883'].includes(error?.code)) {
+          return sendError(res, 'Order sync migration is required', 404);
+        }
+        throw error;
+      }
+    }
 
     // Dashboard
     if (method === 'GET' && (path === '/dashboard/stats' || path === '/dashboard/bootstrap')) {
@@ -2347,6 +2368,7 @@ async function dispatch(req, res) {
           employee_id: body.employeeId || body.employee_id || '',
         };
         await supabase.from('users').insert(row);
+        clearSessionUserCache();
         return send(res, mapUser(row, true));
       }
       const uid = path.split('/')[2];
@@ -2363,11 +2385,13 @@ async function dispatch(req, res) {
         if (body.password) updates.password = body.password;
         Object.keys(updates).forEach((k) => updates[k] === undefined && delete updates[k]);
         await supabase.from('users').update(updates).eq('id', uid);
+        clearSessionUserCache();
         const { data } = await supabase.from('users').select('*').eq('id', uid).maybeSingle();
         return send(res, mapUser(data, true));
       }
       if (method === 'DELETE') {
         await supabase.from('users').delete().eq('id', uid);
+        clearSessionUserCache();
         return send(res, { success: true });
       }
     }
@@ -2704,6 +2728,18 @@ async function dispatch(req, res) {
     }
 
     if (path === '/products' || path.startsWith('/products/')) {
+      if (path === '/products/inventory' && method === 'GET') {
+        const products = await cachedRead('products:inventory', async () => {
+          const { data, error } = await supabase.from('products')
+            .select('id,name,category,product_type,track_inventory,stock,variations');
+          if (error) throw error;
+          return (data || []).map((row) => {
+            const { id, name, category, productType, trackInventory, stock, variations } = mapProduct(row);
+            return { id, name, category, productType, trackInventory, stock, variations };
+          });
+        }, 10000);
+        return send(res, products);
+      }
       if (path === '/products' && method === 'GET') {
         // Fetched from more than a dozen pages — POS, Orders, Invoices,
         // Purchases, Inventory, Quotations, the sidebar, etc. — often
@@ -2937,7 +2973,7 @@ async function dispatch(req, res) {
       if (method === 'GET') {
         const [{ data }, { data: invoices }] = await Promise.all([
           supabase.from('orders').select('*').order('created_at', { ascending: false }),
-          supabase.from('invoices').select('*'),
+          supabase.from('invoices').select('id,order_id,order_ids,invoice_no'),
         ]);
         const list = (data || []).filter((o) => String(o.doc_type || 'Order').toLowerCase() !== 'quotation');
         return send(res, list.map((o) => {
