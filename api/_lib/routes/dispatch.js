@@ -948,7 +948,7 @@ async function syncLinkedOrderBalances(invoice) {
       const { data: byCode } = await supabase.from('orders').select('*').eq('order_id', key).maybeSingle();
       order = byCode;
     }
-    if (!order) continue;
+    if (!order || (invoice.customer_id && order.customer_id && String(invoice.customer_id) !== String(order.customer_id))) continue;
     const total = num(order.total_amount);
     const nextBal = ids.length <= 1 ? due : Math.min(due, Math.max(0, total - num(order.advance_payment)));
     await supabase.from('orders').update({
@@ -1266,6 +1266,9 @@ async function applyCustomerReceipt(customer, body = {}, user) {
   const ref = body.invoiceId || body.invoice_id || body.linkedInvoiceId
     || body.linkedOrderId || body.orderId || body.order_id || body.reference || '';
   const target = await findInvoiceForCustomerRef(customer, ref);
+  if (target && String(target.customer_id || '') !== String(customer.id)) {
+    throw Object.assign(new Error('The referenced invoice belongs to a different customer or has no customer assigned'), { statusCode: 400 });
+  }
   const queue = [];
   if (target && invoiceRemaining(target) > 0.009) queue.push(target);
   else {
@@ -1279,7 +1282,7 @@ async function applyCustomerReceipt(customer, body = {}, user) {
     const due = invoiceRemaining(inv);
     const use = Math.min(left, due);
     if (!(use > 0)) continue;
-    const result = await recordInvoicePayment(inv.id, { ...body, amount: use }, user);
+    const result = await recordInvoicePayment(inv.id, { ...body, amount: use, customerId: customer.id }, user);
     applied.push(result);
     left = Math.max(0, left - use);
   }
@@ -1341,6 +1344,9 @@ async function recordInvoicePayment(invoiceId, body = {}, user) {
     inv = byNo;
   }
   if (!inv) throw new Error('Invoice not found');
+  if (body.customerId && String(inv.customer_id || '') !== String(body.customerId)) {
+    throw Object.assign(new Error('The invoice does not match the payment customer'), { statusCode: 400 });
+  }
   const totalDue = num(inv.total);
   const paidBefore = num(inv.paid);
   const balanceBefore = Math.max(0, totalDue - paidBefore);
@@ -2537,24 +2543,36 @@ async function dispatch(req, res) {
       if (parts[2] === 'allocate' && method === 'POST') {
         const { data: customer } = await supabase.from('customers').select('*').eq('id', cid).maybeSingle();
         if (!customer) return sendError(res, 'Customer not found', 404);
-        const allocations = Array.isArray(body.allocations) ? body.allocations : [];
+        const allocations = (Array.isArray(body.allocations) ? body.allocations : [])
+          .map((item) => ({ invoiceId: item.invoiceId || item.invoice_id, amount: num(item.amount) }))
+          .filter((item) => item.amount > 0);
         if (!allocations.length) return sendError(res, 'Select at least one invoice to allocate', 400);
-        let { data: payment } = body.paymentId
+        const { data: payment } = body.paymentId
           ? await supabase.from('payments').select('*').eq('id', body.paymentId).maybeSingle()
           : { data: null };
         if (body.paymentId && !payment) return sendError(res, 'Payment not found', 404);
+        if (payment && (String(payment.customer_id || '') !== String(cid)
+          || payment.type !== 'inflow' || payment.category !== 'Customer Credit')) {
+          return sendError(res, 'Select an unallocated receipt belonging to this customer', 400);
+        }
         const remainingStart = payment ? num(payment.balance_due != null ? payment.balance_due : payment.amount) : num(customer.credit_balance);
-        const wanted = allocations.reduce((s, a) => s + num(a.amount), 0);
+        const wanted = allocations.reduce((sum, item) => sum + item.amount, 0);
         if (wanted > remainingStart + 0.009) return sendError(res, 'Allocated amount exceeds available payment', 400);
+        const invoiceIds = allocations.map((item) => item.invoiceId);
+        if (invoiceIds.some((invoiceId) => !invoiceId) || new Set(invoiceIds).size !== invoiceIds.length) {
+          return sendError(res, 'Select each invoice once', 400);
+        }
+        const { data: invoiceRows, error: invoiceError } = await supabase.from('invoices').select('*')
+          .eq('customer_id', cid).in('id', invoiceIds);
+        if (invoiceError) throw invoiceError;
+        if (invoiceRows.length !== invoiceIds.length) return sendError(res, 'All invoices must belong to this customer', 400);
+        const invoicesById = new Map(invoiceRows.map((invoice) => [String(invoice.id), invoice]));
         const results = [];
         let remaining = remainingStart;
         for (const item of allocations) {
-          const amt = num(item.amount);
-          if (!(amt > 0)) continue;
-          const { data: inv } = await supabase.from('invoices').select('*').eq('id', item.invoiceId || item.invoice_id).maybeSingle();
-          if (!inv || String(inv.customer_id) !== String(cid)) return sendError(res, 'Invoice does not belong to this customer', 400);
+          const inv = invoicesById.get(String(item.invoiceId));
           const due = Math.max(0, num(inv.total) - num(inv.paid));
-          const use = Math.min(amt, due, remaining);
+          const use = Math.min(item.amount, due, remaining);
           if (!(use > 0)) continue;
           const history = Array.isArray(inv.payment_history) ? [...inv.payment_history] : [];
           const payId = id('pay');
@@ -3167,6 +3185,9 @@ async function dispatch(req, res) {
         return send(res, await withInvoiceMeta(mapOrder(refreshed || existing)));
       }
       if (action === 'payment' && method === 'POST') {
+        if (body.customerId && existing.customer_id && String(existing.customer_id) !== String(body.customerId)) {
+          return sendError(res, 'The order does not match the payment customer', 400);
+        }
         if (String(existing.doc_type || '').toLowerCase() === 'quotation') {
           return sendError(res, 'Quotations are estimates only. Convert to an order before recording payment.', 400);
         }
@@ -3180,6 +3201,7 @@ async function dispatch(req, res) {
         }
         const invPayResult = await recordInvoicePayment(invoiceForPay.id, {
           ...body,
+          customerId: existing.customer_id || body.customerId,
           orderId: existing.order_id || existing.id,
         }, user);
         return send(res, invPayResult);
@@ -3783,7 +3805,7 @@ async function dispatch(req, res) {
     return sendError(res, `Not found: ${path}`, 404);
   } catch (err) {
     console.error(err);
-    return sendError(res, err.message || String(err), 500);
+    return sendError(res, err.message || String(err), err.statusCode || 500);
   }
 }
 
