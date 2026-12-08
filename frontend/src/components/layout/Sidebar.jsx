@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useAuth } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
-import { ordersAPI, productsAPI, purchasesAPI, customersAPI } from '@/services/api';
+import { useLiveOrderData } from '@/context/LiveOrdersContext';
+import { productsAPI, purchasesAPI, customersAPI } from '@/services/api';
 import { isOpenOrder } from '@/utils/constants';
 import { buildPurchaseNeeds, buildLowQuantityAlerts } from '@/utils/purchaseNeeds';
 import { countOpenCrmQueries } from '@/utils/crmStages';
@@ -132,9 +133,9 @@ const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [openGroup, setOpenGroup] = useState('');
-  const [openOrderCount, setOpenOrderCount] = useState(0);
+  const { orders } = useLiveOrderData();
   const [openCrmCount, setOpenCrmCount] = useState(0);
-  const [ackCount, setAckCount] = useState(0);
+  const [ackData, setAckData] = useState(null);
   const accent = primary || '#ff6d00';
 
   const visibleGroups = useMemo(() => {
@@ -171,23 +172,27 @@ const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
     setOpenGroup(active ? active.path : '');
   }, [location.pathname, flatItems]);
 
+  const showOrders = canAccessModule('orders');
+  const showAcks = canAccessModule('acknowledgments');
+  const openOrderCount = useMemo(() => showOrders ? orders.filter(isOpenOrder).length : 0, [orders, showOrders]);
+  const ackCount = useMemo(() => showAcks && ackData
+    ? buildPurchaseNeeds({ orders, ...ackData }).length + buildLowQuantityAlerts({ products: ackData.products }).length
+    : 0, [orders, showAcks, ackData]);
+
   useEffect(() => {
-    if (!canAccessModule('orders')) {
-      setOpenOrderCount(0);
-      return undefined;
-    }
+    if (!showAcks) return undefined;
     let cancelled = false;
-    ordersAPI.getAll()
-      .then((res) => {
+    Promise.all([productsAPI.getInventory(), purchasesAPI.getAll().catch(() => ({ data: [] }))])
+      .then(([prodRes, poRes]) => {
         if (cancelled) return;
-        const list = Array.isArray(res.data) ? res.data : [];
-        setOpenOrderCount(list.filter(isOpenOrder).length);
-      })
-      .catch(() => {
-        if (!cancelled) setOpenOrderCount(0);
+        const products = Array.isArray(prodRes.data) ? prodRes.data : [];
+        const purchases = Array.isArray(poRes.data) ? poRes.data : [];
+        setAckData({ products, purchases });
+      }).catch(() => {
+        if (!cancelled) setAckData(null);
       });
     return () => { cancelled = true; };
-  }, [location.pathname, canAccessModule]);
+  }, [location.pathname, showAcks]);
 
   useEffect(() => {
     if (!canAccessModule('crm')) {
@@ -203,34 +208,6 @@ const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
       })
       .catch(() => {
         if (!cancelled) setOpenCrmCount(0);
-      });
-    return () => { cancelled = true; };
-  }, [location.pathname, canAccessModule]);
-
-  useEffect(() => {
-    if (!canAccessModule('acknowledgments')) {
-      setAckCount(0);
-      return undefined;
-    }
-    let cancelled = false;
-    Promise.all([
-      ordersAPI.getAll(),
-      productsAPI.getAll(),
-      purchasesAPI.getAll().catch(() => ({ data: [] })),
-    ])
-      .then(([ordRes, prodRes, poRes]) => {
-        if (cancelled) return;
-        setAckCount(
-          buildPurchaseNeeds({
-            orders: Array.isArray(ordRes.data) ? ordRes.data : [],
-            products: Array.isArray(prodRes.data) ? prodRes.data : [],
-            purchases: Array.isArray(poRes.data) ? poRes.data : [],
-          }).length
-          + buildLowQuantityAlerts({ products: Array.isArray(prodRes.data) ? prodRes.data : [] }).length
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setAckCount(0);
       });
     return () => { cancelled = true; };
   }, [location.pathname, canAccessModule]);

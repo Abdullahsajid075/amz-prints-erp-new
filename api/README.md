@@ -36,3 +36,13 @@ Then set frontend `REACT_APP_GAS_API_URL` to that project URL and redeploy.
 ## Hostinger (optional)
 
 Root `api`, start `server.js` / `npm start`, bind already uses `0.0.0.0`.
+
+## Live order updates
+
+Run [the order sync migration](./migrations/2026-12-08-order-sync.sql) once in the
+existing Supabase project's SQL Editor before deploying the updated API and
+frontend. It adds an order revision and records IDs changed by order and invoice
+writes. Visible ERP tabs share one order list across Orders, the sidebar, the launcher,
+and Overview. Orders are loaded once, then the list screens receive changed and
+deleted rows. The API uses its existing server-only Supabase key for these
+checks.

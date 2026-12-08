@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -19,8 +19,8 @@ import PageHeader from '@/components/shared/PageHeader';
 import { openWhatsAppChat, fillTemplate, buildTemplateVars, resolveWhatsAppTemplate, notifyOrderEvent } from '@/services/notifications';
 import { orderIsDeliveredWithBalance, openUrduBalanceWhatsApp } from '@/utils/customerHelpers';
 import { finishPaymentRecording } from '@/utils/paymentActions';
-import { onDataChanged } from '@/utils/crossTabSync';
-import { Plus, Search, Eye, Edit, Copy, Trash2, User, Phone, Mail, MapPin, Calendar, Package, FileText, X, Printer, Receipt, Truck, Link2, Bell, StickyNote, Wallet, Link, Globe, CheckCircle2 } from 'lucide-react';
+import { useLiveOrderData } from '@/context/LiveOrdersContext';
+import { Plus, Search, RefreshCw, Eye, Edit, Copy, Trash2, User, Phone, Mail, MapPin, Calendar, Package, FileText, X, Printer, Receipt, Truck, Link2, Bell, StickyNote, Wallet, Link, Globe, CheckCircle2 } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 
@@ -78,8 +78,10 @@ function needsDesignDocsReminder(order) {
 
 const OrdersList = () => {
   const navigate = useNavigate();
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const { orders: allOrders, setOrders, loading, error, refresh: fetchOrders } = useLiveOrderData();
+  useEffect(() => {
+    if (error) toast.error('Failed to fetch orders');
+  }, [error]);
   const [viewOrder, setViewOrder] = useState(null);
   const [viewOpen, setViewOpen] = useState(false);
   const [filters, setFilters] = useState({ search: '', status: undefined });
@@ -93,67 +95,38 @@ const OrdersList = () => {
   const [addInvoiceBusy, setAddInvoiceBusy] = useState(false);
   const [catalog, setCatalog] = useState([]);
 
-  const fetchOrders = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await ordersAPI.getAll();
-      // POS sales have a separate statement — keep Orders list for booking jobs only
-      let list = (response.data || []).filter((o) => {
-        const dt = String(o.docType || o.doctype || 'Order').toLowerCase();
-        if (dt === 'pos') return false;
-        return !/pos\s*sale/i.test(String(o.remarks || ''));
-      });
-      if (filters.status) {
-        list = list.filter((o) => normalizeOrderStatus(o.status) === normalizeOrderStatus(filters.status));
-      }
-      if (filters.payment === 'pending') {
-        list = list.filter((o) => {
-          const total = orderDisplayTotal(o);
-          return total > Number(o.advancePayment || 0);
-        });
-      }
-      if (filters.search) {
-        const q = String(filters.search).trim().toLowerCase();
-        const qDigits = q.replace(/\D/g, '');
-        list = list.filter((o) => {
-          const blob = [
-            o.orderId, o.id, o.customerName, o.customerPhone, o.customerEmail,
-            o.trackingNumber, o.status, o.remarks,
-          ].map((x) => String(x || '').toLowerCase()).join(' ');
-          if (blob.includes(q)) return true;
-          const words = q.split(/\s+/).filter(Boolean);
-          if (words.length > 1 && words.every((w) => blob.includes(w))) return true;
-          if (qDigits.length >= 3 && String(o.customerPhone || '').replace(/\D/g, '').includes(qDigits)) return true;
-          return false;
-        });
-      }
-      setOrders(list);
-    } catch (error) {
-      console.error('Error fetching orders:', error);
-      toast.error('Failed to fetch orders');
-    } finally {
-      setLoading(false);
-    }
-  }, [filters.search, filters.status, filters.payment]);
-
-  // Active filters — status applies immediately; search debounced while typing
-  useEffect(() => {
-    const delay = filters.search ? 350 : 0;
-    const t = setTimeout(() => { fetchOrders(); }, delay);
-    return () => clearTimeout(t);
-  }, [fetchOrders, filters.search, filters.status, filters.payment]);
+  const orders = useMemo(() => {
+    const query = filters.search.trim().toLowerCase();
+    const digits = query.replace(/\D/g, '');
+    const words = query.split(/\s+/).filter(Boolean);
+    return allOrders.filter((order) => {
+      const type = String(order.docType || order.doctype || 'Order').toLowerCase();
+      if (type === 'pos' || /pos\s*sale/i.test(String(order.remarks || ''))) return false;
+      if (filters.status && normalizeOrderStatus(order.status) !== normalizeOrderStatus(filters.status)) return false;
+      if (filters.payment === 'pending' && orderDisplayTotal(order) <= Number(order.advancePayment || 0)) return false;
+      if (!query) return true;
+      const text = [
+        order.orderId, order.id, order.customerName, order.customerPhone, order.customerEmail,
+        order.trackingNumber, order.status, order.remarks,
+      ].map((value) => String(value || '').toLowerCase()).join(' ');
+      return text.includes(query)
+        || (words.length > 1 && words.every((word) => text.includes(word)))
+        || (digits.length >= 3 && String(order.customerPhone || '').replace(/\D/g, '').includes(digits));
+    });
+  }, [allOrders, filters]);
 
   useEffect(() => {
     settingsAPI.get().then(res => setCompany(res.data?.company || {})).catch(() => {});
-    productsAPI.getAll().then((res) => setCatalog(res.data || [])).catch(() => setCatalog([]));
+    productsAPI.getInventory().then((res) => setCatalog(res.data || [])).catch(() => setCatalog([]));
   }, []);
 
-  // If an order is booked/edited/paid in another tab (e.g. an Order Booking
-  // window open alongside this Orders list), refresh automatically instead
-  // of needing a manual page reload. This is a same-browser ping only — it
-  // costs no extra Supabase reads, since the other tab already made its own
-  // API call for the write itself.
-  useEffect(() => onDataChanged('orders', fetchOrders), [fetchOrders]);
+  useEffect(() => {
+    if (!viewOpen) return;
+    setViewOrder((current) => {
+      const latest = current && allOrders.find((order) => String(order.id) === String(current.id));
+      return latest ? { ...current, ...latest } : current;
+    });
+  }, [allOrders, viewOpen]);
 
   const sortedOrders = useMemo(() => sortBy(orders, sort, {
     date: (o) => o.date || o.orderDate || '',
@@ -869,7 +842,7 @@ const OrdersList = () => {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
           <div className="md:col-span-2 relative">
             <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
-            <Input placeholder="Search by order ID or customer..." value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && fetchOrders()} className="pl-10 rounded-xl" data-testid="search-input" />
+            <Input placeholder="Search by order ID or customer..." value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} className="pl-10 rounded-xl" data-testid="search-input" />
           </div>
           <Select value={filters.status || 'all'} onValueChange={(v) => setFilters({ ...filters, status: v === 'all' ? undefined : v })}>
             <SelectTrigger className="rounded-xl" data-testid="status-filter"><SelectValue placeholder="All Status" /></SelectTrigger>
@@ -886,7 +859,7 @@ const OrdersList = () => {
             </SelectContent>
           </Select>
           <Button onClick={fetchOrders} style={{ backgroundColor: '#ff6d00' }} className="text-white rounded-xl" data-testid="search-button">
-            <Search className="h-4 w-4 mr-2" />Search
+            <RefreshCw className="h-4 w-4 mr-2" />Refresh orders
           </Button>
         </div>
         <div className="mt-3 max-w-md">

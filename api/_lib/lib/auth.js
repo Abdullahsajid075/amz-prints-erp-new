@@ -1,4 +1,5 @@
 const { supabase } = require('../db');
+const { cachedRead, clearCache } = require('./memoCache');
 
 function normalizePermissions(raw) {
   if (Array.isArray(raw)) {
@@ -43,22 +44,42 @@ function makeToken(user) {
   return Buffer.from(JSON.stringify(payload)).toString('base64url');
 }
 
-async function validateToken(token) {
+async function loadSessionUsers() {
+  const { data, error } = await supabase.from('users')
+    .select('id,username,email,name,role,status,permissions');
+  if (error) throw error;
+  return data || [];
+}
+
+function clearSessionUserCache() {
+  clearCache('auth:order-sync-users');
+}
+
+async function validateToken(token, cacheUsers = false) {
   if (!token) return null;
+  let payload;
   try {
-    const payload = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
-    if (payload.exp && Date.now() > payload.exp) return null;
-    const payloadId = String(payload.id || '').toLowerCase();
-    const { data: users, error } = await supabase.from('users').select('*');
-    if (error) throw error;
-    return (users || []).find((u) => {
+    payload = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!payload || (payload.exp && Date.now() > payload.exp)) return null;
+  const payloadId = String(payload.id || '').toLowerCase();
+
+  try {
+    const users = cacheUsers
+      ? await cachedRead('auth:order-sync-users', loadSessionUsers, 15000)
+      : await loadSessionUsers();
+    return users.find((u) => {
       if (!isActiveUser(u)) return false;
       const ids = [u.id, u.username, u.email]
         .map((v) => String(v || '').trim().toLowerCase())
         .filter(Boolean);
       return ids.includes(payloadId);
     }) || null;
-  } catch {
+  } catch (error) {
+    // A failed background database read should back off instead of ending a staff session.
+    if (cacheUsers) throw error;
     return null;
   }
 }
@@ -94,6 +115,7 @@ async function handleLogin(body = {}) {
         status: 'Active',
         email: adminUser,
       });
+      clearSessionUserCache();
     }
     if (email === adminUser.toLowerCase() && password === adminPass) {
       const { data: again } = await supabase.from('users').select('*');
@@ -112,4 +134,4 @@ async function handleLogin(body = {}) {
   };
 }
 
-module.exports = { sanitizeUser, isActiveUser, makeToken, validateToken, handleLogin };
+module.exports = { sanitizeUser, isActiveUser, makeToken, validateToken, handleLogin, clearSessionUserCache };

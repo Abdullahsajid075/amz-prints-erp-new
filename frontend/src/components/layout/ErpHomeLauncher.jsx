@@ -11,11 +11,12 @@ import { RotateCcw } from 'lucide-react';
 import { useAuth, getUserDisplayName } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
 import { ERP_HOME_APPS, ERP_HOME_CATEGORIES } from '@/utils/erpApps';
-import { ordersAPI, productsAPI, purchasesAPI, customersAPI } from '@/services/api';
+import { productsAPI, purchasesAPI, customersAPI } from '@/services/api';
 import { isOpenOrder } from '@/utils/constants';
 import { buildPurchaseNeeds, buildLowQuantityAlerts } from '@/utils/purchaseNeeds';
 import { countOpenCrmQueries } from '@/utils/crmStages';
 import { useDashboardLayout } from '@/hooks/useDashboardLayout';
+import { useLiveOrderData } from '@/context/LiveOrdersContext';
 
 function asArray(value) {
   return Array.isArray(value) ? value : [];
@@ -92,7 +93,8 @@ const ErpHomeLauncher = ({
   const name = getUserDisplayName(user);
   const accent = primary || '#ff6d00';
 
-  const [counts, setCounts] = useState({ orders: 0, acks: 0, crm: 0 });
+  const [crmCount, setCrmCount] = useState(0);
+  const [ackData, setAckData] = useState(null);
 
   const apps = useMemo(() => ERP_HOME_APPS.filter((app) => canAccessModule(app.module)), [canAccessModule]);
   const appsById = useMemo(() => new Map(apps.map((a) => [a.id, a])), [apps]);
@@ -122,45 +124,42 @@ const ErpHomeLauncher = ({
   const skipCustomersFetch = useSharedData && !hasCustomersProp;
   const skipPurchasesFetch = useSharedData && !hasPurchasesProp;
 
+  const showOrders = canAccessModule('orders');
+  const showAcks = canAccessModule('acknowledgments') && !(skipOrdersFetch || skipPurchasesFetch);
+  const showCrm = canAccessModule('crm') && !skipCustomersFetch;
+  const { orders: syncedOrders } = useLiveOrderData();
+  const orderList = hasOrdersProp ? ordersProp : syncedOrders;
+
   useEffect(() => {
+    if (!showCrm) return undefined;
     let cancelled = false;
-    const load = async () => {
-      const next = { orders: 0, acks: 0, crm: 0 };
-      try {
-        if (canAccessModule('orders') && !skipOrdersFetch) {
-          const list = hasOrdersProp ? ordersProp : asArray((await ordersAPI.getAll()).data);
-          next.orders = list.filter(isOpenOrder).length;
-        }
-      } catch { /* keep 0 */ }
-      try {
-        if (canAccessModule('crm') && !skipCustomersFetch) {
-          const list = hasCustomersProp ? customersProp : asArray((await customersAPI.getAll()).data);
-          next.crm = countOpenCrmQueries(list);
-        }
-      } catch { /* keep 0 */ }
-      try {
-        if (canAccessModule('acknowledgments') && !(skipOrdersFetch || skipPurchasesFetch)) {
-          const ordersPromise = hasOrdersProp ? Promise.resolve(ordersProp) : ordersAPI.getAll().then((r) => asArray(r.data));
-          const purchasesPromise = hasPurchasesProp
-            ? Promise.resolve(purchasesProp)
-            : purchasesAPI.getAll().then((r) => asArray(r.data)).catch(() => []);
-          const [orderList, productList, purchaseList] = await Promise.all([
-            ordersPromise,
-            productsAPI.getAll().then((r) => asArray(r.data)),
-            purchasesPromise,
-          ]);
-          next.acks = buildPurchaseNeeds({ orders: orderList, products: productList, purchases: purchaseList }).length
-            + buildLowQuantityAlerts({ products: productList }).length;
-        }
-      } catch { /* keep 0 */ }
-      if (!cancelled) setCounts(next);
-    };
-    load();
+    const load = hasCustomersProp ? Promise.resolve(customersProp) : customersAPI.getAll().then((res) => res.data);
+    load.then((list) => {
+      if (!cancelled) setCrmCount(countOpenCrmQueries(asArray(list)));
+    }).catch(() => {});
     return () => { cancelled = true; };
-  }, [
-    canAccessModule, hasOrdersProp, ordersProp, hasCustomersProp, customersProp, hasPurchasesProp, purchasesProp,
-    skipOrdersFetch, skipCustomersFetch, skipPurchasesFetch,
-  ]);
+  }, [showCrm, hasCustomersProp, customersProp]);
+
+  useEffect(() => {
+    if (!showAcks) return undefined;
+    let cancelled = false;
+    const purchases = hasPurchasesProp
+      ? Promise.resolve(purchasesProp)
+      : purchasesAPI.getAll().then((res) => asArray(res.data)).catch(() => []);
+    Promise.all([productsAPI.getInventory(), purchases]).then(([products, purchaseList]) => {
+      if (!cancelled) setAckData({ products: asArray(products.data), purchases: purchaseList });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [showAcks, hasPurchasesProp, purchasesProp]);
+
+  const counts = useMemo(() => ({
+    orders: showOrders && !skipOrdersFetch ? orderList.filter(isOpenOrder).length : 0,
+    crm: showCrm ? crmCount : 0,
+    acks: showAcks && ackData
+      ? buildPurchaseNeeds({ orders: orderList, ...ackData }).length
+        + buildLowQuantityAlerts({ products: ackData.products }).length
+      : 0,
+  }), [orderList, showOrders, skipOrdersFetch, showCrm, crmCount, showAcks, ackData]);
 
   const badgeFor = (app) => {
     if (app.id === 'orders') return { n: counts.orders, color: '#0747a3' };
