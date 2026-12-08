@@ -18,6 +18,7 @@ on:
           - apply
           - hostinger-check
           - check-live
+          - check-frontend-release
           - hostinger-ssh-check
 
 permissions:
@@ -102,6 +103,71 @@ jobs:
               print("::notice title=Live ERP verification::Production is serving the new order sync frontend.")
           except (OSError, HTTPException, ValueError) as error:
               failure(str(error))
+          PY
+      - name: Compare live ERP routes and frontend asset versions
+        if: inputs.operation == 'check-frontend-release'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import gzip
+          import re
+          import time
+          from http.client import HTTPSConnection
+
+          host = "erp.amzprints.com"
+          asset_status = {}
+
+          def get(path, limit, bypass=False):
+              connection = HTTPSConnection(host, timeout=15)
+              try:
+                  headers = {"Accept-Encoding": "gzip", "User-Agent": "AMZ-ERP-Release-Check"}
+                  if bypass:
+                      headers["Cache-Control"] = "no-cache"
+                  connection.request("GET", path, headers=headers)
+                  response = connection.getresponse()
+                  body = response.read(limit + 1)
+                  if len(body) > limit:
+                      raise ValueError("Unexpectedly large HTTP response")
+                  if response.getheader("Content-Encoding") == "gzip":
+                      body = gzip.decompress(body)
+                  summary = " ".join(
+                      f"{name}={response.getheader(name)}"
+                      for name in ("Cache-Control", "Age", "X-LiteSpeed-Cache", "CF-Cache-Status")
+                      if response.getheader(name)
+                  )
+                  return response.status, body, summary
+              finally:
+                  connection.close()
+
+          def check(path, bypass=False):
+              probe = f"{path}?erp-release-check={time.time_ns()}" if bypass else path
+              status, body, summary = get(probe, 160000, bypass)
+              script = re.search(rb'(/assets/index-[A-Za-z0-9_-]+[.]js)', body)
+              sheet = re.search(rb'(/assets/index-[A-Za-z0-9_-]+[.]css)', body)
+              if status != 200 or not script or not sheet:
+                  return False, f"HTTP {status}; ERP bundle missing; {summary}"
+              script_path, sheet_path = script[1].decode(), sheet[1].decode()
+              for asset in (script_path, sheet_path):
+                  if asset not in asset_status:
+                      code, data, _ = get(asset, 4000000)
+                      asset_status[asset] = code == 200 and b"erp-home-search" in data
+              matches = asset_status[script_path] and asset_status[sheet_path]
+              verdict = "orange/black redesign" if matches else "old or missing redesign assets"
+              return matches, f"{verdict}; {script_path} {sheet_path}; {summary}"
+
+          ok = True
+          for path in ("/", "/login", "/dashboard", "/orders"):
+              try:
+                  matches, report = check(path)
+                  print(f"::notice title=ERP frontend deployment::{path}: {report}".rstrip())
+                  if not matches:
+                      ok = False
+                      _, fresh = check(path, True)
+                      print(f"::notice title=ERP frontend deployment::{path} cache bypass: {fresh}".rstrip())
+              except (OSError, ValueError) as error:
+                  ok = False
+                  print(f"::error title=ERP frontend deployment::{path}: {error}")
+          raise SystemExit(0 if ok else 1)
           PY
       - name: Diagnose the Hostinger SSH upload connection
         if: inputs.operation == 'hostinger-ssh-check'
