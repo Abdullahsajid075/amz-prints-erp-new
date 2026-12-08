@@ -23,6 +23,8 @@ on:
           - hostinger-api-check
           - apply-vendor-payments
           - check-vendor-release
+          - apply-vendor-whatsapp
+          - check-pos-release
 
 permissions:
   contents: read
@@ -108,7 +110,7 @@ jobs:
               failure(str(error))
           PY
       - name: Compare live ERP routes and frontend asset versions
-        if: inputs.operation == 'check-frontend-release' || inputs.operation == 'check-vendor-release'
+        if: inputs.operation == 'check-frontend-release' || inputs.operation == 'check-vendor-release' || inputs.operation == 'check-pos-release'
         shell: bash
         env:
           RELEASE_CHECK: ${{ inputs.operation }}
@@ -162,6 +164,8 @@ jobs:
                                      b"Check the customer on the linked order or invoice before saving payment.")
                           if os.environ["RELEASE_CHECK"] == "check-vendor-release":
                               markers += (b"vendor-payment-total", b"accountPaymentsEnabled")
+                          if os.environ["RELEASE_CHECK"] == "check-pos-release":
+                              markers += (b"pos-toolbar", b"Product catalog", b"Open WhatsApp to send receipt")
                           asset_status[asset] = code == 200 and all(marker in data for marker in markers) and b"erp-home-search" not in data
                       else:
                           asset_status[asset] = code == 200 and b"--erp-orange-highlight" in data
@@ -170,7 +174,10 @@ jobs:
               return matches, f"{verdict}; {script_path} {sheet_path}; {summary}"
 
           ok = True
-          for path in ("/", "/login", "/overview", "/purchases", "/purchases/vendors"):
+          paths = ("/", "/login", "/overview", "/purchases", "/purchases/vendors")
+          if os.environ["RELEASE_CHECK"] == "check-pos-release":
+              paths += ("/pos", "/tokens")
+          for path in paths:
               try:
                   matches, report = check(path)
                   print(f"::notice title=ERP frontend deployment::{path}: {report}".rstrip())
@@ -181,15 +188,18 @@ jobs:
               except (OSError, ValueError) as error:
                   ok = False
                   print(f"::error title=ERP frontend deployment::{path}: {error}")
-          if os.environ["RELEASE_CHECK"] == "check-vendor-release":
+          if os.environ["RELEASE_CHECK"] in ("check-vendor-release", "check-pos-release"):
               conn = HTTPSConnection("api.amzprints.com", timeout=15)
               try:
                   conn.request("GET", "/health", headers={"User-Agent": "AMZ-ERP-Release-Check"})
                   health = conn.getresponse()
                   data = json.loads(health.read(32000)) if health.status == 200 else {}
-                  enabled = "vendor-account-payments" in data.get("features", [])
-                  print("::notice title=ERP Node API::Vendor account payment routes are live." if enabled else
-                        "::warning title=ERP Node API::The production API has not loaded the vendor payment release.")
+                  expected = {"vendor-account-payments"}
+                  if os.environ["RELEASE_CHECK"] == "check-pos-release":
+                      expected.update({"vendor-payment-whatsapp", "pos-queue-retired"})
+                  enabled = expected.issubset(data.get("features", []))
+                  print("::notice title=ERP Node API::The production API is serving the requested release." if enabled else
+                        "::warning title=ERP Node API::The production API has not loaded the requested release.")
                   ok = ok and enabled
               except (OSError, ValueError):
                   print("::warning title=ERP Node API::Unable to verify the production API release.")
@@ -344,9 +354,9 @@ jobs:
           print("::notice title=Hostinger SSH verification::The configured Hostinger upload directory is writable.")
           PY
       - uses: actions/checkout@v4
-        if: inputs.operation == 'check' || inputs.operation == 'apply' || inputs.operation == 'apply-vendor-payments'
+        if: inputs.operation == 'check' || inputs.operation == 'apply' || inputs.operation == 'apply-vendor-payments' || inputs.operation == 'apply-vendor-whatsapp'
       - name: Check or migrate the selected Supabase project
-        if: inputs.operation == 'check' || inputs.operation == 'apply' || inputs.operation == 'apply-vendor-payments'
+        if: inputs.operation == 'check' || inputs.operation == 'apply' || inputs.operation == 'apply-vendor-payments' || inputs.operation == 'apply-vendor-whatsapp'
         shell: bash
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -423,4 +433,19 @@ jobs:
               if not verification or verification[0].get("ready") is not True:
                   sys.exit("Vendor payment migration could not be verified.")
               print("::notice title=Vendor payments::Production schema and payment function permissions verified.")
+          if operation == "apply-vendor-whatsapp":
+              migration = Path("api/migrations/2026-12-08-vendor-payment-whatsapp.sql").read_text()
+              query(migration, read_only=False)
+              verification = query("""
+                  select exists (
+                    select 1 from information_schema.columns where table_schema = 'public'
+                      and table_name = 'payments' and column_name = 'vendor_whatsapp'
+                  ) and has_function_privilege('service_role',
+                    'public.erp_pay_purchase_bill(text,text,numeric,text,text,text)', 'execute')
+                    and not has_function_privilege('anon',
+                    'public.erp_pay_purchase_bill(text,text,numeric,text,text,text)', 'execute') as ready
+              """, read_only=True)
+              if not verification or verification[0].get("ready") is not True:
+                  sys.exit("Vendor WhatsApp migration could not be verified.")
+              print("::notice title=Vendor WhatsApp::Production receipt and purchase payment schema verified.")
           PY
