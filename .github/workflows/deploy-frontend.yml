@@ -1,57 +1,91 @@
-name: Deploy frontend to Hostinger
-
-# erp.amzprints.com previously required a manual `npm run build` + SFTP/SCP
-# upload after every change — a step that was easy to forget, so merged
-# frontend fixes silently never reached the live site. This workflow
-# removes that manual step: every push to main that touches frontend/
-# builds it and uploads dist/ straight to Hostinger over SSH.
+name: ERP Supabase migration
+# This workflow revision lives on the migration branch. The existing workflow
+# on main supplies the manual entry point and keeps its frontend deployment.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'frontend/**'
-      - '.github/workflows/deploy-frontend.yml'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      project_ref:
+        description: Reference of the existing production Supabase project
+        required: false
+        type: string
+      operation:
+        description: Check access or apply the order sync migration
+        required: true
+        type: choice
+        default: check
+        options:
+          - check
+          - apply
+
+permissions:
+  contents: read
+
+concurrency:
+  group: erp-order-sync-migration
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  order-sync-migration:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ inputs.project_ref }}
+      MIGRATION_OPERATION: ${{ inputs.operation }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check or migrate the selected Supabase project
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          token = os.environ.get("SUPABASE_ACCESS_TOKEN", "").strip()
+          project = os.environ.get("SUPABASE_PROJECT_REF", "").strip()
+          operation = os.environ.get("MIGRATION_OPERATION", "").strip()
 
-      - name: Install dependencies
-        working-directory: frontend
-        run: npm ci
+          if not token:
+              if operation == "check" and not project:
+                  sys.exit("Runner works. Waiting for the SUPABASE_ACCESS_TOKEN repository secret and project reference.")
+              sys.exit("SUPABASE_ACCESS_TOKEN repository secret is missing.")
+          if not re.fullmatch(r"[a-z0-9]{20}", project):
+              sys.exit("A valid Supabase project reference is required.")
 
-      - name: Build
-        working-directory: frontend
-        env:
-          REACT_APP_GAS_API_URL: https://api.amzprints.com
-        run: npm run build
+          def query(sql, *, read_only):
+              request = Request(
+                  f"https://api.supabase.com/v1/projects/{project}/database/query",
+                  data=json.dumps({"query": sql, "read_only": read_only}).encode(),
+                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urlopen(request, timeout=40) as response:
+                      return json.load(response)
+              except HTTPError as error:
+                  sys.exit(f"Supabase rejected the database request (HTTP {error.code}).")
+              except (URLError, TimeoutError):
+                  sys.exit("Supabase database request could not be completed.")
 
-      # Needs these repo secrets (GitHub repo -> Settings -> Secrets and
-      # variables -> Actions):
-      #   HOSTINGER_SSH_HOST     e.g. 123.45.67.89 or a Hostinger hostname
-      #   HOSTINGER_SSH_PORT     usually 65002 on Hostinger shared hosting (not 22)
-      #   HOSTINGER_SSH_USER     SSH username from hPanel -> Advanced -> SSH Access
-      #   HOSTINGER_SSH_PASSWORD SSH password (set this OR the key below, not both)
-      #   HOSTINGER_SSH_KEY      SSH private key contents (preferred over password)
-      #   HOSTINGER_TARGET_PATH  defaults to the documented erp.amzprints.com folder
-      - name: Upload dist/ via SSH/SCP
-        uses: appleboy/scp-action@v1
-        with:
-          host: ${{ secrets.HOSTINGER_SSH_HOST }}
-          port: ${{ secrets.HOSTINGER_SSH_PORT || '22' }}
-          username: ${{ secrets.HOSTINGER_SSH_USER }}
-          password: ${{ secrets.HOSTINGER_SSH_PASSWORD }}
-          key: ${{ secrets.HOSTINGER_SSH_KEY }}
-          source: 'frontend/dist/*'
-          target: ${{ secrets.HOSTINGER_TARGET_PATH || '/domains/erp.amzprints.com/public_html' }}
-          strip_components: 2
-          overwrite: true
+          read_check = """
+            select to_regclass('public.orders') is not null as orders_exists,
+                   to_regclass('public.invoices') is not null as invoices_exists,
+                   to_regprocedure('public.erp_order_feed(bigint,boolean)') is not null as feed_exists
+          """
+          rows = query(read_check, read_only=True)
+          if not isinstance(rows, list) or not rows or not all(rows[0].get(k) for k in ("orders_exists", "invoices_exists")):
+              sys.exit("Selected project did not return the expected ERP database tables.")
+          print("Production ERP schema verified.")
+          if operation == "apply":
+              migration = Path("api/migrations/2026-12-08-order-sync.sql").read_text()
+              query(migration, read_only=False)
+              verification = query(read_check, read_only=True)
+              if not verification or verification[0].get("feed_exists") is not True:
+                  sys.exit("Migration returned without a verifiable order feed.")
+              print("Order sync migration verified.")
+          PY
