@@ -227,19 +227,8 @@ export const GUIDE_SECTIONS = [
     ],
   },
   {
-    id: 'broadcasts',
-    title: '21. Customer broadcasts & announcements',
-    audience: 'Sales / marketing',
-    body: [
-      'Use Broadcasts to write a promotional message, attach a JPEG/JPG/PNG, preview it, then Send to Customers.',
-      'The customer list is the live ERP database (name, WhatsApp number). Search and city / opt-in filters apply. Each Send opens WhatsApp with the prepared text.',
-      'Standard WhatsApp links cannot attach a photo automatically. The ERP downloads / copies the image so staff can attach it in the chat. If WhatsApp Business Cloud API credentials are configured on the server, image and text can send together — only then is the image reported as sent.',
-      'History stores message, image, date, customers, and send status. Reuse loads a previous advertisement without rewriting it.',
-    ],
-  },
-  {
     id: 'website',
-    title: '22. Website, tracking & cutover notes',
+    title: '21. Website, tracking & cutover notes',
     audience: 'Admin',
     body: [
       'Public catalogue / order forms on the company website talk to the same API as this ERP. Only products with an HD photo and a description are listed; everything else is auto-hidden.',

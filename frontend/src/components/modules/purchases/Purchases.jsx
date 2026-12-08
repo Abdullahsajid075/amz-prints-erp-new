@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,11 +13,15 @@ import { clearGasCache } from '@/services/gasClient';
 import { formatCurrency, formatDate, toDateInputValue, PO_WORKFLOW_STATUSES, normalizePoStatus, isPoPayable, isPoReceived } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
+import PageHeader from '@/components/shared/PageHeader';
+import PurchaseSectionNav from './PurchaseSectionNav';
+import purchaseDeadline from '@/utils/purchaseDeadline';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { openWhatsAppChat } from '@/services/notifications';
 import { finishPaymentRecording } from '@/utils/paymentActions';
 import { useBrand } from '@/context/BrandContext';
 import ProductPicker from '@/components/shared/ProductPicker';
-import { Plus, Search, Eye, Edit, Trash2, ShoppingBag, PackageCheck, Paperclip, AlertTriangle, X, Save, FileText, Link2, PackagePlus, Building2, Truck, CreditCard } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, ShoppingBag, PackageCheck, Paperclip, X, Save, FileText, PackagePlus, Building2, Truck, CreditCard, CalendarDays, Clock3, MoreHorizontal } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 
@@ -69,8 +73,8 @@ const emptyPurchase = {
 /** Normalize GAS/API purchase shapes → UI fields */
 const normalizePurchase = (p = {}) => {
   const total = Number(p.totalAmount ?? p.total ?? 0) || 0;
-  const paid = Number(p.paidAmount ?? p.paid ?? 0) || 0;
-  const po = p.poNumber || p.purchaseNo || p.purchaseno || '';
+  const paid = Number(p.paidAmount ?? p.paid ?? p.paid_amount ?? 0) || 0;
+  const po = p.poNumber || p.purchaseNo || p.purchaseno || p.purchase_no || '';
   const date = toDateInputValue(p.purchaseDate || p.date || p.purchasedate || '');
   let items = p.items;
   if (typeof items === 'string') {
@@ -84,12 +88,12 @@ const normalizePurchase = (p = {}) => {
     purchaseNo: po,
     purchaseDate: date,
     date,
-    vendorId: p.vendorId || p.vendorid || '',
-    vendorName: p.vendorName || p.vendorname || '',
-    vendorInvoiceNumber: p.vendorInvoiceNumber || p.vendorinvoicenumber || '',
-    expectedDeliveryDate: toDateInputValue(p.expectedDeliveryDate || p.expecteddeliverydate || ''),
-    actualDeliveryDate: toDateInputValue(p.actualDeliveryDate || p.actualdeliverydate || ''),
-    linkedOrderId: p.linkedOrderId || p.linkedorderid || '',
+    vendorId: p.vendorId || p.vendorid || p.vendor_id || '',
+    vendorName: p.vendorName || p.vendorname || p.vendor_name || '',
+    vendorInvoiceNumber: p.vendorInvoiceNumber || p.vendorinvoicenumber || p.vendor_invoice_number || '',
+    expectedDeliveryDate: toDateInputValue(p.expectedDeliveryDate || p.expecteddeliverydate || p.expected_delivery_date || ''),
+    actualDeliveryDate: toDateInputValue(p.actualDeliveryDate || p.actualdeliverydate || p.actual_delivery_date || ''),
+    linkedOrderId: p.linkedOrderId || p.linkedorderid || p.linked_order_id || '',
     items: items.map((it, i) => ({
       ...it,
       _key: it._key || it.id || `i_${i}`,
@@ -111,6 +115,12 @@ const normalizePurchase = (p = {}) => {
 const Purchases = () => {
   const navigate = useNavigate();
   const { company } = useBrand();
+  const [deadlineNow, setDeadlineNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setDeadlineNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const [purchases, setPurchases] = useState([]);
   const [vendors, setVendors] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -695,14 +705,17 @@ const Purchases = () => {
   }[s] || 'bg-gray-100');
 
   return (
-    <div className="space-y-6" data-testid="purchases-page">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold" style={{ color: '#24211e' }}>Purchases</h1>
-          <p className="text-gray-600 mt-1">Manage purchase orders, deliveries & vendor payments</p>
-        </div>
-        <Button onClick={openCreate} style={{ backgroundColor: '#c84208' }} className="text-white" data-testid="add-purchase-button"><Plus className="h-4 w-4 mr-2" />New PO</Button>
-      </div>
+    <div className="erp-page space-y-6" data-testid="purchases-page">
+      <PageHeader
+        title="Purchases"
+        subtitle="Manage supplier orders, delivery deadlines and vendor payments."
+        actions={(
+          <Button onClick={openCreate} data-testid="add-purchase-button">
+            <Plus className="h-4 w-4" /> New PO
+          </Button>
+        )}
+      />
+      <PurchaseSectionNav />
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
         <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Total POs</p><p className="text-2xl font-bold">{stats.total}</p></CardContent></Card>
@@ -728,105 +741,112 @@ const Purchases = () => {
         </div>
       </CardContent></Card>
 
-      <Card>
-        <CardHeader><CardTitle>Purchase Orders</CardTitle></CardHeader>
-        <CardContent>
-          {loading ? <div className="text-center py-8 text-gray-500">Loading...</div>
-            : sorted.length === 0 ? (
-              <div className="text-center py-12">
-                <ShoppingBag className="h-12 w-12 mx-auto text-gray-300 mb-3" />
-                <p className="text-gray-500 mb-4">No purchase orders yet.</p>
-                <Button onClick={openCreate} style={{ backgroundColor: '#c84208' }} className="text-white"><Plus className="h-4 w-4 mr-2" />Create First PO</Button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b bg-gray-50">
-                      <th className="text-left py-3 px-3 text-xs uppercase font-semibold text-gray-600">PO #</th>
-                      <th className="text-left py-3 px-3 text-xs uppercase font-semibold text-gray-600">Vendor</th>
-                      <th className="text-left py-3 px-3 text-xs uppercase font-semibold text-gray-600">Date</th>
-                      <th className="text-left py-3 px-3 text-xs uppercase font-semibold text-gray-600">Delivery</th>
-                      <th className="text-left py-3 px-3 text-xs uppercase font-semibold text-gray-600">Status</th>
-                      <th className="text-right py-3 px-3 text-xs uppercase font-semibold text-gray-600">Paid</th>
-                      <th className="text-right py-3 px-3 text-xs uppercase font-semibold text-gray-600">Amount</th>
-                      <th className="text-right py-3 px-3 text-xs uppercase font-semibold text-gray-600">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sorted.map(p => {
-                      const isOverdue = p.expectedDeliveryDate && new Date(p.expectedDeliveryDate) < new Date() && isPoPayable(p.status) && !isPoReceived(p.status);
-                      return (
-                        <tr key={p.id} className="border-b hover:bg-orange-50 transition-colors" data-testid={`purchase-row-${p.id}`}>
-                          <td className="py-3 px-3">
-                            <p className="font-bold" style={{ color: '#24211e' }}>{p.poNumber}</p>
-                            {p.vendorInvoiceNumber && <p className="text-xs text-gray-500">Inv: {p.vendorInvoiceNumber}</p>}
-                            {p.linkedOrderId && <p className="text-xs" style={{ color: '#c84208' }}><Link2 className="h-3 w-3 inline" /> {p.linkedOrderId}</p>}
-                          </td>
-                          <td className="py-3 px-3 text-sm">{p.vendorName}</td>
-                          <td className="py-3 px-3 text-sm text-gray-600">{formatDate(p.purchaseDate)}</td>
-                          <td className="py-3 px-3 text-sm">
-                            {p.expectedDeliveryDate && (
-                              <div>
-                                <p className={isOverdue ? 'text-red-600 font-semibold' : 'text-gray-600'}>{formatDate(p.expectedDeliveryDate)}</p>
-                                {isOverdue && <p className="text-xs text-red-500 flex items-center gap-0.5"><AlertTriangle className="h-3 w-3" />Overdue</p>}
-                              </div>
+      <section aria-labelledby="purchase-orders-heading">
+        <h2 id="purchase-orders-heading" className="mb-3 font-display text-xl font-bold text-ink">Purchase orders</h2>
+        {loading ? <div className="erp-panel p-5 text-center text-muted-foreground">Loading purchases…</div>
+          : sorted.length === 0 ? (
+            <div className="erp-panel px-5 py-8 text-center">
+              <ShoppingBag className="mx-auto mb-3 h-8 w-8 text-primary" aria-hidden="true" />
+              <p className="mb-3 text-sm text-muted-foreground">
+                {purchases.length ? 'No purchase orders match these filters.' : 'No purchase orders yet.'}
+              </p>
+              {!purchases.length && <Button onClick={openCreate}><Plus className="h-4 w-4" /> Create first PO</Button>}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+              {sorted.map((purchase) => {
+                const deadline = purchaseDeadline(purchase.expectedDeliveryDate, purchase.status, deadlineNow);
+                const canReceive = !isPoReceived(purchase.status) && isPoPayable(purchase.status);
+                const balance = Math.max(0, Number(purchase.totalAmount) - Number(purchase.paidAmount));
+                const title = purchase.poNumber || 'Purchase order';
+                return (
+                  <article
+                    key={purchase.id}
+                    className={`erp-panel min-w-0 border-t-[3px] p-3.5 ${deadline.tone === 'overdue' ? 'border-t-red-500' : 'border-t-primary/60'}`}
+                    data-testid={`purchase-row-${purchase.id}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="break-words font-display text-lg font-bold leading-tight text-ink">{purchase.vendorName || 'Vendor unspecified'}</h3>
+                        <p className="mt-1 break-words text-xs font-semibold text-muted-foreground">{title}</p>
+                      </div>
+                      <Badge className={`shrink-0 ${statusColor(purchase.status)}`}>{purchase.status}</Badge>
+                    </div>
+
+                    <dl className="my-3 grid grid-cols-2 gap-2 rounded-lg bg-muted px-2.5 py-2 text-xs">
+                      <div className="min-w-0">
+                        <dt className="flex items-center gap-1 text-muted-foreground">
+                          <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Deadline
+                        </dt>
+                        <dd className="mt-1 font-bold text-ink">
+                          {purchase.expectedDeliveryDate ? (
+                            <time dateTime={purchase.expectedDeliveryDate}>{formatDate(purchase.expectedDeliveryDate)}</time>
+                          ) : 'Not set'}
+                        </dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="flex items-center gap-1 text-muted-foreground">
+                          <Clock3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Remaining time
+                        </dt>
+                        <dd className={`mt-1 font-bold ${{
+                          overdue: 'text-red-700',
+                          soon: 'text-orange-800',
+                          closed: 'text-muted-foreground',
+                        }[deadline.tone] || 'text-ink'}`} data-testid={`purchase-remaining-${purchase.id}`}>
+                          {deadline.label}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    <div className="flex flex-wrap items-end justify-between gap-2">
+                      <div className="min-w-0 text-xs">
+                        <p className="break-words font-bold text-ink">{formatCurrency(purchase.totalAmount)}</p>
+                        <p className="text-muted-foreground">{formatCurrency(purchase.paidAmount || 0)} paid</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {isPoPayable(purchase.status) && balance > 0 && (
+                          <Button size="sm" variant="ghost" className="min-h-8 px-2 text-emerald-800"
+                            onClick={() => openPayment(purchase)} data-testid={`pay-vendor-bill-${purchase.id}`}>
+                            <CreditCard className="h-4 w-4" /> Pay
+                          </Button>
+                        )}
+                        <Button size="sm" variant="outline" className="min-h-8 px-2" onClick={() => openView(purchase)}>Details</Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={`More actions for ${title}`}>
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            {canReceive && (
+                              <DropdownMenuItem onSelect={() => markReceived(purchase)}>
+                                <PackageCheck className="mr-2 h-4 w-4" /> Mark received
+                              </DropdownMenuItem>
                             )}
-                          </td>
-                          <td className="py-3 px-3"><Badge className={statusColor(p.status)}>{p.status}</Badge></td>
-                          <td className="py-3 px-3 text-right text-sm">{formatCurrency(p.paidAmount || 0)}</td>
-                          <td className="py-3 px-3 text-right font-bold" style={{ color: '#c84208' }}>{formatCurrency(p.totalAmount)}</td>
-                          <td className="py-3 px-3">
-                            <div className="flex items-center gap-1 justify-end">
-                              {!isPoReceived(p.status) && isPoPayable(p.status) && (
-                                <Button size="icon" variant="ghost" onClick={() => markReceived(p)} title="Mark Received"><PackageCheck className="h-4 w-4 text-green-600" /></Button>
-                              )}
-                              {isPoPayable(p.status) && Math.max(0, Number(p.totalAmount) - Number(p.paidAmount)) > 0 && (
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  className="text-emerald-700 hover:bg-emerald-50"
-                                  title="Pay vendor bill"
-                                  onClick={() => openPayment(p)}
-                                  data-testid={`pay-vendor-bill-${p.id}`}
-                                >
-                                  <CreditCard className="h-4 w-4" />
-                                </Button>
-                              )}
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="text-green-600 hover:bg-green-50"
-                                title="WhatsApp PO to vendor"
-                                onClick={() => sendVendorWhatsApp(p, 'po')}
-                              >
-                                <WhatsAppIcon className="h-4 w-4" />
-                              </Button>
-                              {!isPoReceived(p.status) && isPoPayable(p.status) && (
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  className={isOverdue ? 'text-amber-600 hover:bg-amber-50' : 'text-sky-600 hover:bg-sky-50'}
-                                  title="Delivery reminder"
-                                  onClick={() => sendVendorWhatsApp(p, 'delivery')}
-                                >
-                                  <Truck className="h-4 w-4" />
-                                </Button>
-                              )}
-                              <Button size="icon" variant="ghost" onClick={() => openView(p)}><Eye className="h-4 w-4" /></Button>
-                              <Button size="icon" variant="ghost" onClick={() => openEdit(p)}><Edit className="h-4 w-4" /></Button>
-                              <Button size="icon" variant="ghost" onClick={() => handleDelete(p.id)}><Trash2 className="h-4 w-4 text-red-600" /></Button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-        </CardContent>
-      </Card>
+                            <DropdownMenuItem onSelect={() => openEdit(purchase)}>
+                              <Edit className="mr-2 h-4 w-4" /> Edit purchase order
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => sendVendorWhatsApp(purchase, 'po')}>
+                              <WhatsAppIcon className="mr-2 h-4 w-4" /> WhatsApp purchase order
+                            </DropdownMenuItem>
+                            {canReceive && (
+                              <DropdownMenuItem onSelect={() => sendVendorWhatsApp(purchase, 'delivery')}>
+                                <Truck className="mr-2 h-4 w-4" /> Delivery reminder
+                              </DropdownMenuItem>
+                            )}
+                            <DropdownMenuItem className="text-red-700 focus:text-red-800" onSelect={() => handleDelete(purchase.id)}>
+                              <Trash2 className="mr-2 h-4 w-4" /> Delete purchase order
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+      </section>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -841,7 +861,7 @@ const Purchases = () => {
                     variant="link"
                     className="h-auto p-0 text-xs"
                     style={{ color: '#c84208' }}
-                    onClick={() => navigate('/accounts/vendors?new=1')}
+                    onClick={() => navigate('/purchases/vendors?new=1')}
                   >
                     <Building2 className="h-3 w-3 mr-1" />Add New Vendor
                   </Button>
@@ -870,7 +890,7 @@ const Purchases = () => {
                 {!vendors.length && (
                   <p className="text-[11px] text-red-600 mt-1">
                     No vendors yet —{' '}
-                    <button type="button" className="underline font-medium" onClick={() => navigate('/accounts/vendors?new=1')}>
+                    <button type="button" className="underline font-medium" onClick={() => navigate('/purchases/vendors?new=1')}>
                       Add New Vendor
                     </button>
                   </p>

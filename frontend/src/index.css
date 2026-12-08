@@ -224,197 +224,14 @@ code {
   .erp-nav-sub-link[aria-current="page"] { box-shadow: none; }
   .erp-sidebar :is(a, button):focus-visible { outline: 2px solid #ff9b64; outline-offset: 2px; }
 
-  .erp-home-page {
-    display: grid;
-    gap: 1.35rem;
-    max-width: 1530px;
-    margin-inline: auto;
-    padding: clamp(1rem, 3vw, 2rem) clamp(.85rem, 2.6vw, 2rem) 4rem;
-  }
-  .erp-home-hero, .erp-overview-hero {
+  .erp-overview-hero {
     position: relative;
     overflow: hidden;
     color: #fff9f4;
     border: 1px solid #302620;
     border-radius: 16px;
-    background-color: #211a16;
+    background: radial-gradient(ellipse at 78% -60%, #79452c 0%, transparent 65%), linear-gradient(105deg, #1d1815, #2c201a);
     box-shadow: 0 14px 32px -19px rgb(36 21 14 / 57%);
-  }
-  .erp-home-hero {
-    display: flex;
-    align-items: center;
-    min-height: clamp(200px, 25vw, 269px);
-    background-image: linear-gradient(90deg, #1b1715 11%, rgb(27 23 21 / 95%) 32%, rgb(27 23 21 / 38%) 69%, transparent), url('/images/print-workspace.webp');
-    background-size: cover, min(80%, 1040px) auto;
-    background-position: center, right 55%;
-    background-repeat: no-repeat;
-  }
-  .erp-home-hero-copy {
-    position: relative;
-    width: min(100%, 520px);
-    padding: clamp(1.25rem, 4.5vw, 3.5rem);
-  }
-  .erp-home-hero-copy::before {
-    display: block;
-    width: 31px;
-    height: 3px;
-    margin-bottom: .9rem;
-    border-radius: 4px;
-    background: var(--erp-orange-highlight);
-    content: "";
-  }
-  .erp-home-headline {
-    margin: 0;
-    color: #fff9f4;
-    font-size: clamp(1.95rem, 4vw, 3.45rem);
-    font-weight: 770;
-    letter-spacing: -.045em;
-    line-height: 1.04;
-    overflow-wrap: anywhere;
-  }
-  .erp-home-hero-copy > p {
-    max-width: 36ch;
-    margin: .65rem 0 1.25rem;
-    color: #e8dbd2;
-    font-size: .93rem;
-    line-height: 1.5;
-  }
-  .erp-hero-primary, .erp-hero-secondary {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: .4rem;
-    min-height: 39px;
-    padding: .45rem .7rem;
-    border-radius: 8px;
-    font-size: .82rem;
-    font-weight: 750;
-    transition: background .18s ease;
-  }
-  .erp-hero-primary { background: var(--erp-orange-highlight); color: #241208; }
-  .erp-hero-primary:hover { background: #ff965d; }
-  .erp-hero-secondary { color: #fff6f0; border: 1px solid #806455; background: #29201c; }
-  .erp-hero-secondary:hover { background: #4b3022; }
-  .erp-home-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
-  .erp-home-summary-card {
-    display: flex;
-    align-items: center;
-    gap: .75rem;
-    min-height: 76px;
-    padding: .75rem .9rem;
-    background: #fff;
-    border: 1px solid hsl(var(--border));
-    border-radius: 12px;
-    text-align: start;
-  }
-  .erp-home-summary-icon, .erp-home-app-icon {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 39px;
-    height: 39px;
-    border-radius: 9px;
-    background: #fff0e7;
-    color: #a83204;
-  }
-  .erp-home-summary-card:hover { border-color: #e99063; background: #fffaf7; }
-  .erp-home-summary-label { display: block; color: var(--ink-soft); font-size: .77rem; font-weight: 630; }
-  .erp-home-summary-card strong { color: var(--ink); font: 750 1.55rem/1.1 'Bricolage Grotesque', sans-serif; }
-  .erp-home-summary-arrow { margin-inline-start: auto; flex: none; color: #996c55; }
-
-  .erp-home-panel { display: grid; gap: 1.05rem; }
-  .erp-home-panel-bar, .erp-home-controls { display: flex; align-items: center; justify-content: space-between; gap: .7rem; flex-wrap: wrap; }
-  .erp-home-panel-bar h2 { font-size: clamp(1.5rem, 2.4vw, 1.9rem); font-weight: 760; color: var(--ink); }
-  .erp-home-search {
-    display: flex;
-    align-items: center;
-    width: min(275px, 100%);
-    min-height: 39px;
-    gap: .5rem;
-    padding-inline: .65rem;
-    border: 1px solid hsl(var(--border));
-    border-radius: 8px;
-    color: var(--ink-soft);
-    background: #fff;
-  }
-  .erp-home-search:focus-within { outline: 2px solid #c84208; outline-offset: 1px; }
-  .erp-home-search input { width: 100%; min-width: 0; outline: none; color: var(--ink); font-size: .83rem; }
-  .erp-home-search input::-webkit-search-cancel-button { display: none; }
-  .erp-home-search button { display: grid; place-items: center; flex: none; min-width: 25px; min-height: 28px; border-radius: 5px; }
-  .erp-home-search button:hover { background: #f8ecdf; }
-  .erp-reset-layout { display: inline-flex; align-items: center; gap: .35rem; color: var(--ink-soft); font-size: .78rem; font-weight: 700; }
-  .erp-reset-layout:hover { color: #a83204; }
-  .erp-home-category h3 { margin: 0 0 .55rem; color: var(--ink); font-size: .91rem; font-weight: 750; }
-  .erp-home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: .65rem; }
-  .erp-home-tile {
-    position: relative;
-    display: flex;
-    min-width: 0;
-    border: 1px solid hsl(var(--border));
-    border-radius: 11px;
-    background: #fff;
-    box-shadow: 0 1px 2px rgb(36 21 14 / 4%);
-  }
-  .erp-home-tile:hover, .erp-home-tile:focus-within { border-color: #dc936d; box-shadow: 0 4px 14px rgb(73 44 22 / 8%); }
-  .erp-home-tile[data-dragging="true"] { z-index: 2; opacity: .85; }
-  .erp-home-app {
-    display: flex;
-    align-items: center;
-    flex: 1;
-    gap: .65rem;
-    min-width: 0;
-    min-height: 66px;
-    padding: .55rem .35rem .55rem .65rem;
-    color: var(--ink);
-    text-align: start;
-  }
-  .erp-home-app-icon { width: 36px; height: 36px; }
-  .erp-home-app-label { flex: 1; font-size: .84rem; font-weight: 740; line-height: 1.15; overflow-wrap: anywhere; }
-  .erp-home-app-badge {
-    flex: none;
-    min-width: 1.2rem;
-    padding: .12rem .25rem;
-    border-radius: 5px;
-    color: #8b2b06;
-    background: #ffebe0;
-    font-size: .66rem;
-    font-weight: 800;
-    text-align: center;
-  }
-  .erp-home-app-grip {
-    display: grid;
-    place-items: center;
-    flex: 0 0 30px;
-    color: #826f61;
-    cursor: grab;
-    touch-action: none;
-  }
-  .erp-home-app-grip:hover { color: #a83204; }
-  .erp-home-app-grip:active { cursor: grabbing; }
-  .erp-home-empty { padding: 1rem 0; font-size: .88rem; color: var(--ink-soft); }
-
-  .erp-overview-hero {
-    background-image: radial-gradient(ellipse at 78% -60%, #79452c 0%, transparent 65%), linear-gradient(105deg, #1d1815, #2c201a);
-  }
-
-  @media (max-width: 740px) {
-    .erp-home-hero {
-      background-image: linear-gradient(90deg, rgb(27 23 21 / 97%), rgb(27 23 21 / 80%) 50%, rgb(27 23 21 / 30%)), url('/images/print-workspace.webp');
-      background-size: cover, auto 105%;
-      background-position: center, right center;
-    }
-    .erp-home-hero-copy { padding: 1.35rem 1.15rem; }
-    .erp-home-summary { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
-    .erp-home-summary-card { min-height: 57px; padding: .45rem .65rem; }
-    .erp-home-summary-card strong { font-size: 1.2rem; }
-    .erp-home-summary-icon { width: 34px; height: 34px; }
-    .erp-home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
-    .erp-home-app { min-height: 58px; gap: .35rem; padding: .35rem .15rem .35rem .4rem; }
-    .erp-home-app-icon { width: 29px; height: 29px; }
-    .erp-home-app-icon svg { width: 16px; height: 16px; }
-    .erp-home-app-label { font-size: .77rem; }
-    .erp-home-app-grip { flex-basis: 22px; }
-    .erp-home-app-grip svg { width: 13px; }
   }
 
   .erp-survey-launch {
@@ -694,7 +511,7 @@ code {
 /* Print styles for invoice / quotation — fit A4, compact chrome, strong totals */
 @media print {
   @page { size: A4; margin: 10mm 9mm 12mm 9mm; }
-  .no-print, nav, aside, header, .erp-shell > nav, .erp-shell > aside, .erp-home-page, .erp-survey-launch, .erp-survey-overlay, .erp-survey-stage { display: none !important; }
+  .no-print, nav, aside, header, .erp-shell > nav, .erp-shell > aside, .erp-survey-launch, .erp-survey-overlay, .erp-survey-stage { display: none !important; }
   body { background: white !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   main { padding: 0 !important; margin: 0 !important; }
   .erp-shell { --erp-dock-offset: 0px; background: white !important; }
@@ -932,7 +749,7 @@ code {
 
 @media (prefers-reduced-motion: reduce) {
   .erp-page { animation: none; }
-  .erp-sidebar, .erp-home-app, .erp-home-tile, .order-card-3d-inner { transition: none; }
+  .erp-sidebar, .order-card-3d-inner { transition: none; }
 }
 
 @layer components {

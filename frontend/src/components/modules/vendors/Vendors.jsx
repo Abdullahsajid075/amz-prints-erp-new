@@ -12,6 +12,7 @@ import { vendorsAPI, purchasesAPI } from '@/services/api';
 import { formatCurrency } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
+import PurchaseSectionNav from '@/components/modules/purchases/PurchaseSectionNav';
 import { useAuth } from '@/context/AuthContext';
 import { aggregateVendorPurchases, canAccessVendors, canManageVendors } from '@/utils/vendorPayables';
 import { Plus, Search, Edit, Trash2, Building2, Phone, Mail, MapPin, TrendingUp, Package, AlertCircle, X, Save, Shield } from 'lucide-react';
@@ -162,7 +163,7 @@ const Vendors = () => {
   };
 
   if (!allowed) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/overview" replace />;
   }
 
   return (
@@ -182,6 +183,8 @@ const Vendors = () => {
           </Button>
         )}
       </div>
+
+      <PurchaseSectionNav />
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
