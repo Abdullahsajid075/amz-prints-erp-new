@@ -21,6 +21,8 @@ on:
           - check-frontend-release
           - hostinger-ssh-check
           - hostinger-api-check
+          - apply-vendor-payments
+          - check-vendor-release
 
 permissions:
   contents: read
@@ -106,11 +108,15 @@ jobs:
               failure(str(error))
           PY
       - name: Compare live ERP routes and frontend asset versions
-        if: inputs.operation == 'check-frontend-release'
+        if: inputs.operation == 'check-frontend-release' || inputs.operation == 'check-vendor-release'
         shell: bash
+        env:
+          RELEASE_CHECK: ${{ inputs.operation }}
         run: |
           python3 - <<'PY'
           import gzip
+          import json
+          import os
           import re
           import time
           from http.client import HTTPSConnection
@@ -154,6 +160,8 @@ jobs:
                       if asset.endswith(".js"):
                           markers = (b"purchase-remaining-", b"/purchases/vendors", b"Closed purchase orders",
                                      b"Check the customer on the linked order or invoice before saving payment.")
+                          if os.environ["RELEASE_CHECK"] == "check-vendor-release":
+                              markers += (b"vendor-payment-total", b"accountPaymentsEnabled")
                           asset_status[asset] = code == 200 and all(marker in data for marker in markers) and b"erp-home-search" not in data
                       else:
                           asset_status[asset] = code == 200 and b"--erp-orange-highlight" in data
@@ -173,6 +181,21 @@ jobs:
               except (OSError, ValueError) as error:
                   ok = False
                   print(f"::error title=ERP frontend deployment::{path}: {error}")
+          if os.environ["RELEASE_CHECK"] == "check-vendor-release":
+              conn = HTTPSConnection("api.amzprints.com", timeout=15)
+              try:
+                  conn.request("GET", "/health", headers={"User-Agent": "AMZ-ERP-Release-Check"})
+                  health = conn.getresponse()
+                  data = json.loads(health.read(32000)) if health.status == 200 else {}
+                  enabled = "vendor-account-payments" in data.get("features", [])
+                  print("::notice title=ERP Node API::Vendor account payment routes are live." if enabled else
+                        "::warning title=ERP Node API::The production API has not loaded the vendor payment release.")
+                  ok = ok and enabled
+              except (OSError, ValueError):
+                  print("::warning title=ERP Node API::Unable to verify the production API release.")
+                  ok = False
+              finally:
+                  conn.close()
           raise SystemExit(0 if ok else 1)
           PY
       - name: Check the API deployment location on Hostinger
@@ -321,9 +344,9 @@ jobs:
           print("::notice title=Hostinger SSH verification::The configured Hostinger upload directory is writable.")
           PY
       - uses: actions/checkout@v4
-        if: inputs.operation == 'check' || inputs.operation == 'apply'
+        if: inputs.operation == 'check' || inputs.operation == 'apply' || inputs.operation == 'apply-vendor-payments'
       - name: Check or migrate the selected Supabase project
-        if: inputs.operation == 'check' || inputs.operation == 'apply'
+        if: inputs.operation == 'check' || inputs.operation == 'apply' || inputs.operation == 'apply-vendor-payments'
         shell: bash
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -385,4 +408,19 @@ jobs:
               if not verification or verification[0].get("feed_exists") is not True:
                   sys.exit("Migration returned without a verifiable order feed.")
               print("Order sync migration verified.")
+          if operation == "apply-vendor-payments":
+              migration = Path("api/migrations/2026-12-08-vendor-account-payments.sql").read_text()
+              query(migration, read_only=False)
+              verification = query("""
+                  select to_regprocedure('public.erp_vendor_payable_totals()') is not null
+                    and has_function_privilege('service_role',
+                      'public.erp_record_vendor_payment(text, uuid, bigint, date, text, text, jsonb)', 'execute')
+                    and not has_function_privilege('anon',
+                      'public.erp_record_vendor_payment(text, uuid, bigint, date, text, text, jsonb)', 'execute')
+                    and not has_function_privilege('authenticated',
+                      'public.erp_record_vendor_payment(text, uuid, bigint, date, text, text, jsonb)', 'execute') as ready
+              """, read_only=True)
+              if not verification or verification[0].get("ready") is not True:
+                  sys.exit("Vendor payment migration could not be verified.")
+              print("::notice title=Vendor payments::Production schema and payment function permissions verified.")
           PY
