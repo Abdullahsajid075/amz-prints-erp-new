@@ -188,15 +188,24 @@ jobs:
           capture_stdout: true
           script: |
             set -eu
-            target="$HOME/domains/api.amzprints.com/public_html"
+            target="$HOME/domains/api.amzprints.com"
             if [ ! -d "$target" ]; then
               echo AMZ_API_DOMAIN_NOT_ON_THIS_SSH_ACCOUNT
-            elif [ ! -f "$target/server.js" ] || [ ! -f "$target/_lib/routes/dispatch.js" ]; then
-              echo AMZ_API_STARTUP_FILES_NOT_IN_DOMAIN_DIRECTORY
-            elif ! command -v passenger-config >/dev/null; then
-              echo AMZ_API_RESTART_COMMAND_UNAVAILABLE
             else
-              echo AMZ_API_SOURCE_AND_RESTART_AVAILABLE
+              matches=$(find "$target" -maxdepth 6 -type d -name node_modules -prune -o -type f -name dispatch.js -print |
+                while IFS= read -r source; do
+                  root=${source%/_lib/routes/dispatch.js}
+                  if [ "$root" != "$source" ] && [ -f "$root/server.js" ] && [ -f "$root/package.json" ]; then
+                    echo "$root"
+                  fi
+                done)
+              if [ -z "$matches" ]; then
+                echo AMZ_API_STARTUP_FILES_NOT_IN_DOMAIN_DIRECTORY
+              elif ! command -v passenger-config >/dev/null; then
+                echo AMZ_API_RESTART_COMMAND_UNAVAILABLE
+              else
+                echo AMZ_API_SOURCE_AND_RESTART_AVAILABLE
+              fi
             fi
       - name: Report the API hosting check
         if: inputs.operation == 'hostinger-api-check'
@@ -205,7 +214,7 @@ jobs:
         run: |
           case "$RESULT" in
             *AMZ_API_DOMAIN_NOT_ON_THIS_SSH_ACCOUNT*) echo "::notice::The configured Hostinger SSH account does not contain the API domain directory." ;;
-            *AMZ_API_STARTUP_FILES_NOT_IN_DOMAIN_DIRECTORY*) echo "::notice::The API Node startup files are outside the public domain directory." ;;
+            *AMZ_API_STARTUP_FILES_NOT_IN_DOMAIN_DIRECTORY*) echo "::notice::The API Node startup files are outside the SSH domain tree." ;;
             *AMZ_API_RESTART_COMMAND_UNAVAILABLE*) echo "::notice::The SSH account has no Passenger restart command." ;;
             *AMZ_API_SOURCE_AND_RESTART_AVAILABLE*) echo "::notice::The API source files and Passenger manager are available." ;;
             *) echo "::error::The SSH check returned no recognized deployment information."; exit 1 ;;
