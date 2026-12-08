@@ -52,6 +52,7 @@ const empty = {
   totalAmount: 0,
   linkedOrderId: '',
   linkedInvoiceId: '',
+  linkedCustomerId: '',
   linkedLabel: '',
 };
 
@@ -217,6 +218,9 @@ const Payments = () => {
 
       const order = orders.find((o) => matchRef(o, ref) && String(o.docType || 'Order').toLowerCase() !== 'quotation');
       if (order) {
+        const linkedInvoice = invoices.find((invoice) => order.invoiceId && String(invoice.id) === String(order.invoiceId));
+        const customerId = order.customerId || linkedInvoice?.customerId || '';
+        const canLinkCustomer = !linkedInvoice || String(linkedInvoice.customerId || '') === String(customerId);
         const total = Number(order.totalAmount || 0) || 0;
         const bal = Number(order.balanceAmount != null ? order.balanceAmount : Math.max(0, total - Number(order.advancePayment || 0)));
         setFormData((prev) => ({
@@ -224,8 +228,9 @@ const Payments = () => {
           reference: order.orderId || ref,
           linkedOrderId: order.id || '',
           linkedInvoiceId: '',
+          linkedCustomerId: canLinkCustomer ? customerId : '',
           linkedLabel: `Order ${order.orderId || order.id}`,
-          customerId: order.customerId || prev.customerId,
+          customerId: customerId || prev.customerId,
           party: order.customerName || prev.party,
           partyPhone: order.customerPhone || prev.partyPhone,
           partyEmail: order.customerEmail || prev.partyEmail,
@@ -250,6 +255,7 @@ const Payments = () => {
           reference: invoice.invoiceNumber || invoice.invoiceNo || ref,
           linkedInvoiceId: invoice.id || '',
           linkedOrderId: invoice.orderId || '',
+          linkedCustomerId: invoice.customerId || '',
           linkedLabel: `Invoice ${invoice.invoiceNumber || invoice.invoiceNo || invoice.id}`,
           customerId: invoice.customerId || prev.customerId,
           party: invoice.customerName || prev.party,
@@ -267,7 +273,7 @@ const Payments = () => {
       }
 
       toast.error('No matching order or invoice — payment can still be saved as general Cash In');
-      setFormData((prev) => ({ ...prev, linkedOrderId: '', linkedInvoiceId: '', linkedLabel: '' }));
+      setFormData((prev) => ({ ...prev, linkedOrderId: '', linkedInvoiceId: '', linkedCustomerId: '', linkedLabel: '' }));
     } catch (err) {
       console.error(err);
       toast.error('Lookup failed');
@@ -280,6 +286,7 @@ const Payments = () => {
     if (payload.linkedInvoiceId) {
       const res = await invoicesAPI.pay(payload.linkedInvoiceId, {
         amount: payload.amount,
+        customerId: payload.customerId,
         method: payload.method,
         notes: payload.notes,
         date: payload.date,
@@ -292,6 +299,7 @@ const Payments = () => {
     }
     const res = await ordersAPI.pay(payload.linkedOrderId, {
       amount: payload.amount,
+      customerId: payload.customerId,
       method: payload.method,
       notes: payload.notes,
       date: payload.date,
@@ -354,12 +362,19 @@ const Payments = () => {
   const handleSave = async (e) => {
     e.preventDefault();
     if (formData.type === 'inflow') {
+      if (lookingUp) return;
       if (!requireCustomer({
         customerId: formData.customerId,
         customerName: formData.party,
         customerPhone: formData.partyPhone,
         customerEmail: formData.partyEmail,
       })) return;
+      if (!editing && (formData.linkedOrderId || formData.linkedInvoiceId)) {
+        if (!formData.linkedCustomerId || String(formData.linkedCustomerId) !== String(formData.customerId)) {
+          toast.error('Check the customer on the linked order or invoice before saving payment.');
+          return;
+        }
+      }
     } else if (!formData.party?.trim()) {
       toast.error('Party / person is required');
       return;
@@ -749,6 +764,7 @@ const Payments = () => {
                     reference: e.target.value,
                     linkedOrderId: '',
                     linkedInvoiceId: '',
+                    linkedCustomerId: '',
                     linkedLabel: '',
                   })}
                   onBlur={() => {

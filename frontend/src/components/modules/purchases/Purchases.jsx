@@ -26,6 +26,7 @@ import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 
 const PO_STATUS = PO_WORKFLOW_STATUSES;
+const isOpenPurchase = (purchase) => isPoPayable(purchase.status) && !isPoReceived(purchase.status);
 
 const PURCHASE_SORT_OPTS = [
   { value: 'date', label: 'Date' },
@@ -221,10 +222,12 @@ const Purchases = () => {
     status: (p) => p.status || '',
     poNumber: (p) => p.poNumber || '',
   }), [filtered, sort]);
+  const openPurchases = sorted.filter(isOpenPurchase);
+  const closedPurchases = sorted.filter((purchase) => !isOpenPurchase(purchase));
 
   const stats = {
     total: purchases.length,
-    pending: purchases.filter((p) => isPoPayable(p.status) && !isPoReceived(p.status)).length,
+    pending: purchases.filter(isOpenPurchase).length,
     received: purchases.filter((p) => isPoReceived(p.status)).length,
     totalValue: purchases.reduce((s, p) => s + (p.totalAmount || 0), 0),
     unpaid: purchases.filter((p) => isPoPayable(p.status))
@@ -704,6 +707,51 @@ const Purchases = () => {
     'In Transit': 'bg-yellow-100 text-yellow-800',
   }[s] || 'bg-gray-100');
 
+  const renderPurchaseActions = (purchase) => {
+    const canReceive = isOpenPurchase(purchase);
+    const balance = Math.max(0, Number(purchase.totalAmount) - Number(purchase.paidAmount));
+    return (
+      <div className="flex flex-wrap items-center justify-end gap-1">
+        {isPoPayable(purchase.status) && balance > 0 && (
+          <Button size="sm" variant="ghost" className="min-h-8 px-2 text-emerald-800"
+            onClick={() => openPayment(purchase)} data-testid={`pay-vendor-bill-${purchase.id}`}>
+            <CreditCard className="h-4 w-4" /> Pay
+          </Button>
+        )}
+        <Button size="sm" variant="outline" className="min-h-8 px-2" onClick={() => openView(purchase)}>Details</Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" size="icon" variant="ghost" className="h-8 w-8"
+              aria-label={`More actions for ${purchase.poNumber || 'purchase order'}`}>
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {canReceive && (
+              <DropdownMenuItem onSelect={() => markReceived(purchase)}>
+                <PackageCheck className="mr-2 h-4 w-4" /> Mark received
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={() => openEdit(purchase)}>
+              <Edit className="mr-2 h-4 w-4" /> Edit purchase order
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => sendVendorWhatsApp(purchase, 'po')}>
+              <WhatsAppIcon className="mr-2 h-4 w-4" /> WhatsApp purchase order
+            </DropdownMenuItem>
+            {canReceive && (
+              <DropdownMenuItem onSelect={() => sendVendorWhatsApp(purchase, 'delivery')}>
+                <Truck className="mr-2 h-4 w-4" /> Delivery reminder
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem className="text-red-700 focus:text-red-800" onSelect={() => handleDelete(purchase.id)}>
+              <Trash2 className="mr-2 h-4 w-4" /> Delete purchase order
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  };
+
   return (
     <div className="erp-page space-y-6" data-testid="purchases-page">
       <PageHeader
@@ -753,97 +801,105 @@ const Purchases = () => {
               {!purchases.length && <Button onClick={openCreate}><Plus className="h-4 w-4" /> Create first PO</Button>}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-              {sorted.map((purchase) => {
-                const deadline = purchaseDeadline(purchase.expectedDeliveryDate, purchase.status, deadlineNow);
-                const canReceive = !isPoReceived(purchase.status) && isPoPayable(purchase.status);
-                const balance = Math.max(0, Number(purchase.totalAmount) - Number(purchase.paidAmount));
-                const title = purchase.poNumber || 'Purchase order';
-                return (
-                  <article
-                    key={purchase.id}
-                    className={`erp-panel min-w-0 border-t-[3px] p-3.5 ${deadline.tone === 'overdue' ? 'border-t-red-500' : 'border-t-primary/60'}`}
-                    data-testid={`purchase-row-${purchase.id}`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="break-words font-display text-lg font-bold leading-tight text-ink">{purchase.vendorName || 'Vendor unspecified'}</h3>
-                        <p className="mt-1 break-words text-xs font-semibold text-muted-foreground">{title}</p>
-                      </div>
-                      <Badge className={`shrink-0 ${statusColor(purchase.status)}`}>{purchase.status}</Badge>
-                    </div>
+            <div className="space-y-5">
+              {openPurchases.length > 0 && (
+                <section aria-labelledby="open-purchases-heading">
+                  <h3 id="open-purchases-heading" className="mb-2 text-sm font-bold text-muted-foreground">Open purchase orders</h3>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                    {openPurchases.map((purchase) => {
+                      const deadline = purchaseDeadline(purchase.expectedDeliveryDate, purchase.status, deadlineNow);
+                      const title = purchase.poNumber || 'Purchase order';
+                      return (
+                        <article
+                          key={purchase.id}
+                          className={`erp-panel min-w-0 border-t-[3px] p-3.5 ${deadline.tone === 'overdue' ? 'border-t-red-500' : 'border-t-primary/60'}`}
+                          data-testid={`purchase-row-${purchase.id}`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="break-words font-display text-lg font-bold leading-tight text-ink">{purchase.vendorName || 'Vendor unspecified'}</h3>
+                              <p className="mt-1 break-words text-xs font-semibold text-muted-foreground">{title}</p>
+                            </div>
+                            <Badge className={`shrink-0 ${statusColor(purchase.status)}`}>{purchase.status}</Badge>
+                          </div>
 
-                    <dl className="my-3 grid grid-cols-2 gap-2 rounded-lg bg-muted px-2.5 py-2 text-xs">
-                      <div className="min-w-0">
-                        <dt className="flex items-center gap-1 text-muted-foreground">
-                          <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Deadline
-                        </dt>
-                        <dd className="mt-1 font-bold text-ink">
-                          {purchase.expectedDeliveryDate ? (
-                            <time dateTime={purchase.expectedDeliveryDate}>{formatDate(purchase.expectedDeliveryDate)}</time>
-                          ) : 'Not set'}
-                        </dd>
-                      </div>
-                      <div className="min-w-0">
-                        <dt className="flex items-center gap-1 text-muted-foreground">
-                          <Clock3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Remaining time
-                        </dt>
-                        <dd className={`mt-1 font-bold ${{
-                          overdue: 'text-red-700',
-                          soon: 'text-orange-800',
-                          closed: 'text-muted-foreground',
-                        }[deadline.tone] || 'text-ink'}`} data-testid={`purchase-remaining-${purchase.id}`}>
-                          {deadline.label}
-                        </dd>
-                      </div>
-                    </dl>
+                          <dl className="my-3 grid grid-cols-2 gap-2 rounded-lg bg-muted px-2.5 py-2 text-xs">
+                            <div className="min-w-0">
+                              <dt className="flex items-center gap-1 text-muted-foreground">
+                                <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Deadline
+                              </dt>
+                              <dd className="mt-1 font-bold text-ink">
+                                {purchase.expectedDeliveryDate ? (
+                                  <time dateTime={purchase.expectedDeliveryDate}>{formatDate(purchase.expectedDeliveryDate)}</time>
+                                ) : 'Not set'}
+                              </dd>
+                            </div>
+                            <div className="min-w-0">
+                              <dt className="flex items-center gap-1 text-muted-foreground">
+                                <Clock3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Remaining time
+                              </dt>
+                              <dd className={`mt-1 font-bold ${{
+                                overdue: 'text-red-700',
+                                soon: 'text-orange-800',
+                                closed: 'text-muted-foreground',
+                              }[deadline.tone] || 'text-ink'}`} data-testid={`purchase-remaining-${purchase.id}`}>
+                                {deadline.label}
+                              </dd>
+                            </div>
+                          </dl>
 
-                    <div className="flex flex-wrap items-end justify-between gap-2">
-                      <div className="min-w-0 text-xs">
-                        <p className="break-words font-bold text-ink">{formatCurrency(purchase.totalAmount)}</p>
-                        <p className="text-muted-foreground">{formatCurrency(purchase.paidAmount || 0)} paid</p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1">
-                        {isPoPayable(purchase.status) && balance > 0 && (
-                          <Button size="sm" variant="ghost" className="min-h-8 px-2 text-emerald-800"
-                            onClick={() => openPayment(purchase)} data-testid={`pay-vendor-bill-${purchase.id}`}>
-                            <CreditCard className="h-4 w-4" /> Pay
-                          </Button>
-                        )}
-                        <Button size="sm" variant="outline" className="min-h-8 px-2" onClick={() => openView(purchase)}>Details</Button>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={`More actions for ${title}`}>
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
-                            {canReceive && (
-                              <DropdownMenuItem onSelect={() => markReceived(purchase)}>
-                                <PackageCheck className="mr-2 h-4 w-4" /> Mark received
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem onSelect={() => openEdit(purchase)}>
-                              <Edit className="mr-2 h-4 w-4" /> Edit purchase order
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => sendVendorWhatsApp(purchase, 'po')}>
-                              <WhatsAppIcon className="mr-2 h-4 w-4" /> WhatsApp purchase order
-                            </DropdownMenuItem>
-                            {canReceive && (
-                              <DropdownMenuItem onSelect={() => sendVendorWhatsApp(purchase, 'delivery')}>
-                                <Truck className="mr-2 h-4 w-4" /> Delivery reminder
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem className="text-red-700 focus:text-red-800" onSelect={() => handleDelete(purchase.id)}>
-                              <Trash2 className="mr-2 h-4 w-4" /> Delete purchase order
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
+                          <div className="flex flex-wrap items-end justify-between gap-2">
+                            <div className="min-w-0 text-xs">
+                              <p className="break-words font-bold text-ink">{formatCurrency(purchase.totalAmount)}</p>
+                              <p className="text-muted-foreground">{formatCurrency(purchase.paidAmount || 0)} paid</p>
+                            </div>
+                            {renderPurchaseActions(purchase)}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+              {closedPurchases.length > 0 && (
+                <section aria-labelledby="closed-purchases-heading" className="erp-panel min-w-0 p-3 sm:p-4">
+                  <h3 id="closed-purchases-heading" className="mb-3 font-display text-lg font-bold text-ink">Closed purchase orders</h3>
+                  <div className="overflow-x-auto rounded-md" role="region" aria-labelledby="closed-purchases-heading" tabIndex={0}>
+                    <table className="w-full min-w-[720px] text-left text-sm" aria-labelledby="closed-purchases-heading">
+                      <thead className="border-b bg-muted text-xs font-semibold text-muted-foreground">
+                        <tr>
+                          <th scope="col" className="px-3 py-2">PO #</th>
+                          <th scope="col" className="px-3 py-2">Vendor</th>
+                          <th scope="col" className="px-3 py-2">Date</th>
+                          <th scope="col" className="px-3 py-2">Delivery</th>
+                          <th scope="col" className="px-3 py-2">Status</th>
+                          <th scope="col" className="px-3 py-2 text-right">Paid</th>
+                          <th scope="col" className="px-3 py-2 text-right">Amount</th>
+                          <th scope="col" className="px-3 py-2 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {closedPurchases.map((purchase) => (
+                          <tr key={purchase.id} className="hover:bg-muted/50" data-testid={`purchase-row-${purchase.id}`}>
+                            <th scope="row" className="px-3 py-2 font-bold text-ink">
+                              {purchase.poNumber || 'Purchase order'}
+                              {purchase.vendorInvoiceNumber && <p className="text-xs font-normal text-muted-foreground">Inv: {purchase.vendorInvoiceNumber}</p>}
+                              {purchase.linkedOrderId && <p className="text-xs font-normal text-primary">{purchase.linkedOrderId}</p>}
+                            </th>
+                            <td className="px-3 py-2">{purchase.vendorName || 'Vendor unspecified'}</td>
+                            <td className="whitespace-nowrap px-3 py-2">{formatDate(purchase.purchaseDate) || '—'}</td>
+                            <td className="whitespace-nowrap px-3 py-2">{formatDate(purchase.actualDeliveryDate || purchase.expectedDeliveryDate) || '—'}</td>
+                            <td className="px-3 py-2"><Badge className={statusColor(purchase.status)}>{purchase.status}</Badge></td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right">{formatCurrency(purchase.paidAmount)}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right font-bold text-ink">{formatCurrency(purchase.totalAmount)}</td>
+                            <td className="px-3 py-2">{renderPurchaseActions(purchase)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
             </div>
           )}
       </section>
