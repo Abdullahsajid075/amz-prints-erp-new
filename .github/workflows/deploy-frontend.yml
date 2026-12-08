@@ -16,6 +16,7 @@ on:
         options:
           - check
           - apply
+          - hostinger-check
 
 permissions:
   contents: read
@@ -28,14 +29,39 @@ jobs:
   order-sync-migration:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      SUPABASE_PROJECT_REF: ${{ inputs.project_ref }}
-      MIGRATION_OPERATION: ${{ inputs.operation }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Check or migrate the selected Supabase project
+      - name: Check Hostinger deployment settings
+        if: inputs.operation == 'hostinger-check'
         shell: bash
+        env:
+          HOST_SET: ${{ secrets.HOSTINGER_SSH_HOST != '' }}
+          PORT_SET: ${{ secrets.HOSTINGER_SSH_PORT != '' }}
+          USER_SET: ${{ secrets.HOSTINGER_SSH_USER != '' }}
+          KEY_SET: ${{ secrets.HOSTINGER_SSH_KEY != '' }}
+          PASSWORD_SET: ${{ secrets.HOSTINGER_SSH_PASSWORD != '' }}
+        run: |
+          missing=()
+          [[ "$HOST_SET" == true ]] || missing+=(HOSTINGER_SSH_HOST)
+          [[ "$USER_SET" == true ]] || missing+=(HOSTINGER_SSH_USER)
+          [[ "$KEY_SET" == true || "$PASSWORD_SET" == true ]] || missing+=("HOSTINGER_SSH_KEY or HOSTINGER_SSH_PASSWORD")
+          if (( ${#missing[@]} )); then
+            echo "::error title=Hostinger deployment settings::Missing repository secrets: ${missing[*]}"
+            exit 1
+          fi
+          if [[ "$PORT_SET" == true ]]; then
+            echo "::notice title=Hostinger deployment settings::SSH host, port, user, and authentication are configured."
+          else
+            echo "::notice title=Hostinger deployment settings::SSH host, user, and authentication are configured. No custom port is set."
+          fi
+      - uses: actions/checkout@v4
+        if: inputs.operation != 'hostinger-check'
+      - name: Check or migrate the selected Supabase project
+        if: inputs.operation != 'hostinger-check'
+        shell: bash
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ inputs.project_ref }}
+          MIGRATION_OPERATION: ${{ inputs.operation }}
         run: |
           python3 - <<'PY'
           import json
