@@ -108,7 +108,7 @@ export default function InventoryModeCard({
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <Package className="h-5 w-5" style={{ color: '#ff6d00' }} />
+            <Package className="h-5 w-5" style={{ color: '#c84208' }} />
             <Label className="text-base font-semibold">Inventory Mode</Label>
           </div>
           <p className="text-xs text-slate-600 mt-1 max-w-xl">
@@ -137,7 +137,7 @@ export default function InventoryModeCard({
                   size="sm"
                   variant={selected ? 'default' : 'outline'}
                   className={selected ? 'text-white' : ''}
-                  style={selected ? { backgroundColor: '#ff6d00' } : undefined}
+                  style={selected ? { backgroundColor: '#c84208' } : undefined}
                   disabled={busy || active}
                   onClick={() => setDuration(preset.hours)}
                   data-testid={`inventory-mode-duration-${preset.hours}`}

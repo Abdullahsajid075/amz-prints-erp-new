@@ -156,7 +156,7 @@ const InvoiceForm = () => {
   const { invoiceId } = useParams();
   const isEdit = !!invoiceId;
   const { primary, company } = useBrand();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
 
   const [formData, setFormData] = useState(emptyInvoice);
   const [customers, setCustomers] = useState([]);
@@ -721,7 +721,7 @@ const InvoiceForm = () => {
   return (
     <div className="space-y-3 pb-6" data-testid="invoice-form">
       <div className="rounded-2xl border border-orange-100 bg-white overflow-hidden shadow-sm">
-        <div className="h-1.5" style={{ background: `linear-gradient(90deg, ${accent} 0%, #0747a3 100%)` }} />
+        <div className="h-1.5" style={{ background: `linear-gradient(90deg, ${accent} 0%, #24211e 100%)` }} />
         <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Button variant="outline" size="sm" onClick={() => navigate('/invoices')} data-testid="back-invoices">
@@ -730,7 +730,7 @@ const InvoiceForm = () => {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <Receipt className="h-5 w-5 shrink-0" style={{ color: accent }} />
-                <h1 className="text-xl sm:text-2xl font-bold truncate" style={{ color: '#0747a3' }}>
+                <h1 className="text-xl sm:text-2xl font-bold truncate" style={{ color: '#24211e' }}>
                   {isEdit ? 'Edit Invoice' : 'New Invoice'}
                 </h1>
               </div>

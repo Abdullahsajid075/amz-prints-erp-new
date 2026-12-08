@@ -18,7 +18,7 @@ const PublicSlipVerify = () => {
   const { code: routeCode } = useParams();
   const navigate = useNavigate();
   const { company, primary } = useBrand();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
   const companyName = company?.name || 'Amazon Printing Services';
 
   const [query, setQuery] = useState(routeCode || '');
@@ -72,7 +72,7 @@ const PublicSlipVerify = () => {
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <h1 className="text-lg font-bold truncate" style={{ color: '#0747a3' }}>{companyName}</h1>
+            <h1 className="text-lg font-bold truncate" style={{ color: '#24211e' }}>{companyName}</h1>
             <p className="text-xs text-gray-500">Document verification · No login required</p>
           </div>
           <Link to="/login" className="text-xs font-semibold text-gray-500 hover:text-gray-800 shrink-0">Staff login</Link>
@@ -119,7 +119,7 @@ const PublicSlipVerify = () => {
               </div>
               <div>
                 <p className="text-[11px] uppercase tracking-wider text-emerald-700 font-bold">Verified</p>
-                <h2 className="text-xl font-black" style={{ color: '#0747a3' }}>
+                <h2 className="text-xl font-black" style={{ color: '#24211e' }}>
                   {KIND_LABEL[data.kind] || 'Document'}
                 </h2>
               </div>

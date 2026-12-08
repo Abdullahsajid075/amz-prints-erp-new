@@ -181,7 +181,7 @@ export default function ProductVariationsPanel({ products = [], onSaved, allowMa
               ))}
             </div>
           )}
-          <Button type="button" className="text-white" style={{ backgroundColor: '#ff6d00' }} onClick={save} disabled={saving} data-testid="save-product-variations">
+          <Button type="button" className="text-white" style={{ backgroundColor: '#c84208' }} onClick={save} disabled={saving} data-testid="save-product-variations">
             <Save className="h-4 w-4 mr-1" />{saving ? 'Saving…' : 'Save variations'}
           </Button>
         </div>

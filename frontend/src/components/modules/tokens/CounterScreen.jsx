@@ -230,7 +230,7 @@ const CounterScreen = () => {
     <div className="space-y-6" data-testid="counter-screen">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold" style={{ color: '#0747a3' }}>Token</h1>
+          <h1 className="text-3xl font-bold" style={{ color: '#24211e' }}>Token</h1>
           <p className="text-sm text-gray-500">1. Booking · 2. Screen · live queue · voice call · auto-refresh every 12s</p>
           <div className="mt-3">
             <TokenSectionNav />
@@ -273,7 +273,7 @@ const CounterScreen = () => {
               className="rounded-xl border bg-white p-3 text-left hover:border-orange-300"
             >
               <div className="text-xs uppercase tracking-wide text-gray-500">{table.counterName}</div>
-              <div className="text-2xl font-bold mt-1" style={{ color: '#ff6d00' }}>
+              <div className="text-2xl font-bold mt-1" style={{ color: '#c84208' }}>
                 {table.nowServing?.tokenNo || '—'}
               </div>
               <div className="text-xs text-gray-500 mt-1">
@@ -289,7 +289,7 @@ const CounterScreen = () => {
           <CardContent className="p-0">
             <div
               className="min-h-[260px] flex flex-col items-center justify-center text-white p-8"
-              style={{ background: 'linear-gradient(135deg, #ff6d00 0%, #d4541a 100%)' }}
+              style={{ background: 'linear-gradient(135deg, #c84208 0%, #d4541a 100%)' }}
             >
               <div className="text-sm uppercase tracking-[0.2em] opacity-90">Now Serving</div>
               <div className="text-7xl font-bold mt-3" data-testid="now-serving">
@@ -314,7 +314,7 @@ const CounterScreen = () => {
                 disabled={!nextWaiting || loading}
                 onClick={callNext}
                 className="text-white"
-                style={{ backgroundColor: '#ff6d00' }}
+                style={{ backgroundColor: '#c84208' }}
                 data-testid="call-next"
               >
                 <Bell className="h-4 w-4 mr-2" />
@@ -348,7 +348,7 @@ const CounterScreen = () => {
                     disabled={loading}
                     onClick={() => createOrder(current)}
                     className="text-white"
-                    style={{ backgroundColor: '#0747a3' }}
+                    style={{ backgroundColor: '#24211e' }}
                     data-testid="create-order-from-token"
                   >
                     <ShoppingCart className="h-4 w-4 mr-2" />

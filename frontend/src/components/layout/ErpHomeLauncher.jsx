@@ -7,9 +7,8 @@ import {
   SortableContext, useSortable, rectSortingStrategy, sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { RotateCcw } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ClipboardList, GripVertical, LayoutDashboard, MessageSquare, Plus, RotateCcw, Search, ShoppingCart, X } from 'lucide-react';
 import { useAuth, getUserDisplayName } from '@/context/AuthContext';
-import { useBrand } from '@/context/BrandContext';
 import { ERP_HOME_APPS, ERP_HOME_CATEGORIES } from '@/utils/erpApps';
 import { productsAPI, purchasesAPI, customersAPI } from '@/services/api';
 import { isOpenOrder } from '@/utils/constants';
@@ -22,43 +21,47 @@ function asArray(value) {
   return Array.isArray(value) ? value : [];
 }
 
-function SortableApp({ app, badge, onOpen }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: app.id });
+function SortableApp({ app, count, onOpen, canReorder }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id: app.id,
+    disabled: !canReorder,
+  });
   const Icon = app.icon;
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.45 : 1,
-    zIndex: isDragging ? 10 : undefined,
-    cursor: isDragging ? 'grabbing' : undefined,
-  };
   return (
-    <button
+    <div
       ref={setNodeRef}
-      style={style}
-      type="button"
-      className="erp-home-app cursor-grab active:cursor-grabbing touch-none"
-      onClick={() => onOpen(app)}
-      data-testid={`erp-home-app-${app.id}`}
-      aria-roledescription="Draggable app icon. Press space or enter to pick up, arrow keys to move."
-      {...attributes}
-      {...listeners}
+      className="erp-home-tile"
+      data-dragging={isDragging}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
     >
-      {badge.n > 0 && (
-        <span
-          className="erp-home-app-badge"
-          style={{ backgroundColor: badge.color }}
-          title={`${badge.n}`}
-          data-testid={`erp-home-badge-${app.id}`}
+      <button type="button" className="erp-home-app" onClick={() => onOpen(app)} data-testid={`erp-home-app-${app.id}`}>
+        <span className="erp-home-app-icon"><Icon className="h-[19px] w-[19px]" aria-hidden="true" /></span>
+        <span className="erp-home-app-label">{app.label}</span>
+        {count > 0 && (
+          <span
+            className="erp-home-app-badge"
+            title={`${count}`}
+            data-testid={`erp-home-badge-${app.id}`}
+          >
+            {count > 99 ? '99+' : count}
+          </span>
+        )}
+        {!canReorder && <ArrowUpRight className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />}
+      </button>
+      {canReorder && (
+        <button
+          type="button"
+          ref={setActivatorNodeRef}
+          className="erp-home-app-grip"
+          {...attributes}
+          {...listeners}
+          aria-label={`Reorder ${app.label}`}
+          title={`Reorder ${app.label}`}
         >
-          {badge.n > 99 ? '99+' : badge.n}
-        </span>
+          <GripVertical className="h-4 w-4" aria-hidden="true" />
+        </button>
       )}
-      <span className="erp-home-app-icon" style={{ backgroundColor: `${app.tint}18`, color: app.tint }}>
-        <Icon className="h-7 w-7" />
-      </span>
-      <span className="erp-home-app-label">{app.label}</span>
-    </button>
+    </div>
   );
 }
 
@@ -89,10 +92,9 @@ const ErpHomeLauncher = ({
 } = {}) => {
   const navigate = useNavigate();
   const { user, canAccessModule } = useAuth();
-  const { primary } = useBrand();
   const name = getUserDisplayName(user);
-  const accent = primary || '#ff6d00';
 
+  const [search, setSearch] = useState('');
   const [crmCount, setCrmCount] = useState(0);
   const [ackData, setAckData] = useState(null);
 
@@ -161,19 +163,13 @@ const ErpHomeLauncher = ({
       : 0,
   }), [orderList, showOrders, skipOrdersFetch, showCrm, crmCount, showAcks, ackData]);
 
-  const badgeFor = (app) => {
-    if (app.id === 'orders') return { n: counts.orders, color: '#0747a3' };
-    if (app.id === 'acks') return { n: counts.acks, color: '#ff6d00' };
-    if (app.id === 'crm') return { n: counts.crm, color: '#7c3aed' };
-    return { n: 0, color: '#0747a3' };
-  };
-
+  const badgeFor = (app) => counts[app.id] || 0;
   const openApp = (app) => navigate(app.path);
+  const searchTerms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const isSearching = searchTerms.length > 0;
 
-  const handleDragEnd = (group) => (event) => {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    reorderGroup(group, active.id, over.id);
+  const handleDragEnd = (group) => ({ active, over }) => {
+    if (over && active.id !== over.id) reorderGroup(group, active.id, over.id);
   };
 
   const renderGrid = (list, group) => (
@@ -181,7 +177,7 @@ const ErpHomeLauncher = ({
       <SortableContext items={list.map((app) => app.id)} strategy={rectSortingStrategy}>
         <div className="erp-home-grid">
           {list.map((app) => (
-            <SortableApp key={app.id} app={app} badge={badgeFor(app)} onOpen={openApp} />
+            <SortableApp key={app.id} app={app} count={badgeFor(app)} onOpen={openApp} canReorder={!isSearching} />
           ))}
         </div>
       </SortableContext>
@@ -191,45 +187,86 @@ const ErpHomeLauncher = ({
   const categorySections = ERP_HOME_CATEGORIES
     .map((cat) => ({
       ...cat,
-      list: (groups[cat.key] || []).map((id) => appsById.get(id)).filter(Boolean),
+      list: (groups[cat.key] || []).map((id) => appsById.get(id)).filter((app) => {
+        if (!app) return false;
+        const words = `${app.label} ${app.id} ${app.module} ${app.path} ${cat.label}`.toLowerCase();
+        return searchTerms.every((term) => words.includes(term));
+      }),
     }))
     .filter((cat) => cat.list.length > 0);
 
+  const summaries = [
+    showOrders && { label: 'Open orders', value: counts.orders, icon: ShoppingCart, path: '/orders' },
+    showAcks && { label: 'Stock & purchase alerts', value: counts.acks, icon: ClipboardList, path: '/acknowledgments' },
+    showCrm && { label: 'Open CRM queries', value: counts.crm, icon: MessageSquare, path: '/crm' },
+  ].filter(Boolean);
+
   return (
     <div className="erp-home-page" data-testid="erp-home-launcher" aria-label="ERP apps">
-      <div className="erp-home-glow" />
-
-      <h1 className="erp-home-headline">Welcome, {name}</h1>
-      <p className="erp-home-sub">Tap an app to open it, or drag icons to rearrange them</p>
-
-      <div className="erp-home-panel" data-testid="erp-home-window">
-        <div
-          className="erp-home-panel-bar"
-          style={{ background: `linear-gradient(90deg, ${accent} 0%, #0747a3 100%)` }}
-        >
-          <p className="text-[11px] uppercase tracking-[0.16em] font-bold text-white/90">Apps</p>
-          {isCustomized && (
-            <button
-              type="button"
-              onClick={resetLayout}
-              className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/80 hover:text-white"
-              data-testid="erp-home-reset-layout"
-              title="Reset to the default app order"
-            >
-              <RotateCcw className="h-3 w-3" /> Reset layout
-            </button>
-          )}
+      <section className="erp-home-hero">
+        <div className="erp-home-hero-copy">
+          <h1 className="erp-home-headline">Welcome, {name}</h1>
+          <p>Manage orders, stock, and payments from your workspace.</p>
+          <div className="flex flex-wrap gap-2">
+            {showOrders && (
+              <button className="erp-hero-primary" type="button" onClick={() => navigate('/orders/new')}>
+                <Plus className="h-4 w-4" /> New order
+              </button>
+            )}
+            {canAccessModule('dashboard') && (
+              <button className="erp-hero-secondary" type="button" onClick={() => navigate('/overview')}>
+                <LayoutDashboard className="h-4 w-4" /> Overview
+              </button>
+            )}
+          </div>
         </div>
+      </section>
 
-        <div className="erp-home-panel-body">
-          {categorySections.map((cat, idx) => (
-            <div key={cat.key} className={idx > 0 ? 'mt-5' : undefined}>
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400 mb-3">{cat.label}</p>
-              {renderGrid(cat.list, cat.key)}
-            </div>
+      {summaries.length > 0 && (
+        <div className="erp-home-summary" aria-label="Open work">
+          {summaries.map(({ label, value, icon: Icon, path }) => (
+            <button type="button" key={path} className="erp-home-summary-card" onClick={() => navigate(path)}>
+              <span className="erp-home-summary-icon"><Icon className="h-[19px] w-[19px]" aria-hidden="true" /></span>
+              <span className="min-w-0"><span className="erp-home-summary-label">{label}</span><strong>{value}</strong></span>
+              <ArrowRight className="erp-home-summary-arrow h-4 w-4" aria-hidden="true" />
+            </button>
           ))}
         </div>
-      </div>
+      )}
+
+      <section className="erp-home-panel" data-testid="erp-home-window" aria-labelledby="workspace-apps-title">
+        <div className="erp-home-panel-bar">
+          <h2 id="workspace-apps-title">Your apps</h2>
+          <div className="erp-home-controls">
+            {isCustomized && (
+              <button
+                type="button"
+                onClick={resetLayout}
+                className="erp-reset-layout"
+                data-testid="erp-home-reset-layout"
+                title="Reset to the default app order"
+              >
+                <RotateCcw className="h-4 w-4" /> Reset layout
+              </button>
+            )}
+            <div className="erp-home-search">
+              <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <input type="search" aria-label="Find an app" placeholder="Find an app…" value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Escape') setSearch(''); }} />
+              {search && <button type="button" aria-label="Clear app search" onClick={() => setSearch('')}><X className="h-4 w-4" /></button>}
+            </div>
+          </div>
+        </div>
+        {categorySections.length ? categorySections.map((cat) => (
+          <section className="erp-home-category" key={cat.key}>
+            <h3>{cat.label}</h3>
+            {renderGrid(cat.list, cat.key)}
+          </section>
+        )) : (
+          <p className="erp-home-empty" role="status">{isSearching ? 'No apps match your search.' : 'No apps are available for your role.'}</p>
+        )}
+      </section>
     </div>
   );
 };

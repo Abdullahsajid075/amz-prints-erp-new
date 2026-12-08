@@ -145,7 +145,7 @@ const Inventory = () => {
       <div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-3xl font-bold" style={{ color: '#0747a3' }}>Inventory</h1>
+            <h1 className="text-3xl font-bold" style={{ color: '#24211e' }}>Inventory</h1>
             <p className="text-gray-600 mt-1">
               {allowManualStock
                 ? 'Inventory Mode is on. You can correct on-hand stock until the countdown ends. POS and delivery still consume stock.'
@@ -211,7 +211,7 @@ const Inventory = () => {
                   {rows.map((p) => (
                     <tr key={p.id} className="border-b hover:bg-orange-50 transition-colors" data-testid={`inventory-row-${p.id}`}>
                       <td className="py-3 px-3">
-                        <p className="font-semibold" style={{ color: '#0747a3' }}>{p.name}</p>
+                        <p className="font-semibold" style={{ color: '#24211e' }}>{p.name}</p>
                         <p className="text-xs text-gray-500">{[p.sku, p.category].filter(Boolean).join(' · ')}</p>
                       </td>
                       <td className="py-3 px-3 text-right font-bold">
@@ -229,7 +229,7 @@ const Inventory = () => {
                               type="button"
                               size="sm"
                               className="h-8 text-white"
-                              style={{ backgroundColor: '#ff6d00' }}
+                              style={{ backgroundColor: '#c84208' }}
                               disabled={savingId === p.id}
                               onClick={() => saveStock(p)}
                             >

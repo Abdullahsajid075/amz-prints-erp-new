@@ -224,7 +224,7 @@ const Acknowledgments = () => {
                   </div>
                   <Button
                     className="text-white"
-                    style={{ backgroundColor: '#ff6d00' }}
+                    style={{ backgroundColor: '#c84208' }}
                     onClick={() => navigate(`/purchases?product=${encodeURIComponent(row.productId || row.name)}&qty=${row.remaining}`)}
                   >
                     <ShoppingBag className="h-4 w-4 mr-1" />Create vendor PO
@@ -277,7 +277,7 @@ const Acknowledgments = () => {
                     </div>
                     <Button
                       className="text-white"
-                      style={{ backgroundColor: '#ff6d00' }}
+                      style={{ backgroundColor: '#c84208' }}
                       onClick={() => navigate(`/purchases?product=${encodeURIComponent(row.productId || row.name)}&qty=${row.restockQty}`)}
                     >
                       <ShoppingBag className="h-4 w-4 mr-1" />Create vendor PO
@@ -387,7 +387,7 @@ const Acknowledgments = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRescheduleRow(null)}>Cancel</Button>
-            <Button className="text-white" style={{ backgroundColor: '#ff6d00' }} onClick={saveReschedule}>Save date</Button>
+            <Button className="text-white" style={{ backgroundColor: '#c84208' }} onClick={saveReschedule}>Save date</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

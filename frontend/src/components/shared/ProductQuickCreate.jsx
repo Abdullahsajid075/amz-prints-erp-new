@@ -23,7 +23,7 @@ export default function ProductQuickCreate({
   open,
   onOpenChange,
   onCreated,
-  accent = '#ff6d00',
+  accent = '#c84208',
   initialName = '',
 }) {
   const [form, setForm] = useState(empty);

@@ -406,7 +406,7 @@ const Customers = () => {
           <Button variant="outline" onClick={() => navigate('/crm')} data-testid="open-crm-button">
             <Kanban className="h-4 w-4 mr-2" />Open CRM
           </Button>
-          <Button onClick={openCreate} style={{ backgroundColor: '#ff6d00' }} className="text-white" data-testid="add-customer-button">
+          <Button onClick={openCreate} style={{ backgroundColor: '#c84208' }} className="text-white" data-testid="add-customer-button">
             <Plus className="h-4 w-4 mr-2" />Add Customer
           </Button>
         </div>
@@ -414,7 +414,7 @@ const Customers = () => {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#ff6d00' }}><User className="h-5 w-5 text-white" /></div>
+          <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#c84208' }}><User className="h-5 w-5 text-white" /></div>
           <div><p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold">Total Customers</p><p className="text-lg font-bold">{customers.length}</p></div>
         </CardContent></Card>
         <Card><CardContent className="p-4 flex items-center gap-3">
@@ -449,7 +449,7 @@ const Customers = () => {
               <div className="text-center py-12">
                 <User className="h-12 w-12 mx-auto text-gray-300 mb-3" />
                 <p className="text-gray-500 mb-4">No customers yet.</p>
-                <Button onClick={openCreate} style={{ backgroundColor: '#ff6d00' }} className="text-white"><Plus className="h-4 w-4 mr-2" />Add First Customer</Button>
+                <Button onClick={openCreate} style={{ backgroundColor: '#c84208' }} className="text-white"><Plus className="h-4 w-4 mr-2" />Add First Customer</Button>
               </div>
             ) : (
               <div className="overflow-x-auto" data-testid="customer-directory-table">
@@ -472,7 +472,7 @@ const Customers = () => {
                         <tr key={c.id} className="border-b last:border-0 hover:bg-orange-50/40" data-testid={`customer-row-${c.id}`}>
                           <td className="py-2 px-2">
                             <div className="flex items-center gap-2 min-w-0">
-                              <div className="w-8 h-8 rounded-lg overflow-hidden bg-slate-100 shrink-0 flex items-center justify-center text-xs font-bold" style={{ color: '#0747a3' }}>
+                              <div className="w-8 h-8 rounded-lg overflow-hidden bg-slate-100 shrink-0 flex items-center justify-center text-xs font-bold" style={{ color: '#24211e' }}>
                                 {c.photo ? <img src={c.photo} alt="" className="w-full h-full object-cover" /> : (c.name || 'C').charAt(0).toUpperCase()}
                               </div>
                               <div className="min-w-0">
@@ -566,8 +566,8 @@ const Customers = () => {
             <div><Label>City</Label><Input value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} /></div>
             <div><Label>Notes</Label><Textarea rows={2} value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} /></div>
             <div className="rounded-lg border p-3 space-y-3" style={{ backgroundColor: '#FFF6ED' }}>
-              <p className="text-sm font-semibold flex items-center gap-2" style={{ color: '#0747a3' }}>
-                <Bell className="h-4 w-4" style={{ color: '#ff6d00' }} /> Notification preferences
+              <p className="text-sm font-semibold flex items-center gap-2" style={{ color: '#24211e' }}>
+                <Bell className="h-4 w-4" style={{ color: '#c84208' }} /> Notification preferences
               </p>
               <div className="flex items-center justify-between">
                 <Label>WhatsApp notifications</Label>
@@ -586,7 +586,7 @@ const Customers = () => {
             </div>
             <DialogFooter className="gap-2 pt-3">
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}><X className="h-4 w-4 mr-1" />Cancel</Button>
-              <Button type="submit" style={{ backgroundColor: '#ff6d00' }} className="text-white" disabled={saving || imageBusy}><Save className="h-4 w-4 mr-1" />{saving ? 'Saving...' : editing ? 'Update' : 'Add'}</Button>
+              <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving || imageBusy}><Save className="h-4 w-4 mr-1" />{saving ? 'Saving...' : editing ? 'Update' : 'Add'}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -596,7 +596,7 @@ const Customers = () => {
       <Dialog open={ledgerOpen} onOpenChange={setLedgerOpen}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto" data-testid="ledger-dialog">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><BookOpen className="h-5 w-5" style={{ color: '#ff6d00' }} />
+            <DialogTitle className="flex items-center gap-2"><BookOpen className="h-5 w-5" style={{ color: '#c84208' }} />
               Customer Ledger — {ledger?.customer?.name || '...'}
             </DialogTitle>
             <DialogDescription>
@@ -610,7 +610,7 @@ const Customers = () => {
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <div className="p-3 rounded-lg" style={{ backgroundColor: '#FFF4EB' }}>
                     <p className="text-[10px] uppercase tracking-wider text-gray-500 font-semibold">Total Billed</p>
-                    <p className="text-lg font-bold" style={{ color: '#ff6d00' }}>{formatCurrency(ledger.totalBilled)}</p>
+                    <p className="text-lg font-bold" style={{ color: '#c84208' }}>{formatCurrency(ledger.totalBilled)}</p>
                   </div>
                   <div className="p-3 rounded-lg bg-emerald-50">
                     <p className="text-[10px] uppercase tracking-wider text-gray-500 font-semibold">Total Paid</p>
@@ -626,7 +626,7 @@ const Customers = () => {
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" className="text-white" style={{ backgroundColor: '#ff6d00' }} onClick={() => openCustomerPayment(ledger.customer)}>
+                  <Button type="button" className="text-white" style={{ backgroundColor: '#c84208' }} onClick={() => openCustomerPayment(ledger.customer)}>
                     <Wallet className="h-4 w-4 mr-2" />Record payment
                   </Button>
                   <Button
@@ -678,7 +678,7 @@ const Customers = () => {
                             <p className="font-medium text-gray-800">{line.particular}</p>
                             {line.method ? <p className="text-[11px] text-gray-400">{line.method}</p> : null}
                           </td>
-                          <td className="py-2 px-2 text-xs" style={{ color: '#ff6d00' }}>{line.reference || line.invoiceNumber || '—'}</td>
+                          <td className="py-2 px-2 text-xs" style={{ color: '#c84208' }}>{line.reference || line.invoiceNumber || '—'}</td>
                           <td className="py-2 px-2 text-right text-rose-600">{line.debit ? formatCurrency(line.debit) : '—'}</td>
                           <td className="py-2 px-2 text-right text-emerald-700">{line.credit ? formatCurrency(line.credit) : '—'}</td>
                           <td className={`py-2 px-2 text-right font-semibold ${Number(line.balance) > 0 ? 'text-gray-900' : 'text-emerald-700'}`}>{formatCurrency(line.balance)}</td>
@@ -729,7 +729,7 @@ const Customers = () => {
               <p className="text-xs text-gray-500">Extra amount is saved as customer credit for future invoices/orders.</p>
               <DialogFooter className="gap-2">
                 <Button type="button" variant="outline" onClick={() => setPayCustomer(null)} disabled={paySaving}>Cancel</Button>
-                <Button type="submit" className="text-white" style={{ backgroundColor: '#ff6d00' }} disabled={paySaving}>
+                <Button type="submit" className="text-white" style={{ backgroundColor: '#c84208' }} disabled={paySaving}>
                   <Wallet className="h-4 w-4 mr-1" />{paySaving ? 'Saving…' : 'Record & print receipt'}
                 </Button>
               </DialogFooter>
@@ -804,7 +804,7 @@ const Customers = () => {
                   level="M"
                   includeMargin
                   bgColor="#ffffff"
-                  fgColor="#0747a3"
+                  fgColor="#24211e"
                 />
               </div>
               <p className="text-xs text-slate-500 text-center">Barcode = customer ID · QR opens the customer portal (login required).</p>
@@ -812,7 +812,7 @@ const Customers = () => {
                 <Button
                   type="button"
                   className="text-white"
-                  style={{ backgroundColor: '#ff6d00' }}
+                  style={{ backgroundColor: '#c84208' }}
                   onClick={() => {
                     const canvas = qrCanvasWrap.current?.querySelector('canvas');
                     const png = canvasPngDataUrl(canvas) || qrPng;

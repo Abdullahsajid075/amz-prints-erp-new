@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { gasRequest } from '@/services/gasClient';
-import { migrateThemeColors } from '@/utils/brandColors';
+import { BRAND_BLACK, BRAND_ORANGE, migrateThemeColors } from '@/utils/brandColors';
 
 const BRAND_CACHE_KEY = 'amz_erp_brand_v2';
 
@@ -22,8 +22,8 @@ const defaultBrand = {
     showPaymentQr: true,
   },
   theme: {
-    primary: '#ff6d00',
-    secondary: '#0747a3',
+    primary: BRAND_ORANGE,
+    secondary: BRAND_BLACK,
     accent: '#10B981',
   },
   invoice: {

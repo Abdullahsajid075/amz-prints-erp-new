@@ -51,7 +51,7 @@ const OrderForm = () => {
   const isEdit = !!orderId;
   const prefillTokenNo = searchParams.get('tokenNo') || '';
   const { primary, company } = useBrand();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
 
   const [formData, setFormData] = useState({
     customerName: '',
@@ -535,7 +535,7 @@ const OrderForm = () => {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <ClipboardList className="h-5 w-5 shrink-0" style={{ color: accent }} />
-                <h1 className="text-xl font-bold truncate" style={{ color: '#0747a3' }}>
+                <h1 className="text-xl font-bold truncate" style={{ color: '#24211e' }}>
                   {isEdit ? 'Edit Order' : 'New Order'}
                 </h1>
               </div>

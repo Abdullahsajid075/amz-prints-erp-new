@@ -79,14 +79,14 @@ const POSSettings = () => {
           <Button variant="outline" size="sm" onClick={() => navigate('/pos')}>
             <ArrowLeft className="h-4 w-4 mr-1" />POS
           </Button>
-          <h1 className="text-2xl font-bold mt-3" style={{ color: '#0747a3' }}>POS settings</h1>
+          <h1 className="text-2xl font-bold mt-3" style={{ color: '#24211e' }}>POS settings</h1>
           <p className="text-sm text-slate-500">Register, barcode scan, and 80mm sticker-roll inventory tags.</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => navigate('/pos')}>
             <Store className="h-4 w-4 mr-1" />Open POS
           </Button>
-          <Button className="text-white" style={{ backgroundColor: '#ff6d00' }} onClick={save} disabled={saving}>
+          <Button className="text-white" style={{ backgroundColor: '#c84208' }} onClick={save} disabled={saving}>
             <Save className="h-4 w-4 mr-1" />{saving ? 'Saving…' : 'Save'}
           </Button>
         </div>
@@ -170,7 +170,7 @@ const POSSettings = () => {
                   size="sm"
                   variant={active ? 'default' : 'outline'}
                   className={active ? 'text-white' : ''}
-                  style={active ? { backgroundColor: '#ff6d00' } : undefined}
+                  style={active ? { backgroundColor: '#c84208' } : undefined}
                   onClick={() => applyPreset(preset)}
                   data-testid={`pos-sticker-preset-${preset.id}`}
                 >
@@ -219,7 +219,7 @@ const POSSettings = () => {
           <Button type="button" variant="outline" onClick={() => printChosen(chosen, { allowZeroStock: true })} disabled={!chosen.length}>
             <Printer className="h-4 w-4 mr-1" /> Print selected ({chosen.length})
           </Button>
-          <Button type="button" onClick={() => printChosen(products)} className="text-white" style={{ backgroundColor: '#ff6d00' }}>
+          <Button type="button" onClick={() => printChosen(products)} className="text-white" style={{ backgroundColor: '#c84208' }}>
             <Printer className="h-4 w-4 mr-1" /> Print all in-stock tags
           </Button>
         </div>

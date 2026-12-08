@@ -28,12 +28,12 @@ export default function CustomerIdCard({
         border: '1px solid rgba(24,32,43,0.10)',
         boxShadow: '0 16px 40px rgba(24,32,43,0.08)',
         background:
-          'radial-gradient(420px 180px at 0% 0%, rgba(255,109,0,0.10), transparent 55%), radial-gradient(380px 160px at 100% 0%, rgba(7,71,163,0.08), transparent 50%), #fff',
+          'radial-gradient(420px 180px at 0% 0%, rgba(255,109,0,0.10), transparent 55%), radial-gradient(380px 160px at 100% 0%, rgba(36,28,23,0.08), transparent 50%), #fff',
       }}
     >
       <div
         className="px-4 py-3 flex items-center justify-between gap-3 text-white"
-        style={{ background: '#0747a3' }}
+        style={{ background: '#24211e' }}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           {logo ? (
@@ -44,31 +44,31 @@ export default function CustomerIdCard({
             <p className="text-[10px] uppercase tracking-[0.16em] text-white/80">Customer card</p>
           </div>
         </div>
-        <p className="font-mono text-xs font-bold shrink-0" style={{ color: '#ff6d00' }}>{code}</p>
+        <p className="font-mono text-xs font-bold shrink-0" style={{ color: '#c84208' }}>{code}</p>
       </div>
-      <div className="h-[3px]" style={{ backgroundColor: '#ff6d00' }} />
+      <div className="h-[3px]" style={{ backgroundColor: '#c84208' }} />
 
       <div className="p-4 grid grid-cols-[72px_1fr_88px] gap-3 items-center">
         <div className="w-[72px] h-[86px] rounded-[10px] overflow-hidden border bg-[#F4F6F9] flex items-center justify-center">
           {customer.photo ? (
             <img src={customer.photo} alt="" className="w-full h-full object-cover" />
           ) : (
-            <span className="font-display text-2xl font-bold" style={{ color: '#0747a3' }}>
+            <span className="font-display text-2xl font-bold" style={{ color: '#24211e' }}>
               {(customer.name || 'C').charAt(0).toUpperCase()}
             </span>
           )}
         </div>
         <div className="min-w-0">
           <p className="text-[10px] uppercase tracking-wider text-[#5B6B82] font-semibold">Name</p>
-          <h3 className="font-display font-bold text-lg leading-tight truncate" style={{ color: '#0747a3' }}>{customer.name}</h3>
+          <h3 className="font-display font-bold text-lg leading-tight truncate" style={{ color: '#24211e' }}>{customer.name}</h3>
           <p className="text-[10px] uppercase tracking-wider text-[#5B6B82] font-semibold mt-2">Phone</p>
           <p className="text-sm font-semibold text-[#1C2430]">{customer.phone || '—'}</p>
           <p className="text-[10px] uppercase tracking-wider text-[#5B6B82] font-semibold mt-2">City</p>
           <p className="text-sm font-semibold text-[#1C2430] truncate">{customer.city || customer.address || '—'}</p>
         </div>
         <div className="flex flex-col items-center">
-          <QRCodeCanvas value={portal} size={80} level="M" includeMargin={false} fgColor="#0747a3" bgColor="#ffffff" />
-          <p className="text-[9px] font-bold uppercase tracking-wider mt-1" style={{ color: '#0747a3' }}>Portal QR</p>
+          <QRCodeCanvas value={portal} size={80} level="M" includeMargin={false} fgColor="#24211e" bgColor="#ffffff" />
+          <p className="text-[9px] font-bold uppercase tracking-wider mt-1" style={{ color: '#24211e' }}>Portal QR</p>
         </div>
       </div>
       <div className="px-4 pb-2">
@@ -76,7 +76,7 @@ export default function CustomerIdCard({
       </div>
       <div className="px-4 py-2.5 flex items-center justify-between text-xs border-t" style={{ backgroundColor: '#F4F6F9', borderColor: 'rgba(24,32,43,0.08)' }}>
         <span className="text-[#5B6B82]">Balance due</span>
-        <span className="font-display font-bold text-sm" style={{ color: due > 0 ? '#ff6d00' : '#0747a3' }}>{formatCurrency(due)}</span>
+        <span className="font-display font-bold text-sm" style={{ color: due > 0 ? '#c84208' : '#24211e' }}>{formatCurrency(due)}</span>
       </div>
       {(onPrint || onDownload) && (
         <div className="px-4 py-3 flex gap-2 justify-end">
@@ -86,7 +86,7 @@ export default function CustomerIdCard({
             </Button>
           ) : null}
           {onPrint ? (
-            <Button type="button" size="sm" className="text-white rounded-xl" style={{ backgroundColor: '#ff6d00' }} onClick={onPrint}>
+            <Button type="button" size="sm" className="text-white rounded-xl" style={{ backgroundColor: '#c84208' }} onClick={onPrint}>
               <Printer className="h-4 w-4 mr-1" />Print
             </Button>
           ) : null}

@@ -136,7 +136,7 @@ function buildCostingPrintHtml({ title, company, form, result, mode }) {
 
 const PrintingCostCalculator = () => {
   const { company, primary } = useBrand();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
   const [tab, setTab] = useState('full');
   const [rates, setRates] = useState(() => loadReamRates());
   const [plateCosts, setPlateCosts] = useState(() => loadColourPlateCosts());
@@ -317,7 +317,7 @@ const PrintingCostCalculator = () => {
               <Calculator className="h-5 w-5" style={{ color: accent }} />
             </div>
             <div>
-              <h1 className="text-2xl font-bold" style={{ color: '#0747a3' }}>Printing Cost Calculator</h1>
+              <h1 className="text-2xl font-bold" style={{ color: '#24211e' }}>Printing Cost Calculator</h1>
               <p className="text-sm text-gray-600">
                 Paper = sheets÷500 × ream rate · Plates/tracing fixed by colour · extras manual
               </p>

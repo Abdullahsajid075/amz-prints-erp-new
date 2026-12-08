@@ -49,39 +49,48 @@ class PageErrorBoundary extends Component {
 }
 
 const MainLayout = () => {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const location = useLocation();
   const { user, canAccessModule } = useAuth();
 
-  const toggleSidebar = () => setSidebarOpen((open) => !open);
-  const closeSidebar = () => setSidebarOpen(false);
-  const openSidebar = () => setSidebarOpen(true);
+  const toggleSidebar = () => {
+    if (desktop) setDesktopCollapsed((collapsed) => !collapsed);
+    else setMobileMenu((open) => !open);
+  };
+  const closeMobileMenu = () => setMobileMenu(false);
 
   useEffect(() => {
-    setSidebarOpen(false);
-  }, [location.pathname]);
+    const breakpoint = window.matchMedia('(min-width: 1024px)');
+    const update = () => {
+      setDesktop(breakpoint.matches);
+      setMobileMenu(false);
+    };
+    breakpoint.addEventListener('change', update);
+    return () => breakpoint.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => { setMobileMenu(false); }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileMenu) return undefined;
+    const handleEscape = (event) => { if (event.key === 'Escape') setMobileMenu(false); };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [mobileMenu]);
 
   const isAppsHome = location.pathname === '/dashboard';
   const isPos = isPosRoute(location.pathname);
+  const sidebarOpen = !isPos && (desktop ? !desktopCollapsed : mobileMenu);
   const originModule = useMemo(() => moduleForPath(location.pathname), [location.pathname]);
 
   return (
-    <div className="min-h-screen erp-shell">
+    <div className="erp-shell min-h-screen" data-docked={!isPos && desktop && sidebarOpen}>
       <Navbar toggleSidebar={toggleSidebar} sidebarOpen={sidebarOpen} isPos={isPos} />
-      {/* POS is a dedicated full-screen till (opened in its own popup window)
-          whose cart panel is flush against the left edge. The main nav
-          sidebar's fixed arrow toggle and dimming backdrop aren't needed
-          there and previously rendered on top of the cart's Discount row. */}
-      {!isPos && (
-        <Sidebar
-          isOpen={sidebarOpen}
-          closeSidebar={closeSidebar}
-          openSidebar={openSidebar}
-          toggleSidebar={toggleSidebar}
-        />
-      )}
+      {!isPos && <Sidebar isOpen={sidebarOpen} closeSidebar={closeMobileMenu} />}
 
-      <main className="pt-14 min-h-screen" data-testid="main-content">
+      <main className="erp-workspace min-h-screen" data-testid="main-content">
         {isAppsHome ? (
           <ModuleGuard>
             <PageErrorBoundary resetKey={location.pathname}>
@@ -89,7 +98,7 @@ const MainLayout = () => {
             </PageErrorBoundary>
           </ModuleGuard>
         ) : isPos ? (
-          <div className="h-[calc(100vh-3.5rem)] overflow-hidden">
+          <div className="erp-pos-workspace overflow-hidden">
             <ModuleGuard>
               <PageErrorBoundary resetKey={location.pathname}>
                 <Outlet />
@@ -97,7 +106,7 @@ const MainLayout = () => {
             </ModuleGuard>
           </div>
         ) : (
-          <div className="px-4 sm:px-6 py-5 sm:py-6 max-w-[1600px] mx-auto">
+          <div className="erp-content">
             <ModuleGuard>
               <PageErrorBoundary resetKey={location.pathname}>
                 <Outlet />

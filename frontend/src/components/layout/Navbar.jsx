@@ -11,7 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Menu, LogOut, Settings, Home } from 'lucide-react';
+import { PanelLeft, LogOut, Settings, LayoutGrid, ChevronDown } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import BrandLockup from '@/components/layout/BrandLockup';
 import NotificationBell from '@/components/layout/NotificationBell';
@@ -51,14 +51,14 @@ const TITLE_MAP = [
   { match: '/settings', title: 'Settings' },
 ];
 
-const Navbar = ({ toggleSidebar, isPos }) => {
+const Navbar = ({ toggleSidebar, sidebarOpen, isPos }) => {
   const { user, logout } = useAuth();
   const { company, primary } = useBrand();
   const navigate = useNavigate();
   const { openHome } = useHomeLauncher();
   const location = useLocation();
   const displayName = getUserDisplayName(user);
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
 
   const pageTitle = useMemo(() => {
     const hit = TITLE_MAP.find((t) => location.pathname.startsWith(t.match));
@@ -77,31 +77,30 @@ const Navbar = ({ toggleSidebar, isPos }) => {
 
   return (
     <nav
-      className="fixed top-0 left-0 right-0 h-14 z-50 border-b border-black/[0.06] bg-white/85 backdrop-blur-md"
+      className="erp-topbar"
       data-testid="navbar"
+      aria-label="Workspace toolbar"
     >
-      <div className="h-full px-3 sm:px-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="erp-topbar-inner">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {!isPos && (
             <Button
               variant="ghost"
               size="icon"
-              className="shrink-0 h-9 w-9"
+              className="erp-toolbar-button"
               onClick={toggleSidebar}
+              aria-label={sidebarOpen ? 'Hide navigation' : 'Show navigation'}
+              aria-controls="erp-navigation"
+              aria-expanded={sidebarOpen}
               data-testid="sidebar-toggle"
             >
-              <Menu className="h-5 w-5" />
+              <PanelLeft className="h-5 w-5" />
             </Button>
           )}
-
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="erp-topbar-brand min-w-0">
             <BrandLockup company={company} accent={accent} compact />
-            <div className="min-w-0 hidden md:block border-l border-slate-200 pl-3">
-              <h1 className="font-display text-base sm:text-lg font-bold text-ink truncate leading-tight">
-                {pageTitle}
-              </h1>
-            </div>
           </div>
+          <p className="erp-toolbar-title truncate">{pageTitle}</p>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -109,32 +108,35 @@ const Navbar = ({ toggleSidebar, isPos }) => {
             type="button"
             variant="ghost"
             size="icon"
-            className="h-9 w-9 rounded-xl"
+            className="erp-toolbar-button"
             title="Apps home"
+            aria-label="Open app launcher"
             onClick={openHome}
             data-testid="open-erp-home"
           >
-            <Home className="h-4.5 w-4" style={{ color: accent }} />
+            <LayoutGrid className="h-4 w-4" />
           </Button>
           <NotificationBell />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
-                className="flex items-center gap-2 h-9 px-2 rounded-xl hover:bg-slate-100"
+                className="erp-toolbar-profile"
+                aria-label={`Account menu for ${displayName}`}
               >
-                <Avatar className="h-8 w-8 ring-2 ring-white shadow-sm">
+                <Avatar className="h-8 w-8 shrink-0">
                   <AvatarFallback
                     className="font-display text-xs font-bold"
-                    style={{ backgroundColor: accent, color: 'white' }}
+                    style={{ backgroundColor: '#211e1b', color: '#fff' }}
                   >
                     {getInitials(displayName)}
                   </AvatarFallback>
                 </Avatar>
-                <span className="hidden md:flex flex-col items-start leading-tight">
-                  <span className="text-sm font-semibold text-ink">{displayName}</span>
+                <span className="hidden lg:flex flex-col items-start leading-tight min-w-0">
+                  <span className="max-w-28 truncate text-xs font-semibold text-ink">{displayName}</span>
                   <span className="text-[10px] text-slate-500 font-medium">{user?.role || 'Staff'}</span>
                 </span>
+                <ChevronDown className="hidden lg:block h-3.5 w-3.5 text-muted-foreground" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56 rounded-xl">

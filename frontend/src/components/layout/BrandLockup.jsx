@@ -4,7 +4,7 @@ import { ERP_LEGAL_NAME } from '@/utils/erpApps';
 /** Logo on a white plate plus company text — stays visible on orange or white. */
 const BrandLockup = ({
   company,
-  accent = '#ff6d00',
+  accent = '#c84208',
   invert = false,
   compact = false,
 }) => {
@@ -15,13 +15,13 @@ const BrandLockup = ({
   return (
     <div className="flex items-center gap-2.5 min-w-0" data-testid="brand-lockup">
       <div
-        className={`shrink-0 rounded-xl bg-white flex items-center justify-center shadow-md ring-2 ${compact ? 'h-9 w-9 p-1' : 'h-11 w-11 p-1.5'} ${invert ? 'ring-white/90' : 'ring-slate-200'}`}
+        className={`shrink-0 rounded-[9px] bg-white flex items-center justify-center ring-1 ${compact ? 'h-9 w-9 p-1' : 'h-11 w-11 p-1.5'} ${invert ? 'ring-white/15' : 'ring-border'}`}
       >
         {logo ? (
           <img src={logo} alt={name} className="h-full w-full object-contain" />
         ) : (
           <div
-            className="w-full h-full rounded-lg flex items-center justify-center"
+            className="w-full h-full rounded-md flex items-center justify-center"
             style={{ backgroundColor: accent }}
           >
             <span className={`text-white font-display font-bold ${compact ? 'text-sm' : 'text-lg'}`}>
@@ -34,7 +34,7 @@ const BrandLockup = ({
         <p className={`font-display font-bold truncate ${compact ? 'text-sm' : 'text-base'} ${invert ? 'text-white' : 'text-ink'}`}>
           {name}
         </p>
-        <p className={`font-semibold leading-snug ${compact ? 'text-[10px]' : 'text-[11px]'} ${invert ? 'text-white/90' : 'text-slate-600'}`}>
+        <p className={`erp-brand-legal font-semibold leading-snug ${compact ? 'text-[10px]' : 'text-[11px]'} ${invert ? 'text-white/90' : 'text-slate-600'}`}>
           {legal}
         </p>
       </div>

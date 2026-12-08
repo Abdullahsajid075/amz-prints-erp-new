@@ -17,7 +17,7 @@ const InventoryModeTag = () => {
         to="/warehouse/inventory/settings"
         className="block w-[168px] rounded-xl shadow-lg overflow-hidden border border-orange-300/80"
         style={{
-          background: 'linear-gradient(180deg, #ff8a1a 0%, #ff6d00 55%, #e85d00 100%)',
+          background: 'linear-gradient(180deg, #ff8a1a 0%, #c84208 55%, #e85d00 100%)',
         }}
         title="Inventory Mode is on — correct stock until this countdown ends"
       >

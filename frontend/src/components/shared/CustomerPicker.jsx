@@ -26,7 +26,7 @@ export default function CustomerPicker({
   customerAddress = '',
   onChange,
   onCustomersChange,
-  accent = '#ff6d00',
+  accent = '#c84208',
   testId = 'customer-select',
   locked = false,
 }) {

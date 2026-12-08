@@ -5,12 +5,13 @@ import {
   LayoutGrid, Activity, ShoppingCart, Users, Warehouse, FileText,
   CreditCard, BarChart3, Settings, X, Ticket,
   Store, Quote, Calculator, Kanban, ShoppingBag, UsersRound, ChevronDown,
-  ListTodo, Megaphone, ClipboardCheck, ChevronLeft, ChevronRight,
+  ListTodo, Megaphone, ClipboardCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useAuth } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
+import BrandLockup from '@/components/layout/BrandLockup';
 import { useLiveOrderData } from '@/context/LiveOrdersContext';
 import { productsAPI, purchasesAPI, customersAPI } from '@/services/api';
 import { isOpenOrder } from '@/utils/constants';
@@ -127,8 +128,8 @@ const pathMatches = (base, pathname) => {
   return pathname.startsWith(`${base}/`);
 };
 
-const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
-  const { primary } = useBrand();
+const Sidebar = ({ isOpen, closeSidebar }) => {
+  const { company, primary } = useBrand();
   const { canAccessModule } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -136,7 +137,7 @@ const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
   const { orders } = useLiveOrderData();
   const [openCrmCount, setOpenCrmCount] = useState(0);
   const [ackData, setAckData] = useState(null);
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
 
   const visibleGroups = useMemo(() => {
     return menuGroups
@@ -219,53 +220,42 @@ const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
   return (
     <>
       {isOpen && (
-        <div
-          className="fixed inset-0 bg-ink/40 backdrop-blur-[2px] z-40"
+        <button
+          type="button"
+          className="erp-sidebar-backdrop"
           onClick={closeSidebar}
+          aria-label="Close navigation"
+          tabIndex={-1}
           data-testid="sidebar-backdrop"
         />
       )}
-      <button
-        type="button"
-        className="erp-sidebar-arrow"
-        style={{ left: isOpen ? 244 : 0 }}
-        onClick={toggleSidebar}
-        aria-label={isOpen ? 'Hide menus' : 'Show menus'}
-        aria-expanded={isOpen}
-        data-testid="sidebar-arrow"
-      >
-        {isOpen ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-      </button>
       <aside
-        className={cn(
-          'erp-sidebar fixed top-14 left-0 bottom-0 w-[260px] z-40 transform transition-transform duration-300 ease-out',
-          'text-white border-r border-white/15',
-          isOpen ? 'translate-x-0' : '-translate-x-full'
-        )}
+        className="erp-sidebar"
+        id="erp-navigation"
+        data-open={isOpen}
+        inert={!isOpen}
         data-testid="sidebar"
       >
-        <div className="h-full flex flex-col">
-          {/* Company branding lives once, in the always-visible Navbar — not
-              repeated here, to avoid showing the logo/name twice at once
-              whenever this sidebar is open. */}
-          <div className="h-14 px-4 flex items-center justify-between border-b border-sidebar-border shrink-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/70">Menu</p>
+        <div className="h-full flex flex-col min-h-0">
+          <div className="erp-sidebar-brand">
+            <BrandLockup company={company} accent={accent} compact invert />
             <Button
               variant="ghost"
               size="icon"
-              className="text-white/80 hover:text-white hover:bg-white/10 h-8 w-8"
+              className="erp-mobile-close text-white hover:text-white hover:bg-white/10 h-8 w-8"
               onClick={closeSidebar}
+              aria-label="Close navigation"
             >
               <X className="h-4 w-4" />
             </Button>
           </div>
 
-          <ScrollArea className="flex-1 px-2.5 py-3">
-            <nav className="space-y-4">
+          <ScrollArea className="flex-1 min-h-0 px-3 py-3">
+            <nav className="space-y-4" aria-label="ERP navigation">
               {visibleGroups.map((group) => (
                 <div key={group.id}>
                   {group.label && (
-                    <p className="px-2.5 mb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-white/60">
+                    <p className="erp-nav-caption">
                       {group.label}
                     </p>
                   )}
@@ -292,9 +282,6 @@ const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
                                 ? 'text-white shadow-md'
                                 : 'text-white/75 hover:text-white hover:bg-white/[0.12]'
                             )}
-                            style={({ isActive }) => ({
-                              backgroundColor: isActive ? '#0747a3' : undefined,
-                            })}
                           >
                             {({ isActive }) => (
                               <>
@@ -317,7 +304,7 @@ const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
                                   <span
                                     className="ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold leading-5 text-center tabular-nums"
                                     style={{
-                                      backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : accent,
+                                      backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#c84208',
                                       color: '#fff',
                                     }}
                                     title={`${openOrderCount} open orders`}
@@ -330,7 +317,7 @@ const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
                                   <span
                                     className="ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold leading-5 text-center tabular-nums"
                                     style={{
-                                      backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : accent,
+                                      backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#c84208',
                                       color: '#fff',
                                     }}
                                     title={`${openCrmCount} open CRM queries`}
@@ -361,10 +348,7 @@ const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
                                 ? 'text-white'
                                 : 'text-white/75 hover:text-white hover:bg-white/[0.12]'
                             )}
-                            style={{
-                              backgroundColor: groupActive ? 'rgba(7, 71, 163, 0.45)' : undefined,
-                              boxShadow: groupActive ? 'inset 3px 0 0 #0747a3' : undefined,
-                            }}
+                            data-current={groupActive || undefined}
                             aria-expanded={expanded}
                           >
                             <item.icon className={cn('h-4 w-4 shrink-0', groupActive ? 'text-white' : 'text-white/75')} />
@@ -389,14 +373,11 @@ const Sidebar = ({ isOpen, closeSidebar, toggleSidebar }) => {
                                     closeSidebar();
                                   }}
                                   className={({ isActive }) => cn(
-                                    'block text-[12.5px] py-1.5 px-2.5 rounded-md transition-colors',
+                                    'erp-nav-sub-link block text-[12.5px] py-1.5 px-2.5 rounded-md transition-colors',
                                     isActive
                                       ? 'font-semibold text-white'
                                       : 'text-white/70 hover:text-white hover:bg-white/[0.08]'
                                   )}
-                                  style={({ isActive }) => ({
-                                    backgroundColor: isActive ? '#0747a3' : undefined,
-                                  })}
                                 >
                                   {child.label}
                                 </NavLink>

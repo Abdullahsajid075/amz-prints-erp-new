@@ -103,7 +103,7 @@ const POS = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { company, primary } = useBrand();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
   const cashier = getUserDisplayName(user) || 'Cashier';
 
   const [products, setProducts] = useState([]);
@@ -742,12 +742,12 @@ const POS = () => {
   const dateLabel = clock.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
 
   return (
-    <div className="h-full min-h-0 flex flex-col bg-[#f4f6f8] text-slate-800" data-testid="pos-page">
-      <header className="shrink-0 bg-white border-b px-4 py-2.5 flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[220px] max-w-xl">
+    <div className="erp-pos h-full min-h-0 flex flex-col bg-background text-ink" data-testid="pos-page">
+      <header className="erp-pos-toolbar shrink-0 bg-white border-b px-3 sm:px-4 py-2.5 flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[140px] max-w-xl">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <Input
-            className="pl-10 h-10 bg-[#f4f6f8] border-slate-200 rounded-xl"
+            className="pl-10 h-10 bg-muted border-slate-200 rounded-xl"
             placeholder={posCfg.barcodeScan !== false ? 'Search or scan barcode…' : 'Search product (e.g. Visiting Card, Mug, T-shirt…)'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -998,11 +998,9 @@ const POS = () => {
             sm:translate-y-0 sm:pointer-events-auto sm:static`}
           data-testid="pos-sale-panel"
           style={{
-            background: 'linear-gradient(180deg, rgba(255,255,255,0.96) 0%, rgba(244,247,255,0.88) 55%, rgba(255,255,255,0.92) 100%)',
-            backdropFilter: 'blur(22px)',
-            WebkitBackdropFilter: 'blur(22px)',
-            boxShadow: '18px 0 48px rgba(7,71,163,0.14), inset -1px 0 0 rgba(255,255,255,0.85)',
-            borderRight: '1px solid rgba(255,255,255,0.65)',
+            background: '#fffdfb',
+            boxShadow: '8px 0 26px rgba(36,28,23,0.08)',
+            borderRight: '1px solid #e8dfd7',
           }}
         >
           <div className="px-4 py-3 border-b border-white/60 flex items-center justify-between">
@@ -1141,7 +1139,7 @@ const POS = () => {
               backdropFilter: 'blur(18px)',
               WebkitBackdropFilter: 'blur(18px)',
               border: '1px solid rgba(255,255,255,0.78)',
-              boxShadow: '0 18px 40px rgba(15,23,42,0.16), 0 2px 0 rgba(255,255,255,0.95) inset, 0 -8px 18px rgba(7,71,163,0.05) inset',
+              boxShadow: '0 18px 40px rgba(15,23,42,0.16), 0 2px 0 rgba(255,255,255,0.95) inset, 0 -8px 18px rgba(36,28,23,0.05) inset',
             }}
           >
             <div className="grid grid-cols-2 gap-2">
@@ -1179,13 +1177,13 @@ const POS = () => {
               <div
                 className="rounded-xl px-2 py-2 text-center"
                 style={{
-                  background: 'linear-gradient(180deg, rgba(7,71,163,0.14), rgba(255,255,255,0.55))',
-                  boxShadow: '0 8px 16px rgba(7,71,163,0.10), inset 0 1px 0 rgba(255,255,255,0.8)',
-                  border: '1px solid rgba(7,71,163,0.18)',
+                  background: 'linear-gradient(180deg, rgba(36,28,23,0.14), rgba(255,255,255,0.55))',
+                  boxShadow: '0 8px 16px rgba(36,28,23,0.10), inset 0 1px 0 rgba(255,255,255,0.8)',
+                  border: '1px solid rgba(36,28,23,0.18)',
                 }}
               >
                 <p className="text-[9px] uppercase tracking-wider font-bold text-blue-800">Paid</p>
-                <p className="text-sm font-black leading-tight text-[#0747a3]" data-testid="pos-paid">{formatCurrency(cashReceived)}</p>
+                <p className="text-sm font-black leading-tight text-[#24211e]" data-testid="pos-paid">{formatCurrency(cashReceived)}</p>
               </div>
               <div
                 className="rounded-xl px-2 py-2 text-center"
@@ -1208,7 +1206,7 @@ const POS = () => {
               </div>
             </div>
             <p className="text-[11px] text-slate-600 text-center font-medium">
-              Customer pays <strong className="text-[#0747a3]">{formatCurrency(cashReceived)}</strong>
+              Customer pays <strong className="text-[#24211e]">{formatCurrency(cashReceived)}</strong>
               {' · '}bill <strong style={{ color: accent }}>{formatCurrency(payable)}</strong>
               {' · '}
               {isShortPay
@@ -1369,7 +1367,7 @@ const POS = () => {
         </span>
       </footer>
 
-      <div className="shrink-0 px-4 py-1.5 bg-[#0b1b33] text-white/70 text-[11px] flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="shrink-0 px-4 py-1.5 bg-[#24211e] text-white/70 text-[11px] flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
           Online

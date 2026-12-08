@@ -129,7 +129,7 @@ function StageColumn({ stage, customers, onOpen }) {
 const CustomerCRM = () => {
   const { primary } = useBrand();
   const { user } = useAuth();
-  const accent = primary || '#ff6d00';
+  const accent = primary || '#c84208';
 
   const [allCustomers, setAllCustomers] = useState([]);
   const [customers, setCustomers] = useState([]);

@@ -23,8 +23,8 @@ const InvoiceView = ({ isPublic = false }) => {
   const [loading, setLoading] = useState(true);
 
   const template = brand?.invoice?.template || 'bold';
-  const accent = primary || '#ff6d00';
-  const brandBlue = '#0747a3';
+  const accent = primary || '#c84208';
+  const brandBlue = '#24211e';
   const orangeBlue = `linear-gradient(90deg, ${accent} 0%, ${brandBlue} 100%)`;
   const blueOrange = `linear-gradient(90deg, ${brandBlue} 0%, ${accent} 100%)`;
   const showQR = brand?.invoice?.showQR !== false;
