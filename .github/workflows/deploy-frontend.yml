@@ -150,13 +150,17 @@ jobs:
               for asset in (script_path, sheet_path):
                   if asset not in asset_status:
                       code, data, _ = get(asset, 4000000)
-                      asset_status[asset] = code == 200 and b"erp-home-search" in data
+                      if asset.endswith(".js"):
+                          markers = (b"purchase-remaining-", b"/purchases/vendors", b"More actions for ")
+                          asset_status[asset] = code == 200 and all(marker in data for marker in markers) and b"erp-home-search" not in data
+                      else:
+                          asset_status[asset] = code == 200 and b"--erp-orange-highlight" in data
               matches = asset_status[script_path] and asset_status[sheet_path]
-              verdict = "orange/black redesign" if matches else "old or missing redesign assets"
+              verdict = "purchase cards and revised navigation" if matches else "old or missing purchase workspace assets"
               return matches, f"{verdict}; {script_path} {sheet_path}; {summary}"
 
           ok = True
-          for path in ("/", "/login", "/dashboard", "/orders"):
+          for path in ("/", "/login", "/overview", "/purchases", "/purchases/vendors"):
               try:
                   matches, report = check(path)
                   print(f"::notice title=ERP frontend deployment::{path}: {report}".rstrip())
