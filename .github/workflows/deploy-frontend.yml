@@ -20,6 +20,7 @@ on:
           - check-live
           - check-frontend-release
           - hostinger-ssh-check
+          - hostinger-api-check
 
 permissions:
   contents: read
@@ -151,7 +152,8 @@ jobs:
                   if asset not in asset_status:
                       code, data, _ = get(asset, 4000000)
                       if asset.endswith(".js"):
-                          markers = (b"purchase-remaining-", b"/purchases/vendors", b"More actions for ")
+                          markers = (b"purchase-remaining-", b"/purchases/vendors", b"Closed purchase orders",
+                                     b"Check the customer on the linked order or invoice before saving payment.")
                           asset_status[asset] = code == 200 and all(marker in data for marker in markers) and b"erp-home-search" not in data
                       else:
                           asset_status[asset] = code == 200 and b"--erp-orange-highlight" in data
@@ -173,6 +175,30 @@ jobs:
                   print(f"::error title=ERP frontend deployment::{path}: {error}")
           raise SystemExit(0 if ok else 1)
           PY
+      - name: Check the API deployment location on Hostinger
+        if: inputs.operation == 'hostinger-api-check'
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.HOSTINGER_SSH_HOST }}
+          port: ${{ secrets.HOSTINGER_SSH_PORT || '22' }}
+          username: ${{ secrets.HOSTINGER_SSH_USER }}
+          password: ${{ secrets.HOSTINGER_SSH_PASSWORD }}
+          key: ${{ secrets.HOSTINGER_SSH_KEY }}
+          script: |
+            set -eu
+            cd "$HOME/domains/api.amzprints.com/public_html" || exit 1
+            if [ -f server.js ] && [ -f _lib/routes/dispatch.js ]; then
+              echo 'The ERP API source exists in the domain directory.'
+            else
+              echo 'The Node application is not installed in the public domain directory.'
+              exit 2
+            fi
+            if command -v passenger-config >/dev/null; then
+              echo 'The Passenger application manager is available.'
+            else
+              echo 'The configured SSH user cannot invoke Passenger.'
+              exit 3
+            fi
       - name: Diagnose the Hostinger SSH upload connection
         if: inputs.operation == 'hostinger-ssh-check'
         shell: bash
