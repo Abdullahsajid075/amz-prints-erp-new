@@ -17,6 +17,7 @@ on:
           - check
           - apply
           - hostinger-check
+          - check-live
 
 permissions:
   contents: read
@@ -53,10 +54,58 @@ jobs:
           else
             echo "::notice title=Hostinger deployment settings::SSH host, user, and authentication are configured. No custom port is set."
           fi
+      - name: Verify the deployed ERP bundle and API health
+        if: inputs.operation == 'check-live'
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import gzip
+          import json
+          import re
+          import sys
+          from http.client import HTTPSConnection, HTTPException
+
+          def read(host, path, max_bytes):
+              connection = HTTPSConnection(host, timeout=20)
+              try:
+                  connection.request("GET", path, headers={
+                      "Accept-Encoding": "gzip",
+                      "User-Agent": "AMZ-ERP-Release-Check",
+                  })
+                  response = connection.getresponse()
+                  if response.status != 200:
+                      raise ValueError(f"{host} returned HTTP {response.status}.")
+                  body = response.read(max_bytes + 1)
+                  if len(body) > max_bytes:
+                      raise ValueError(f"{host} returned more data than expected.")
+                  return gzip.decompress(body) if response.getheader("Content-Encoding") == "gzip" else body
+              finally:
+                  connection.close()
+
+          def failure(message):
+              print(f"::error title=Live ERP verification::{message}")
+              sys.exit(1)
+
+          try:
+              api = json.loads(read("api.amzprints.com", "/health", 16000))
+              if not api.get("ok") or api.get("service") != "amz-erp-api":
+                  failure("The production API health response did not identify the ERP service.")
+              print("::notice title=Live ERP verification::Production API health endpoint responded.")
+              html = read("erp.amzprints.com", "/", 120000)
+              match = re.search(rb'(/assets/index-[A-Za-z0-9_-]+[.]js)', html)
+              if not match:
+                  failure("The ERP HTML did not reference the production application bundle.")
+              bundle = read("erp.amzprints.com", match.group(1).decode("ascii"), 4000000)
+              if b"/orders/sync" not in bundle or b"/orders/revision" not in bundle:
+                  failure("The ERP is still serving an application bundle without order sync.")
+              print("::notice title=Live ERP verification::Production is serving the new order sync frontend.")
+          except (OSError, HTTPException, ValueError) as error:
+              failure(str(error))
+          PY
       - uses: actions/checkout@v4
-        if: inputs.operation != 'hostinger-check'
+        if: inputs.operation == 'check' || inputs.operation == 'apply'
       - name: Check or migrate the selected Supabase project
-        if: inputs.operation != 'hostinger-check'
+        if: inputs.operation == 'check' || inputs.operation == 'apply'
         shell: bash
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
