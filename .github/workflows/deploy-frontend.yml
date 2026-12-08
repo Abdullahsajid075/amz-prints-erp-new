@@ -202,6 +202,15 @@ jobs:
               if [ -z "$matches" ]; then
                 echo AMZ_API_STARTUP_FILES_NOT_IN_DOMAIN_DIRECTORY
               elif ! command -v passenger-config >/dev/null; then
+                if command -v pm2 >/dev/null; then echo AMZ_API_PM2_COMMAND_AVAILABLE; fi
+                printf '%s\n' "$matches" | while IFS= read -r candidate; do
+                  if [ -d "$candidate/tmp" ] && [ -f "$candidate/tmp/restart.txt" ]; then
+                    echo AMZ_API_EXISTING_RESTART_MARKER
+                  fi
+                  if [ -f "$candidate/.htaccess" ] && grep -qE '^\s*Passenger(AppRoot|StartupFile)\s' "$candidate/.htaccess"; then
+                    echo AMZ_API_PASSENGER_CONFIG_PRESENT
+                  fi
+                done
                 echo AMZ_API_RESTART_COMMAND_UNAVAILABLE
               else
                 echo AMZ_API_SOURCE_AND_RESTART_AVAILABLE
@@ -212,6 +221,9 @@ jobs:
         env:
           RESULT: ${{ steps.api-location.outputs.stdout }}
         run: |
+          if [[ "$RESULT" == *AMZ_API_PM2_COMMAND_AVAILABLE* ]]; then echo "::notice::PM2 command available."; fi
+          if [[ "$RESULT" == *AMZ_API_EXISTING_RESTART_MARKER* ]]; then echo "::notice::An existing app restart marker is present."; fi
+          if [[ "$RESULT" == *AMZ_API_PASSENGER_CONFIG_PRESENT* ]]; then echo "::notice::API source includes Passenger configuration."; fi
           case "$RESULT" in
             *AMZ_API_DOMAIN_NOT_ON_THIS_SSH_ACCOUNT*) echo "::notice::The configured Hostinger SSH account does not contain the API domain directory." ;;
             *AMZ_API_STARTUP_FILES_NOT_IN_DOMAIN_DIRECTORY*) echo "::notice::The API Node startup files are outside the SSH domain tree." ;;
