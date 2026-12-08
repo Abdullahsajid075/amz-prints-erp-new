@@ -18,6 +18,7 @@ on:
           - apply
           - hostinger-check
           - check-live
+          - hostinger-ssh-check
 
 permissions:
   contents: read
@@ -101,6 +102,95 @@ jobs:
               print("::notice title=Live ERP verification::Production is serving the new order sync frontend.")
           except (OSError, HTTPException, ValueError) as error:
               failure(str(error))
+          PY
+      - name: Diagnose the Hostinger SSH upload connection
+        if: inputs.operation == 'hostinger-ssh-check'
+        shell: bash
+        env:
+          HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          LOGIN: ${{ secrets.HOSTINGER_SSH_USER }}
+          SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          SSH_PASSWORD: ${{ secrets.HOSTINGER_SSH_PASSWORD }}
+          TARGET: ${{ secrets.HOSTINGER_TARGET_PATH }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import shlex
+          import subprocess
+          import sys
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+
+          def fail(message):
+              print(f"::error title=Hostinger SSH verification::{message}")
+              sys.exit(1)
+
+          host = os.environ["HOST"].strip()
+          port = os.environ["PORT"].strip() or "22"
+          login = os.environ["LOGIN"].strip()
+          target = os.environ["TARGET"].strip() or "/domains/erp.amzprints.com/public_html"
+          key = os.environ["SSH_KEY"].replace(chr(13), "").strip()
+          password = os.environ["SSH_PASSWORD"]
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.:-]*", host):
+              fail("HOSTINGER_SSH_HOST must be the SSH hostname or IP without https:// or a path.")
+          if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
+              fail("HOSTINGER_SSH_PORT must be the numeric port shown in Hostinger SSH Access.")
+          if not login or not (key or password):
+              fail("The SSH username and either the key or password are required.")
+
+          script = f"""
+          printf '%s\n' AMZ_SSH_AUTH_OK
+          if [ -d {shlex.quote(target)} ] && [ -w {shlex.quote(target)} ]; then printf '%s\n' AMZ_TARGET_OK; fi
+          if [ -d "$HOME/domains/erp.amzprints.com/public_html" ] && [ -w "$HOME/domains/erp.amzprints.com/public_html" ]; then printf '%s\n' AMZ_HOME_TARGET_OK; fi
+          """
+          with TemporaryDirectory() as temp:
+              directory = Path(temp)
+              cmd = [
+                  "ssh", "-o", "ConnectTimeout=10", "-o", "NumberOfPasswordPrompts=1",
+                  "-o", "StrictHostKeyChecking=accept-new",
+                  "-o", f"UserKnownHostsFile={directory / 'known_hosts'}",
+                  "-p", port, "-l", login,
+              ]
+              environment = os.environ.copy()
+              if key:
+                  identity = directory / "identity"
+                  identity.write_text(key + chr(10))
+                  identity.chmod(0o600)
+                  cmd += ["-o", "IdentitiesOnly=yes", "-i", str(identity)]
+              if password:
+                  askpass = directory / "askpass"
+                  askpass.write_text("#!/bin/sh" + chr(10) + 'printf "%s" "$SSH_PASSWORD"' + chr(10))
+                  askpass.chmod(0o700)
+                  environment.update(SSH_ASKPASS=str(askpass), SSH_ASKPASS_REQUIRE="force", DISPLAY=":0")
+              else:
+                  cmd += ["-o", "BatchMode=yes"]
+              try:
+                  result = subprocess.run(
+                      [*cmd, host, "sh"], input=script, encoding="utf-8", errors="replace",
+                      capture_output=True, timeout=25, env=environment,
+                  )
+              except subprocess.TimeoutExpired:
+                  fail("The SSH connection timed out.")
+
+          if "AMZ_SSH_AUTH_OK" not in result.stdout:
+              error = result.stderr.lower()
+              if "permission denied" in error or "authentication failed" in error:
+                  fail("Hostinger rejected the SSH username, password, or key.")
+              if "invalid format" in error or "error in libcrypto" in error or "incorrect passphrase" in error:
+                  fail("Hostinger SSH private key could not be loaded. Check its format or passphrase.")
+              if "could not resolve hostname" in error:
+                  fail("The configured SSH hostname could not be resolved.")
+              if "connection refused" in error or "timed out" in error or "connection reset" in error:
+                  fail("The configured Hostinger SSH host and port did not accept the connection.")
+              fail("SSH did not reach the account shell. Check SSH Access for this Hostinger account.")
+          print("::notice title=Hostinger SSH verification::Hostinger SSH login succeeded.")
+          if "AMZ_TARGET_OK" not in result.stdout:
+              if "AMZ_HOME_TARGET_OK" in result.stdout:
+                  fail("The configured upload path is not writable. The ERP domain folder relative to the SSH home is writable.")
+              fail("The configured Hostinger upload directory is missing or is not writable.")
+          print("::notice title=Hostinger SSH verification::The configured Hostinger upload directory is writable.")
           PY
       - uses: actions/checkout@v4
         if: inputs.operation == 'check' || inputs.operation == 'apply'
