@@ -16,7 +16,7 @@ import { formatCurrency, formatDate, getStatusColor } from '@/utils/helpers';
 import {
   TrendingUp, TrendingDown, ShoppingCart, CheckCircle, DollarSign,
   Receipt, Users, Calendar, Activity, FileText, FileSpreadsheet, RefreshCw,
-  ArrowRight, Wallet, Plus, Ticket, Store, AlertTriangle, Search,
+  ArrowRight, Wallet, Plus, Store, AlertTriangle, Search,
   Palette, Printer, PackageCheck, Sparkles, Calculator, ListTodo, Megaphone
 } from 'lucide-react';
 import {
@@ -33,7 +33,6 @@ const PIPELINE = [
 
 const QUICK_ACTIONS = [
   { label: 'New Order', path: '/orders/new', module: 'orders', icon: Plus, tint: '#c84208' },
-  { label: 'Token', path: '/tokens', module: 'tokens', icon: Ticket, tint: '#3c312a' },
   { label: 'POS Sale', path: '/pos', module: 'pos', icon: Store, tint: '#3c312a' },
   { label: 'Quotation', path: '/quotations/new', module: 'quotations', icon: FileText, tint: '#3c312a' },
   { label: 'Invoice', path: '/invoices/new', module: 'invoices', icon: FileSpreadsheet, tint: '#3c312a' },

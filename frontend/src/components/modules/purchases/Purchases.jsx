@@ -19,6 +19,7 @@ import purchaseDeadline from '@/utils/purchaseDeadline';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { openWhatsAppChat } from '@/services/notifications';
 import { finishPaymentRecording } from '@/utils/paymentActions';
+import { showVendorPaymentNotification } from '@/utils/vendorPaymentMessage';
 import { useBrand } from '@/context/BrandContext';
 import ProductPicker from '@/components/shared/ProductPicker';
 import { Plus, Search, Edit, Trash2, ShoppingBag, PackageCheck, Paperclip, X, Save, FileText, PackagePlus, Building2, Truck, CreditCard, CalendarDays, Clock3, MoreHorizontal } from 'lucide-react';
@@ -374,6 +375,7 @@ const Purchases = () => {
     try {
       const payment = {
         type: 'outflow',
+        vendorBill: true,
         amount: Number(amount),
         vendorName: vendorName || '',
         refId: refId || poNumber || '',
@@ -390,7 +392,7 @@ const Purchases = () => {
       };
       const res = await paymentsAPI.create(payment);
       const saved = res?.data || payment;
-      await finishPaymentRecording(saved, {
+      const slip = await finishPaymentRecording(saved, {
         company: company || {},
         extras: {
           customerName: vendorName,
@@ -401,11 +403,10 @@ const Purchases = () => {
           balanceDue: payment.balanceDue,
           category: 'Purchase Payment',
         },
-        notify: true,
+        notify: false,
         sendEmail: false,
       });
-      if (vendorPhone) toast.success('Payment saved — slip printed and WhatsApp opened');
-      else toast.message('Payment saved — add vendor phone to send WhatsApp');
+      showVendorPaymentNotification(slip, saved.whatsapp, company);
     } catch (err) {
       console.error('Payment create failed', err);
       toast.error('Purchase saved but payment record failed');
@@ -564,6 +565,7 @@ const Purchases = () => {
     setPaymentPurchase(row);
     setPaymentData({
       amount: outstanding,
+      requestId: crypto.randomUUID(),
       method: paymentMethods[0] || 'Cash',
       date: new Date().toISOString().split('T')[0],
       notes: '',
@@ -591,6 +593,7 @@ const Purchases = () => {
       const notes = paymentData.notes || `Vendor bill payment — PO ${poNumber}`;
       const payBody = {
         amount,
+        requestId: paymentData.requestId,
         date: paymentData.date,
         method: paymentData.method,
         notes,
@@ -622,6 +625,7 @@ const Purchases = () => {
         const payment = {
           date: paymentData.date,
           type: 'outflow',
+          vendorBill: true,
           category: 'Purchase Payment',
           method: paymentData.method,
           vendorId: paymentPurchase.vendorId || '',
@@ -647,6 +651,7 @@ const Purchases = () => {
         result = {
           purchase: { paidAmount, outstanding: Math.max(0, outstanding - amount) },
           payment: { ...payment, ...(payRes?.data || {}) },
+          whatsapp: payRes?.data?.whatsapp,
         };
       }
 
@@ -665,7 +670,7 @@ const Purchases = () => {
         ...(result?.payment || {}),
       };
       try {
-        await finishPaymentRecording(savedPayment, {
+        const slip = await finishPaymentRecording(savedPayment, {
           company: company || {},
           extras: {
             customerName: paymentPurchase.vendorName,
@@ -676,9 +681,10 @@ const Purchases = () => {
             balanceDue: savedPayment.balanceDue,
             category: 'Purchase Payment',
           },
-          notify: true,
+          notify: false,
           sendEmail: false,
         });
+        showVendorPaymentNotification(slip, result.whatsapp, company);
       } catch (slipErr) {
         console.warn('Vendor payment slip/WhatsApp failed', slipErr);
       }

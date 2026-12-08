@@ -28,8 +28,6 @@ import Reports from '@/components/modules/reports/Reports';
 import Settings from '@/components/modules/settings/Settings';
 import Vendors from '@/components/modules/vendors/Vendors';
 import Purchases from '@/components/modules/purchases/Purchases';
-import TokenBooking from '@/components/modules/tokens/TokenBooking';
-import CounterScreen from '@/components/modules/tokens/CounterScreen';
 import Quotations from '@/components/modules/quotations/Quotations';
 import QuotationForm from '@/components/modules/quotations/QuotationForm';
 import Warehouse from '@/components/modules/warehouse/Warehouse';
@@ -156,8 +154,7 @@ function App() {
           <Route path="quotations/:quotationId/edit" element={<QuotationForm />} />
           <Route path="quotations/:quotationId/print" element={<QuotationForm printMode />} />
 
-          <Route path="tokens" element={<TokenBooking />} />
-          <Route path="tokens/counter" element={<CounterScreen />} />
+          <Route path="tokens/*" element={<Navigate to="/overview" replace />} />
 
           <Route path="orders" element={<OrdersList />} />
           <Route path="orders/new" element={<OrderForm />} />

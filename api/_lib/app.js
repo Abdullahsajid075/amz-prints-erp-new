@@ -28,7 +28,12 @@ app.use((req, _res, next) => {
 });
 
 function sendHealth(_req, res) {
-  res.json({ ok: true, backend: 'supabase', service: 'amz-erp-api', features: ['vendor-account-payments'] });
+  res.json({
+    ok: true,
+    backend: 'supabase',
+    service: 'amz-erp-api',
+    features: ['vendor-account-payments', 'vendor-payment-whatsapp', 'pos-queue-retired'],
+  });
 }
 
 // Vercel may mount this app at /, /api, or /api/index

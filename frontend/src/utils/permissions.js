@@ -4,7 +4,6 @@ export const APP_MODULES = [
   { key: 'dashboard', label: 'Dashboard', always: true },
   { key: 'quotations', label: 'Quotation' },
   { key: 'orders', label: 'Orders' },
-  { key: 'tokens', label: 'Token Booking' },
   { key: 'invoices', label: 'Invoices' },
   { key: 'customers', label: 'Customers' },
   { key: 'crm', label: 'CRM' },
@@ -86,7 +85,7 @@ export function moduleForPath(pathname) {
   if (path.startsWith('/overview')) return 'dashboard';
   if (path.startsWith('/quotations')) return 'quotations';
   if (path.startsWith('/orders')) return 'orders';
-  if (path.startsWith('/tokens')) return 'tokens';
+  if (path === '/tokens' || path.startsWith('/tokens/')) return 'dashboard';
   if (path.startsWith('/invoices')) return 'invoices';
   if (path.startsWith('/customers')) return 'customers';
   if (path.startsWith('/crm')) return 'crm';

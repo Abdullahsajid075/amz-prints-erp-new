@@ -6,7 +6,7 @@ const { websiteCatalogSyncScript } = require('../lib/websiteCatalogSync');
 const { cachedRead, clearCache } = require('../lib/memoCache');
 const {
   mapCustomer, mapOrder, mapProduct, mapInvoice, mapEmployee,
-  mapVendor, mapPayment, mapExpense, mapPurchase, mapUser, mapToken,
+  mapVendor, mapPayment, mapExpense, mapPurchase, mapUser,
   mapTask, mapBroadcast, mapBroadcastSend,
 } = require('../lib/mappers');
 const {
@@ -14,6 +14,7 @@ const {
   taskFromBody, broadcastFromBody, nowIso, id: opsId,
 } = require('../lib/opsStore');
 const { sendWhatsAppCloud, cloudConfigured } = require('../lib/whatsappCloud');
+const { notifyVendorPayment } = require('../lib/vendorPaymentWhatsApp');
 const {
   isAdminRole, userLabel, collectOrderIds, invoiceStatusFromPaid, asArray, uniqueStrings,
   makePortalPassword, checkPortalPassword, portalPasswordFromRow, issueCustomerToken, parseCustomerToken,
@@ -405,7 +406,7 @@ function orderFromBody(body = {}, existing = {}) {
     balance_amount: body.balanceAmount != null ? num(body.balanceAmount) : Math.max(0, total - advance),
     remarks: body.remarks || existing.remarks || '',
     assigned_designer: body.assignedDesigner || existing.assigned_designer || '',
-    token_no: body.tokenNo || existing.token_no || '',
+    token_no: existing.token_no || '',
     doc_type: body.docType || body.doctype || existing.doc_type || 'Order',
     tracking_number: body.trackingNumber || existing.tracking_number || '',
     status_history: body.statusHistory || existing.status_history || [],
@@ -1529,70 +1530,6 @@ async function upsertCustomerFromOrder(body) {
   };
   await supabase.from('customers').insert(row);
   return mapCustomer(row);
-}
-
-const DEFAULT_COUNTERS = [
-  { counter_name: 'Table 01', prefix: 'A', access_holder: 'Design / Print' },
-  { counter_name: 'Table 02', prefix: 'B', access_holder: 'NADRA' },
-  { counter_name: 'Table 03', prefix: 'C', access_holder: 'Photo Copy' },
-  { counter_name: 'Executive Office', prefix: 'E', access_holder: 'Payments / PALS' },
-];
-
-function mapCounterRow(c) {
-  if (!c) return null;
-  return {
-    id: c.id,
-    counterName: c.counter_name,
-    accessHolder: c.access_holder,
-    prefix: c.prefix,
-    lastNumber: c.last_number,
-    status: c.status,
-    recordType: 'Counter',
-  };
-}
-
-async function ensureDefaultCounters() {
-  const { data } = await supabase.from('counters').select('*').order('counter_name', { ascending: true });
-  if (data && data.length) return data;
-  const rows = DEFAULT_COUNTERS.map((c) => ({
-    id: id('cnt'),
-    counter_name: c.counter_name,
-    access_holder: c.access_holder,
-    prefix: c.prefix,
-    last_number: 0,
-    status: 'Active',
-  }));
-  await supabase.from('counters').insert(rows);
-  return rows;
-}
-
-async function findTokenRow(tid) {
-  const key = decodeURIComponent(String(tid || '').trim());
-  if (!key) return null;
-  const { data: byId } = await supabase.from('tokens').select('*').eq('id', key).maybeSingle();
-  if (byId) return byId;
-  const { data: byNo } = await supabase
-    .from('tokens')
-    .select('*')
-    .eq('token_no', key)
-    .order('created_at', { ascending: false })
-    .limit(1);
-  return (byNo && byNo[0]) || null;
-}
-
-function tokenMatchesDate(row, dateQ) {
-  const filter = String(dateQ || '').trim();
-  if (!filter || filter === 'all') return true;
-  const day = filter === 'today' ? today() : dateKey(filter);
-  if (!day) return true;
-  const tokenDay = dateKey(row.date || row.created_at || '');
-  return !tokenDay || tokenDay === day;
-}
-
-function tokenMatchesCounter(row, counterQ) {
-  const filter = String(counterQ || '').trim();
-  if (!filter || filter === 'all') return true;
-  return String(row.counter_name || row.counterName || '').toLowerCase() === filter.toLowerCase();
 }
 
 async function dispatch(req, res) {
@@ -2872,7 +2809,11 @@ async function dispatch(req, res) {
         if (error) throw error;
         return method === 'GET'
           ? send(res, { purchases: data || [] })
-          : send(res, { payment: mapPayment(data), allocations: data.vendor_allocations });
+          : send(res, {
+            payment: mapPayment(data),
+            allocations: data.vendor_allocations,
+            whatsapp: await notifyVendorPayment(data, getSettingsObject),
+          });
       }
       if (method === 'GET' && path === '/vendors') {
         const vendors = await dbSelect('vendors', '*', (query) => query.order('created_at', { ascending: false }));
@@ -2908,41 +2849,30 @@ async function dispatch(req, res) {
       const payMatch = path.match(/^\/purchases\/([^/]+)\/pay$/);
       if (payMatch && method === 'POST') {
         const pid = decodeURIComponent(payMatch[1]);
-        const { data: po } = await supabase.from('purchases').select('*').eq('id', pid).maybeSingle();
-        if (!po) return sendError(res, 'Purchase not found', 404);
-        if (/cancel|revers/i.test(String(po.status || ''))) {
-          return sendError(res, 'Cancelled or reversed purchase cannot be paid', 400);
-        }
         const amount = num(body.amount);
         if (!(amount > 0)) return sendError(res, 'Enter a valid payment amount', 400);
-        const total = num(po.total);
-        if (Math.round(amount * 100) > Math.round(purchaseOutstanding(po) * 100) || purchaseOutstanding(po) <= 0) {
-          return sendError(res, 'Payment exceeds the current purchase balance', 409);
+        const requestId = String(body.requestId || '');
+        if (requestId && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestId)) {
+          return sendError(res, 'Invalid payment reference', 400);
         }
-        const paidAfter = Math.min(total, num(po.paid_amount) + amount);
-        const update = supabase.from('purchases').update({ paid_amount: paidAfter }).eq('id', po.id);
-        const { data: updated, error: updateError } = await (po.paid_amount == null
-          ? update.is('paid_amount', null) : update.eq('paid_amount', po.paid_amount)).select('id').maybeSingle();
-        if (updateError) throw updateError;
-        if (!updated) return sendError(res, 'The purchase balance has changed. Reload and try again.', 409);
-        const payRow = {
-          id: id('pay'),
-          date: body.date || today(),
-          type: 'outflow',
-          category: 'Vendor Payment',
-          ref_id: po.purchase_no || po.id,
-          customer_name: po.vendor_name || '',
-          customer_id: po.vendor_id || '',
-          party_phone: body.partyPhone || body.phone || '',
-          amount,
-          method: body.method || 'Cash',
-          notes: body.notes || (`PO ${po.purchase_no || po.id}`),
-          balance_due: Math.max(0, total - paidAfter),
-          total_amount: total,
-        };
-        await supabase.from('payments').insert(payRow);
-        const { data: refreshed } = await supabase.from('purchases').select('*').eq('id', po.id).maybeSingle();
-        return send(res, { purchase: mapPurchase(refreshed), payment: mapPayment(payRow) });
+        const { data, error } = await supabase.rpc('erp_pay_purchase_bill', {
+          p_purchase_id: pid,
+          p_payment_id: requestId ? `pay_po_${requestId}` : id('pay'),
+          p_amount: amount,
+          p_date: body.date || today(),
+          p_method: body.method || 'Cash',
+          p_notes: String(body.notes || '').trim().slice(0, 2000),
+        });
+        if (error?.code === 'P0002') return sendError(res, 'Purchase not found', 404);
+        if (error?.code === 'PT409') return sendError(res, error.message, 409);
+        if (error?.code === '22023') return sendError(res, error.message, 400);
+        if (['PGRST202', '42883', '42501'].includes(error?.code)) return sendError(res, 'Purchase payment service is not ready', 503);
+        if (error) throw error;
+        return send(res, {
+          purchase: mapPurchase(data.purchase),
+          payment: mapPayment(data.payment),
+          whatsapp: await notifyVendorPayment(data.payment, getSettingsObject),
+        });
       }
       if (path === '/purchases' && method === 'POST') {
         const row = purchaseFromBody(body);
@@ -3022,7 +2952,7 @@ async function dispatch(req, res) {
       if (method !== 'GET' && /^vpay_/i.test(String(ledgerId || ''))) {
         return sendError(res, 'Vendor account payments are locked because they settle purchase orders', 409);
       }
-      const done = await handleCollection('payments', '/payments', mapPayment, (b, rid) => ({
+      const paymentRow = (b, rid) => ({
         id: rid || b.id || id('pay'),
         date: b.date || today(),
         type: b.type || 'inflow',
@@ -3036,7 +2966,31 @@ async function dispatch(req, res) {
         notes: b.notes || '',
         balance_due: num(b.balanceDue),
         total_amount: num(b.totalAmount),
-      }));
+      });
+
+      if (method === 'POST' && path === '/payments' && body.vendorBill === true
+        && body.type === 'outflow' && body.category === 'Purchase Payment' && num(body.amount) > 0) {
+        const { data: purchase, error } = await supabase.from('purchases')
+          .select('id,purchase_no,vendor_id,vendor_name').eq('id', body.refId).maybeSingle();
+        if (error) throw error;
+        if (!purchase) return sendError(res, 'Purchase not found', 404);
+        let vendor;
+        if (purchase.vendor_id) {
+          const result = await supabase.from('vendors').select('id,name,phone').eq('id', purchase.vendor_id).maybeSingle();
+          if (result.error) throw result.error;
+          vendor = result.data;
+        }
+        const row = {
+          ...paymentRow(body),
+          customer_id: purchase.vendor_id || '',
+          customer_name: vendor?.name || purchase.vendor_name || '',
+          party_phone: vendor?.phone || '',
+          ref_id: purchase.purchase_no || purchase.id,
+        };
+        await dbWrite('payments', row, { mode: 'insert' });
+        return send(res, { ...mapPayment(row), whatsapp: await notifyVendorPayment(row, getSettingsObject) });
+      }
+      const done = await handleCollection('payments', '/payments', mapPayment, paymentRow);
       if (done !== null) return done;
     }
 
@@ -3550,122 +3504,8 @@ async function dispatch(req, res) {
     }
 
     // Counters
-    if (path === '/counters' && method === 'GET') {
-      const counters = await ensureDefaultCounters();
-      return send(res, (counters || []).map(mapCounterRow));
-    }
-    if (path === '/counters' && method === 'POST') {
-      const row = {
-        id: id('cnt'),
-        counter_name: body.counterName || body.name || 'Counter',
-        access_holder: body.accessHolder || '',
-        prefix: body.prefix || 'T',
-        last_number: num(body.lastNumber),
-        status: body.status || 'Active',
-      };
-      await supabase.from('counters').insert(row);
-      return send(res, row);
-    }
-
-    // Tokens meta + CRUD (simplified but functional)
-    if (method === 'GET' && path === '/tokens/meta') {
-      const [counters, { data: products }] = await Promise.all([
-        ensureDefaultCounters(),
-        supabase.from('products').select('*'),
-      ]);
-      return send(res, {
-        counters: (counters || []).map(mapCounterRow),
-        products: (products || []).map(mapProduct),
-        services: [
-          { name: 'Designing', counter: 'Table 01' },
-          { name: 'Printing Services', counter: 'Table 01' },
-          { name: 'NADRA Services', counter: 'Table 02' },
-          { name: 'Photo Copy & Documents', counter: 'Table 03' },
-          { name: 'PALS Fee & Information', counter: 'Executive Office' },
-          { name: 'Payments', counter: 'Executive Office' },
-          { name: 'Discussion', counter: 'Executive Office' },
-          { name: 'Other Printing Services', counter: 'Executive Office' },
-        ],
-      });
-    }
-
-    if (path === '/tokens' && method === 'GET') {
-      const { data } = await supabase.from('tokens').select('*').order('created_at', { ascending: false });
-      const dateQ = req.query.date;
-      const counterQ = req.query.counter;
-      const list = (data || []).filter((row) => tokenMatchesDate(row, dateQ) && tokenMatchesCounter(row, counterQ));
-      return send(res, list.map(mapToken));
-    }
-
-    if (path === '/tokens/call-next' && method === 'POST') {
-      const counterName = String(body.counterName || body.counter || req.query.counter || '').trim();
-      const { data } = await supabase.from('tokens').select('*').order('created_at', { ascending: true });
-      const waiting = (data || []).filter((row) => {
-        if (String(row.token_status || '').toLowerCase() !== 'waiting') return false;
-        if (!tokenMatchesDate(row, 'today')) return false;
-        return tokenMatchesCounter(row, counterName);
-      });
-      const tok = waiting[0];
-      if (!tok) return sendError(res, 'No waiting token', 404);
-      const updates = { token_status: 'Called', called_at: `${today()} ${nowTime()}` };
-      await supabase.from('tokens').update(updates).eq('id', tok.id);
-      const { data: updated } = await supabase.from('tokens').select('*').eq('id', tok.id).maybeSingle();
-      return send(res, mapToken(updated || { ...tok, ...updates }));
-    }
-
-    if (path === '/tokens' && method === 'POST') {
-      await ensureDefaultCounters();
-      const counterName = body.counterName || body.counter || 'Table 01';
-      let { data: counter } = await supabase.from('counters').select('*').eq('counter_name', counterName).maybeSingle();
-      if (!counter) {
-        counter = { id: id('cnt'), counter_name: counterName, prefix: 'T', last_number: 0, status: 'Active' };
-        await supabase.from('counters').insert(counter);
-      }
-      const next = num(counter.last_number) + 1;
-      await supabase.from('counters').update({ last_number: next }).eq('id', counter.id);
-      const row = {
-        id: id('tok'),
-        token_no: `${counter.prefix || 'T'}${String(next).padStart(3, '0')}`,
-        date: today(),
-        time: nowTime(),
-        customer_id: body.customerId || '',
-        customer_name: body.customerName || '',
-        customer_phone: body.customerPhone || '',
-        service: body.service || '',
-        service_note: body.serviceNote || '',
-        token_status: 'Waiting',
-        counter_name: counterName,
-        notes: body.notes || '',
-      };
-      if (body.customerPhone || body.customerName) {
-        const cust = await upsertCustomerFromOrder(body);
-        if (cust) row.customer_id = cust.id;
-      }
-      await supabase.from('tokens').insert(row);
-      return send(res, mapToken(row));
-    }
-
-    if (path.startsWith('/tokens/')) {
-      const tid = path.split('/')[2];
-      const action = path.split('/')[3];
-      const tok = await findTokenRow(tid);
-      if (!tok) return sendError(res, 'Token not found', 404);
-      const statusMap = { call: 'Called', complete: 'Completed', skip: 'Skipped', progress: 'In Progress', cancel: 'Cancelled' };
-      if (action === 'link-order' && method === 'POST') {
-        await supabase.from('tokens').update({ order_id: body.orderId || '' }).eq('id', tok.id);
-        const { data } = await supabase.from('tokens').select('*').eq('id', tok.id).maybeSingle();
-        return send(res, mapToken(data || { ...tok, order_id: body.orderId || '' }));
-      }
-      if (action && statusMap[action] && method === 'POST') {
-        const updates = { token_status: statusMap[action] };
-        if (action === 'call') updates.called_at = `${today()} ${nowTime()}`;
-        await supabase.from('tokens').update(updates).eq('id', tok.id);
-        const { data } = await supabase.from('tokens').select('*').eq('id', tok.id).maybeSingle();
-        return send(res, mapToken(data || { ...tok, ...updates }));
-      }
-      if (method === 'GET') {
-        return send(res, mapToken(tok));
-      }
+    if (/^\/(tokens|counters)(?:\/|$)/.test(path)) {
+      return sendError(res, 'The queue token system has been retired', 410);
     }
 
     if (path === '/reports' && method === 'GET') {

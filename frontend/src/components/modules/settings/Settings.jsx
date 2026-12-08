@@ -988,7 +988,6 @@ const Settings = () => {
                 { k: 'emailDelivered', l: 'Email when Delivered' },
                 { k: 'emailInvoice', l: 'Email when invoice generated' },
                 { k: 'emailPayment', l: 'Email on payment (Cash In / Cash Out)' },
-                { k: 'emailToken', l: 'Email on token booked / called' },
                 { k: 'dailyRemindersEnabled', l: 'Daily morning reminders (automatic)' },
                 { k: 'emailPaymentReminder', l: 'Morning payment reminder emails' },
                 { k: 'emailOrderStatusReminder', l: 'Morning order status reminder emails' },
@@ -1136,7 +1135,7 @@ const Settings = () => {
               <CardTitle className="flex items-center gap-2"><Mail className="h-5 w-5" />Email subjects</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {['quotation', 'created', 'status', 'Ready', 'Delivered', 'invoice', 'payment_received', 'payment_sent', 'token_booked', 'token_called'].map((key) => {
+              {['quotation', 'created', 'status', 'Ready', 'Delivered', 'invoice', 'payment_received', 'payment_sent'].map((key) => {
                 const subjects = {
                   ...DEFAULT_EMAIL_SUBJECTS,
                   ...(settings.notifications.emailSubjects || {}),

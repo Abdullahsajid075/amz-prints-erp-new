@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import {
   Activity, ShoppingCart, Users, Warehouse, FileText,
-  CreditCard, BarChart3, Settings, X, Ticket,
+  CreditCard, BarChart3, Settings, X,
   Store, Quote, Calculator, Kanban, ShoppingBag, UsersRound, ChevronDown,
   ListTodo, Megaphone, ClipboardCheck,
 } from 'lucide-react';
@@ -32,10 +32,6 @@ const menuGroups = [
     items: [
       { icon: Quote, label: 'Quotation', path: '/quotations', module: 'quotations', testId: 'nav-quotations' },
       { icon: ShoppingCart, label: 'Orders', path: '/orders', module: 'orders', testId: 'nav-orders' },
-      { icon: Ticket, label: 'Token', path: '/tokens', module: 'tokens', testId: 'nav-tokens', children: [
-          { label: '1. Booking', path: '/tokens', module: 'tokens', testId: 'nav-token-booking' },
-          { label: '2. Screen', path: '/tokens/counter', module: 'tokens', testId: 'nav-token-counter' },
-        ] },
       { icon: FileText, label: 'Invoices', path: '/invoices', module: 'invoices', testId: 'nav-invoices' },
       { icon: Users, label: 'Customers', path: '/customers', module: 'customers', testId: 'nav-customers' },
       { icon: Kanban, label: 'CRM', path: '/crm', module: 'crm', testId: 'nav-crm' },
@@ -347,7 +343,7 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
                             data-testid={item.testId}
                             onClick={() => {
                               toggleGroup(item.path);
-                              if (item.path === '/pos' || item.path === '/tokens') navigate(item.path);
+                              if (item.path === '/pos') navigate(item.path);
                             }}
                             className={cn(
                               'erp-nav-link w-full text-left',

@@ -364,26 +364,6 @@ export async function notifyPaymentEvent(payment, options = {}) {
   });
 }
 
-/** Token booked / called email (+ optional WhatsApp). */
-export async function notifyTokenEvent(token, options = {}) {
-  const event = options.event || 'token_booked';
-  const tokenNo = token?.tokenNo || token?.tokenno || '';
-  return notifyOrderEvent({
-    event,
-    order: {
-      customerName: token?.customerName,
-      customerPhone: token?.customerPhone,
-      customerEmail: token?.customerEmail || token?.email || '',
-      orderId: tokenNo,
-      status: token?.status || (event === 'token_called' ? 'Called' : 'Waiting'),
-      totalAmount: 0,
-    },
-    openWhatsApp: options.openWhatsApp === true,
-    pendingWindow: options.pendingWindow || null,
-    sendEmail: options.sendEmail !== false,
-  });
-}
-
 /**
  * Use payload returned from GAS order APIs (_notifications.whatsapp).
  */

@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ordersAPI, customersAPI, designersAPI, tokensAPI, productsAPI } from '@/services/api';
+import { ordersAPI, customersAPI, designersAPI, productsAPI } from '@/services/api';
 import { notifyOrderEvent } from '@/services/notifications';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import ProductPicker from '@/components/shared/ProductPicker';
@@ -49,7 +49,6 @@ const OrderForm = () => {
   const { orderId } = useParams();
   const [searchParams] = useSearchParams();
   const isEdit = !!orderId;
-  const prefillTokenNo = searchParams.get('tokenNo') || '';
   const { primary, company } = useBrand();
   const accent = primary || '#c84208';
 
@@ -64,7 +63,6 @@ const OrderForm = () => {
     remarks: '',
     advancePayment: 0,
     status: ORDER_STATUS.RECEIVED,
-    tokenNo: '',
     products: [emptyProduct()],
   });
 
@@ -157,7 +155,6 @@ const OrderForm = () => {
         remarks: o.remarks || '',
         advancePayment: Number(o.advancePayment) || 0,
         status: o.status || ORDER_STATUS.RECEIVED,
-        tokenNo: o.tokenNo || '',
         products,
         orderId: o.orderId || '',
         quotationId: o.quotationId || '',
@@ -190,15 +187,13 @@ const OrderForm = () => {
     const customerPhone = searchParams.get('customerPhone');
     const customerId = searchParams.get('customerId');
     const service = searchParams.get('service');
-    const tokenNo = searchParams.get('tokenNo');
-    if (!customerName && !customerPhone && !service && !tokenNo && !customerId) return;
+    if (!customerName && !customerPhone && !service && !customerId) return;
 
     setFormData((prev) => ({
       ...prev,
       customerName: customerName || prev.customerName,
       customerPhone: customerPhone || prev.customerPhone,
       customerId: customerId || prev.customerId,
-      tokenNo: tokenNo || prev.tokenNo,
       products: service
         ? [{ ...emptyProduct(), name: service }]
         : prev.products,
@@ -404,7 +399,6 @@ const OrderForm = () => {
         remarks: formData.remarks || '',
         advancePayment,
         status: formData.status || ORDER_STATUS.RECEIVED,
-        tokenNo: formData.tokenNo || '',
         quotationId: formData.quotationId || '',
         trackingNumber: formData.trackingNumber || undefined,
         products: cleanProducts,
@@ -465,17 +459,6 @@ const OrderForm = () => {
         }
       } else {
         const created = await ordersAPI.create(orderData);
-        if (prefillTokenNo || formData.tokenNo) {
-          try {
-            await tokensAPI.linkOrder(prefillTokenNo || formData.tokenNo, {
-              orderId: created.data?.orderId || created.data?.id || '',
-            });
-            toast.message(`Token ${prefillTokenNo || formData.tokenNo} linked to order`);
-          } catch (linkError) {
-            console.warn('Token link failed', linkError);
-            toast.error(linkError.response?.data?.message || 'Order saved, but token link failed');
-          }
-        }
         toast.success('Order created successfully');
         const data = { ...orderData, ...(created.data || {}) };
         if (created.data?._invoiceError) toast.error(created.data._invoiceError);
@@ -539,9 +522,9 @@ const OrderForm = () => {
                   {isEdit ? 'Edit Order' : 'New Order'}
                 </h1>
               </div>
-              {(formData.orderId || formData.tokenNo || formData.quotationId) && (
+              {(formData.orderId || formData.quotationId) && (
                 <p className="text-xs text-gray-500 mt-0.5 pl-7">
-                  {[formData.orderId, formData.tokenNo && `Token ${formData.tokenNo}`, formData.quotationId && `Quote ${formData.quotationId}`]
+                  {[formData.orderId, formData.quotationId && `Quote ${formData.quotationId}`]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
