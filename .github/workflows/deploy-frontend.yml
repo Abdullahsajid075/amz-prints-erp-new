@@ -42,7 +42,6 @@ jobs:
       #   HOSTINGER_SSH_USER     SSH username from hPanel -> Advanced -> SSH Access
       #   HOSTINGER_SSH_PASSWORD SSH password (set this OR the key below, not both)
       #   HOSTINGER_SSH_KEY      SSH private key contents (preferred over password)
-      #   HOSTINGER_TARGET_PATH  defaults to the documented erp.amzprints.com folder
       - name: Upload dist/ via SSH/SCP
         uses: appleboy/scp-action@v1
         with:
@@ -52,6 +51,7 @@ jobs:
           password: ${{ secrets.HOSTINGER_SSH_PASSWORD }}
           key: ${{ secrets.HOSTINGER_SSH_KEY }}
           source: 'frontend/dist/*'
-          target: ${{ secrets.HOSTINGER_TARGET_PATH || '/domains/erp.amzprints.com/public_html' }}
+          # SCP resolves the site's verified domain directory from the SSH user's home.
+          target: 'domains/erp.amzprints.com/public_html'
           strip_components: 2
           overwrite: true

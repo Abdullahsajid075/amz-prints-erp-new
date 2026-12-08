@@ -23,7 +23,8 @@ skipped.
 | `HOSTINGER_SSH_PORT` | SSH port (often `65002`, not `22`, on Hostinger shared hosting) | hPanel → Advanced → SSH Access |
 | `HOSTINGER_SSH_USER` | SSH username | hPanel → Advanced → SSH Access |
 | `HOSTINGER_SSH_PASSWORD` **or** `HOSTINGER_SSH_KEY` | SSH password, or a private key's contents (key is preferred; set only one) | hPanel SSH settings, or generate a key pair and add the public half there |
-| `HOSTINGER_TARGET_PATH` | optional, defaults to `/domains/erp.amzprints.com/public_html` | — |
+
+The deployed site's upload path is `domains/erp.amzprints.com/public_html` relative to the SSH user's home.
 
 Once those secrets exist, either push a frontend change, or trigger it manually without a new
 commit: repo → **Actions** tab → **Deploy frontend to Hostinger** → **Run workflow**.
