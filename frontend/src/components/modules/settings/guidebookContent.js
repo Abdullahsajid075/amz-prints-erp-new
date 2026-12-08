@@ -38,16 +38,6 @@ export const GUIDE_SECTIONS = [
     ],
   },
   {
-    id: 'tokens',
-    title: '4. Token booking & counter',
-    audience: 'Front desk / cashier',
-    body: [
-      'Issue a token for walk-in customers waiting for design consultation, file check, or collection. Capture name, phone, and service.',
-      'Call → In progress → Complete / Skip / Cancel. Link a token to an order once the job is confirmed so the queue and the job card stay connected.',
-      'Do not create a second customer if the phone already exists — the system reuses the CRM record.',
-    ],
-  },
-  {
     id: 'pos',
     title: '5. Point of sale',
     audience: 'Cashier',
@@ -199,7 +189,7 @@ export const GUIDE_SECTIONS = [
     title: '18. Daily operating procedures',
     audience: 'All shifts',
     body: [
-      'Opening: login, check dashboard Needs attention, call waiting tokens, confirm cash float vs yesterday’s POS statement.',
+      'Opening: login, check dashboard Needs attention, confirm cash float vs yesterday’s POS statement.',
       'During shift: never skip customer phone when the job is credit. Confirm delivery date. Take advance on large jobs. Update status when a stage actually finishes.',
       'Collections: receive money → post payment to invoice/customer → print receipt if requested → WhatsApp confirmation optional.',
       'Closing: no Ready jobs left unannounced, expenses submitted for approval, POS statement saved, logout.',

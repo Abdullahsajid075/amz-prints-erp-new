@@ -21,8 +21,6 @@ const TITLE_MAP = [
   { match: '/dashboard', title: 'Overview' },
   { match: '/quotations', title: 'Quotations' },
   { match: '/orders', title: 'Orders' },
-  { match: '/tokens/counter', title: 'Token · Screen' },
-  { match: '/tokens', title: 'Token · Booking' },
   { match: '/invoices', title: 'Invoices' },
   { match: '/customers', title: 'Customers' },
   { match: '/crm', title: 'CRM' },

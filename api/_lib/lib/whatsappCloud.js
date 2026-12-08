@@ -44,7 +44,7 @@ async function uploadMedia(token, phoneId, parsed) {
 /**
  * Official Cloud API send. Only reports imageSent when Graph accepts the media.
  */
-async function sendWhatsAppCloud({ phone, text, imageDataUrl }) {
+async function sendWhatsAppCloud({ phone, text, imageDataUrl, template }) {
   const token = process.env.WHATSAPP_TOKEN || process.env.WHATSAPP_CLOUD_TOKEN;
   const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
   if (!token || !phoneId) {
@@ -56,7 +56,9 @@ async function sendWhatsAppCloud({ phone, text, imageDataUrl }) {
   try {
     const parsed = parseDataUrl(imageDataUrl);
     let payload;
-    if (parsed) {
+    if (template) {
+      payload = { messaging_product: 'whatsapp', to, type: 'template', template };
+    } else if (parsed) {
       const mediaId = await uploadMedia(token, phoneId, parsed);
       payload = {
         messaging_product: 'whatsapp',
@@ -79,14 +81,15 @@ async function sendWhatsAppCloud({ phone, text, imageDataUrl }) {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload),
+      signal: template ? AbortSignal.timeout(6500) : undefined,
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return { ok: false, imageSent: false, reason: json.error?.message || 'send_failed' };
+      return { ok: false, imageSent: false, reason: json.error?.message || 'send_failed', uncertain: res.status >= 500 };
     }
     return { ok: true, imageSent: Boolean(parsed), reason: '', messageId: json.messages?.[0]?.id || '' };
   } catch (err) {
-    return { ok: false, imageSent: false, reason: err.message || 'send_failed' };
+    return { ok: false, imageSent: false, reason: err.message || 'send_failed', uncertain: true };
   }
 }
 

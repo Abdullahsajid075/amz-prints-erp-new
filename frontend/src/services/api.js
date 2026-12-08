@@ -199,25 +199,6 @@ export const paymentsAPI = {
   delete: (id) => gasRequest('DELETE', `/payments/${id}`, withToken()),
 };
 
-export const countersAPI = {
-  getAll: () => gasRequest('GET', '/counters', withToken()),
-  create: (data) => gasRequest('POST', '/counters', withToken({ data })),
-};
-
-export const tokensAPI = {
-  getMeta: () => gasRequest('GET', '/tokens/meta', withToken()),
-  getAll: (params) => gasRequest('GET', '/tokens', withToken({ params })),
-  create: (data) => gasRequest('POST', '/tokens', withToken({ data })),
-  getById: (id) => gasRequest('GET', `/tokens/${id}`, withToken()),
-  call: (id) => gasRequest('POST', `/tokens/${id}/call`, withToken()),
-  callNext: (data) => gasRequest('POST', '/tokens/call-next', withToken({ data: data || {} })),
-  complete: (id) => gasRequest('POST', `/tokens/${id}/complete`, withToken()),
-  skip: (id) => gasRequest('POST', `/tokens/${id}/skip`, withToken()),
-  progress: (id) => gasRequest('POST', `/tokens/${id}/progress`, withToken()),
-  cancel: (id) => gasRequest('POST', `/tokens/${id}/cancel`, withToken()),
-  linkOrder: (id, data) => gasRequest('POST', `/tokens/${id}/link-order`, withToken({ data })),
-};
-
 export const quotationsAPI = {
   getAll: (params) => gasRequest('GET', '/quotations', withToken({ params })),
   getById: (id) => gasRequest('GET', `/quotations/${id}`, withToken()),
@@ -285,8 +266,6 @@ export default {
   purchasesAPI,
   reportsAPI,
   paymentsAPI,
-  countersAPI,
-  tokensAPI,
   quotationsAPI,
   usersAPI,
   posRegisterAPI,

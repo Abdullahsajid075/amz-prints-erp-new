@@ -24,7 +24,7 @@ import { useBrand } from '@/context/BrandContext';
 import {
   Search, Plus, Minus, Trash2, Printer, PackagePlus, UserPlus, Package, Wrench,
   Lock, Unlock, BookOpen, Settings, Clock, LayoutGrid, Pause, RotateCcw,
-  Banknote, CreditCard, Building2, Quote, User, ArrowDownLeft, Coins, ShoppingCart, X,
+  Banknote, CreditCard, Building2, Quote, ArrowDownLeft, Coins, ShoppingCart, X,
   FileUp, ArrowUpCircle, ArrowDownCircle, GripVertical,
 } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
@@ -346,7 +346,6 @@ const POS = () => {
       }];
     });
     setVarPick(null);
-    if (typeof window !== 'undefined' && window.innerWidth < 640) setCartDrawer(true);
   };
 
   const scanBarcodeIntoCart = (rawCode) => {
@@ -740,96 +739,88 @@ const POS = () => {
 
   const clockLabel = clock.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const dateLabel = clock.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+  const hasHeldSale = Boolean(sessionStorage.getItem(HOLD_KEY));
+  const cartQuantity = cart.reduce((total, item) => total + item.quantity, 0);
 
   return (
     <div className="erp-pos h-full min-h-0 flex flex-col bg-background text-ink" data-testid="pos-page">
-      <header className="erp-pos-toolbar shrink-0 bg-white border-b px-3 sm:px-4 py-2.5 flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[140px] max-w-xl">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <Input
-            className="pl-10 h-10 bg-muted border-slate-200 rounded-xl"
-            placeholder={posCfg.barcodeScan !== false ? 'Search or scan barcode…' : 'Search product (e.g. Visiting Card, Mug, T-shirt…)'}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter') return;
-              const code = search.trim();
-              if (!code) return;
-              if (scanBarcodeIntoCart(code)) {
-                e.preventDefault();
-              }
-            }}
-            autoComplete="off"
-            data-testid="pos-search"
-          />
+      <header className="shrink-0 bg-[#241e1a] text-white" data-testid="pos-toolbar">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ff6d00] text-[#241e1a]">
+              <ShoppingCart className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h1 className="font-display text-xl font-bold leading-tight">Point of sale</h1>
+              <p className="text-xs font-medium text-white/70">{cashier} <span className="hidden sm:inline">· {dateLabel}</span></p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div className="hidden items-center gap-1 text-xs text-white/70 md:flex">
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" />{clockLabel}
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold">
+              <span className={`h-2 w-2 rounded-full ${registerOpen ? 'bg-emerald-400' : 'bg-orange-400'}`} />
+              {registerOpen ? 'Register open' : 'Register closed'}
+            </span>
+            {!registerOpen && (
+              <Button size="sm" className="h-9 rounded-lg font-bold" onClick={() => setOpenDlg(true)}>
+                <Unlock className="h-4 w-4" />Open register
+              </Button>
+            )}
+          </div>
         </div>
-        <Button
-          variant="outline"
-          className="h-10 rounded-xl font-semibold"
-          disabled={!lastSale}
-          onClick={() => printReceipt(lastSale)}
-          data-testid="pos-reprint-header"
-        >
-          <Printer className="h-4 w-4 mr-1" />Reprint receipt
-        </Button>
-        <Button
-          variant="outline"
-          className="h-10 rounded-xl font-semibold"
-          disabled={stampBusy}
-          onClick={() => stampInputRef.current?.click()}
-          data-testid="pos-stamp-receipt"
-        >
-          <FileUp className="h-4 w-4 mr-1" />{stampBusy ? 'Stamping…' : 'Stamp PDF'}
-        </Button>
-        <input
-          ref={stampInputRef}
-          type="file"
-          accept={receiptAcceptAttr()}
-          className="hidden"
-          data-testid="pos-stamp-file"
-          onChange={(e) => stampUploadedReceipt(e.target.files?.[0])}
-        />
-        <Button variant="outline" className="h-10 rounded-xl" onClick={newSale}>
-          <Plus className="h-4 w-4 mr-1" />New sale
-        </Button>
-        <Button variant="outline" className="h-10 rounded-xl" onClick={() => (sessionStorage.getItem(HOLD_KEY) ? restoreHold() : holdSale())}>
-          <Pause className="h-4 w-4 mr-1" />Hold sale
-        </Button>
-        {registerOpen ? (
-          <>
-            <Button variant="outline" className="h-10 rounded-xl" onClick={() => openCashDlg('in')} data-testid="pos-cash-in">
-              <ArrowDownCircle className="h-4 w-4 mr-1 text-emerald-600" />Cash in
-            </Button>
-            <Button variant="outline" className="h-10 rounded-xl" onClick={() => openCashDlg('out')} data-testid="pos-cash-out">
-              <ArrowUpCircle className="h-4 w-4 mr-1 text-rose-600" />Cash out
-            </Button>
-            <Button variant="outline" className="h-10 rounded-xl" onClick={() => { setCountedCash(''); setCloseDlg(true); }}>
-              <Lock className="h-4 w-4 mr-1" />Close register
-            </Button>
-          </>
-        ) : (
-          <Button className="h-10 rounded-xl text-white" style={{ backgroundColor: accent }} onClick={() => setOpenDlg(true)}>
-            <Unlock className="h-4 w-4 mr-1" />Open register
+        <div className="flex items-center gap-1.5 overflow-x-auto border-t border-white/10 px-3 py-1.5 sm:px-5">
+          <Button variant="ghost" size="sm" className="shrink-0 px-2 font-semibold text-white hover:bg-white/15 hover:text-white" onClick={newSale}>
+            <Plus className="h-4 w-4" />New sale
           </Button>
-        )}
-        <Button
-          variant="outline"
-          className="h-10 rounded-xl sm:hidden font-semibold"
-          onClick={() => setCartDrawer(true)}
-          data-testid="pos-open-cart"
-        >
-          <ShoppingCart className="h-4 w-4 mr-1" />Cart{cart.length ? ` (${cart.reduce((s, i) => s + i.quantity, 0)})` : ''}
-        </Button>
-        <div className="ml-auto flex items-center gap-2 text-sm">
-          <div className={`h-2 w-2 rounded-full ${registerOpen ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-          <User className="h-4 w-4 text-slate-400" />
-          <span className="font-semibold">{cashier}</span>
-          <span className="text-slate-400">Cashier</span>
+          <Button variant="ghost" size="sm" className="shrink-0 px-2 font-semibold text-white hover:bg-white/15 hover:text-white"
+            onClick={hasHeldSale ? restoreHold : holdSale}>
+            <Pause className="h-4 w-4" />{hasHeldSale ? 'Resume sale' : 'Hold sale'}
+          </Button>
+          {registerOpen && (
+            <>
+              <Button variant="ghost" size="sm" className="shrink-0 px-2 text-white hover:bg-white/15 hover:text-white" onClick={() => openCashDlg('in')} data-testid="pos-cash-in">
+                <ArrowDownCircle className="h-4 w-4 text-emerald-300" />Cash in
+              </Button>
+              <Button variant="ghost" size="sm" className="shrink-0 px-2 text-white hover:bg-white/15 hover:text-white" onClick={() => openCashDlg('out')} data-testid="pos-cash-out">
+                <ArrowUpCircle className="h-4 w-4 text-orange-300" />Cash out
+              </Button>
+              <Button variant="ghost" size="sm" className="shrink-0 px-2 text-white hover:bg-white/15 hover:text-white" onClick={() => { setCountedCash(''); setCloseDlg(true); }}>
+                <Lock className="h-4 w-4" />Close register
+              </Button>
+            </>
+          )}
         </div>
+        <input ref={stampInputRef} type="file" accept={receiptAcceptAttr()} className="hidden"
+          data-testid="pos-stamp-file" onChange={(e) => stampUploadedReceipt(e.target.files?.[0])} />
       </header>
 
-      <div className="flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
-        <section className="min-h-0 flex flex-col p-3 gap-3 relative sm:order-2">
+      <div className="min-h-0 flex-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(330px,390px)]">
+        <section className="relative flex min-h-0 min-w-0 flex-col gap-3 bg-[#f8f4ef] px-3 py-4 sm:px-5" aria-labelledby="pos-catalog-heading">
+          <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <h2 id="pos-catalog-heading" className="font-display text-xl font-bold">Product catalog</h2>
+            <div className="relative w-full sm:max-w-md">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-stone-500" aria-hidden="true" />
+              <Input
+                className="pl-10 h-11 bg-white border-stone-300 rounded-xl"
+                placeholder={posCfg.barcodeScan !== false ? 'Search products or scan barcode' : 'Search products'}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  const code = search.trim();
+                  if (!code) return;
+                  if (scanBarcodeIntoCart(code)) {
+                    e.preventDefault();
+                  }
+                }}
+                aria-label="Search products or scan barcode"
+                autoComplete="off"
+                data-testid="pos-search"
+              />
+            </div>
+          </div>
           {!registerOpen && (
             <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/80 backdrop-blur-[2px] p-6" data-testid="pos-register-lock">
               <div className="max-w-md w-full rounded-2xl border bg-white p-8 text-center shadow-xl">
@@ -886,7 +877,7 @@ const POS = () => {
                 </Button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
                 {filtered.map((p) => {
                   const img = productImageSrc(p);
                   const service = isServiceItem(p);
@@ -896,7 +887,7 @@ const POS = () => {
                   return (
                     <div
                       key={p.id}
-                      className="text-left bg-white rounded-2xl border border-slate-100 shadow-sm hover:shadow-md hover:border-orange-200 transition-all overflow-hidden"
+                      className="min-w-0 overflow-hidden rounded-xl border border-stone-200 bg-white text-left transition-shadow hover:border-orange-300 hover:shadow-md"
                       data-testid={`pos-product-${p.id}`}
                     >
                       <button
@@ -904,9 +895,9 @@ const POS = () => {
                         onClick={() => (outOfStock ? toast.error(`POS sale cannot proceed — ${p.name} has 0 stock. Book an order instead.`) : addToCart(p))}
                         className="w-full text-left"
                       >
-                        <div className="relative aspect-square w-full bg-slate-50 overflow-hidden">
+                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#f2ece5]">
                           {img ? (
-                            <img src={img} alt="" className="absolute inset-0 w-full h-full object-cover" />
+                            <img src={img} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                           ) : (
                             <div className="absolute inset-0 flex items-center justify-center text-slate-300">
                               {service ? <Wrench className="h-8 w-8" /> : <Package className="h-8 w-8" />}
@@ -985,30 +976,26 @@ const POS = () => {
         {cartDrawer ? (
           <button
             type="button"
-            className="sm:hidden fixed inset-0 z-30 bg-slate-900/40"
+            className="fixed inset-0 z-30 bg-[#241e1a]/60 lg:hidden"
             aria-label="Close cart"
             onClick={() => setCartDrawer(false)}
           />
         ) : null}
 
         <aside
-          className={`min-h-0 h-full overflow-y-auto flex flex-col relative z-40 bg-white transition-transform duration-200 sm:order-1
-            max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:h-[min(88vh,760px)] max-sm:rounded-t-3xl max-sm:shadow-2xl
-            ${cartDrawer ? 'max-sm:translate-y-0' : 'max-sm:translate-y-full max-sm:pointer-events-none'}
-            sm:translate-y-0 sm:pointer-events-auto sm:static`}
+          className={`relative z-40 flex h-full min-h-0 min-w-0 flex-col overflow-y-auto border-l border-stone-200 bg-white transition-transform duration-200
+            max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:h-[min(89dvh,800px)] max-lg:rounded-t-2xl max-lg:shadow-xl
+            ${cartDrawer ? 'max-lg:translate-y-0' : 'max-lg:invisible max-lg:translate-y-full max-lg:pointer-events-none'}
+            lg:static lg:translate-y-0`}
           data-testid="pos-sale-panel"
-          style={{
-            background: '#fffdfb',
-            boxShadow: '8px 0 26px rgba(36,28,23,0.08)',
-            borderRight: '1px solid #e8dfd7',
-          }}
+          aria-labelledby="pos-current-sale-heading"
         >
-          <div className="px-4 py-3 border-b border-white/60 flex items-center justify-between">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-200 bg-white px-4 py-3">
             <div>
-              <p className="text-[11px] uppercase tracking-wider font-bold" style={{ color: accent }}>Current sale</p>
-              <p className="text-xs text-slate-500">{cart.length} items</p>
+              <h2 id="pos-current-sale-heading" className="font-display text-lg font-bold">Current sale</h2>
+              <p className="text-xs text-stone-600">{cartQuantity} {cartQuantity === 1 ? 'item' : 'items'}</p>
             </div>
-            <Button size="icon" variant="ghost" className="sm:hidden h-8 w-8" onClick={() => setCartDrawer(false)} aria-label="Close cart">
+            <Button size="icon" variant="ghost" className="ml-auto h-8 w-8 lg:hidden" onClick={() => setCartDrawer(false)} aria-label="Close cart">
               <X className="h-4 w-4" />
             </Button>
             <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => window.open(`${window.location.origin}/customers?new=1`, '_blank')}>
@@ -1017,14 +1004,7 @@ const POS = () => {
           </div>
 
           <div className="px-4 py-3 border-b space-y-2">
-            <div
-              className="rounded-xl px-3 py-2 text-sm"
-              style={{
-                background: 'linear-gradient(180deg, rgba(255,255,255,0.8), rgba(255,255,255,0.45))',
-                border: '1px solid rgba(255,255,255,0.75)',
-                boxShadow: '0 8px 18px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.9)',
-              }}
-            >
+            <div className="rounded-lg border border-stone-200 bg-[#f8f4ef] px-3 py-2 text-sm">
               <span className="font-semibold">{selectedCustomer?.name || 'Walk-in'}</span>
               {selectedCustomer?.phone ? <span className="text-slate-500"> · {selectedCustomer.phone}</span> : null}
             </div>
@@ -1132,15 +1112,8 @@ const POS = () => {
           </div>
 
           <div
-            className="shrink-0 m-3 mt-2 rounded-2xl p-3 space-y-3"
+            className="m-3 mt-2 shrink-0 space-y-3 rounded-xl border border-stone-200 bg-[#fbf8f4] p-3"
             data-testid="pos-tender-glass"
-            style={{
-              background: 'linear-gradient(165deg, rgba(255,255,255,0.82) 0%, rgba(255,255,255,0.46) 100%)',
-              backdropFilter: 'blur(18px)',
-              WebkitBackdropFilter: 'blur(18px)',
-              border: '1px solid rgba(255,255,255,0.78)',
-              boxShadow: '0 18px 40px rgba(15,23,42,0.16), 0 2px 0 rgba(255,255,255,0.95) inset, 0 -8px 18px rgba(36,28,23,0.05) inset',
-            }}
           >
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -1162,57 +1135,22 @@ const POS = () => {
               <div className="flex justify-between text-slate-500"><span>Tax</span><span>{formatCurrency(taxAmount)}</span></div>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5" data-testid="pos-pay-breakdown">
-              <div
-                className="rounded-xl px-2 py-2 text-center"
-                style={{
-                  background: 'linear-gradient(180deg, rgba(255,109,0,0.16), rgba(255,255,255,0.55))',
-                  boxShadow: '0 8px 16px rgba(255,109,0,0.12), inset 0 1px 0 rgba(255,255,255,0.8)',
-                  border: '1px solid rgba(255,109,0,0.22)',
-                }}
-              >
-                <p className="text-[9px] uppercase tracking-wider font-bold text-orange-700">Payable</p>
-                <p className="text-sm font-black leading-tight" style={{ color: accent }} data-testid="pos-payable">{formatCurrency(payable)}</p>
+            <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#241e1a] px-3 py-3 text-white" data-testid="pos-pay-breakdown">
+              <div>
+                <p className="text-xs text-white/70">Payable</p>
+                <p className="break-words text-sm font-bold text-orange-300" data-testid="pos-payable">{formatCurrency(payable)}</p>
               </div>
-              <div
-                className="rounded-xl px-2 py-2 text-center"
-                style={{
-                  background: 'linear-gradient(180deg, rgba(36,28,23,0.14), rgba(255,255,255,0.55))',
-                  boxShadow: '0 8px 16px rgba(36,28,23,0.10), inset 0 1px 0 rgba(255,255,255,0.8)',
-                  border: '1px solid rgba(36,28,23,0.18)',
-                }}
-              >
-                <p className="text-[9px] uppercase tracking-wider font-bold text-blue-800">Paid</p>
-                <p className="text-sm font-black leading-tight text-[#24211e]" data-testid="pos-paid">{formatCurrency(cashReceived)}</p>
+              <div>
+                <p className="text-xs text-white/70">Paid</p>
+                <p className="break-words text-sm font-bold" data-testid="pos-paid">{formatCurrency(cashReceived)}</p>
               </div>
-              <div
-                className="rounded-xl px-2 py-2 text-center"
-                style={{
-                  background: isShortPay
-                    ? 'linear-gradient(180deg, rgba(225,29,72,0.16), rgba(255,255,255,0.55))'
-                    : 'linear-gradient(180deg, rgba(16,185,129,0.18), rgba(255,255,255,0.55))',
-                  boxShadow: isShortPay
-                    ? '0 8px 16px rgba(225,29,72,0.12), inset 0 1px 0 rgba(255,255,255,0.8)'
-                    : '0 8px 16px rgba(16,185,129,0.12), inset 0 1px 0 rgba(255,255,255,0.8)',
-                  border: isShortPay ? '1px solid rgba(225,29,72,0.22)' : '1px solid rgba(16,185,129,0.22)',
-                }}
-              >
-                <p className={`text-[9px] uppercase tracking-wider font-bold ${isShortPay ? 'text-rose-700' : 'text-emerald-800'}`}>
-                  {isShortPay ? 'Due left' : 'Change'}
-                </p>
-                <p className={`text-sm font-black leading-tight ${isShortPay ? 'text-rose-700' : 'text-emerald-800'}`} data-testid="pos-change">
+              <div>
+                <p className="text-xs text-white/70">{isShortPay ? 'Due left' : 'Change'}</p>
+                <p className={`break-words text-sm font-bold ${isShortPay ? 'text-rose-300' : 'text-emerald-300'}`} data-testid="pos-change">
                   {formatCurrency(isShortPay ? dueLeft : changeBack)}
                 </p>
               </div>
             </div>
-            <p className="text-[11px] text-slate-600 text-center font-medium">
-              Customer pays <strong className="text-[#24211e]">{formatCurrency(cashReceived)}</strong>
-              {' · '}bill <strong style={{ color: accent }}>{formatCurrency(payable)}</strong>
-              {' · '}
-              {isShortPay
-                ? <span className="text-rose-700">{formatCurrency(dueLeft)} still due</span>
-                : <span className="text-emerald-700">change {formatCurrency(changeBack)}</span>}
-            </p>
 
             <div className="grid grid-cols-3 gap-1.5">
               {[
@@ -1224,8 +1162,9 @@ const POS = () => {
                   key={m.key}
                   type="button"
                   onClick={() => setPaymentMethod(m.key)}
-                  className={`h-10 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 ${paymentMethod === m.key ? 'text-white border-transparent shadow-lg' : 'bg-white/70 text-slate-600 border-white/80'}`}
-                  style={paymentMethod === m.key ? { backgroundColor: accent, boxShadow: '0 8px 18px rgba(255,109,0,0.35)' } : undefined}
+                  aria-pressed={paymentMethod === m.key}
+                  className={`flex h-10 items-center justify-center gap-1 rounded-lg border text-xs font-semibold focus-visible:ring-2 focus-visible:ring-primary ${paymentMethod === m.key ? 'border-transparent text-white' : 'border-stone-200 bg-white text-stone-700'}`}
+                  style={paymentMethod === m.key ? { backgroundColor: accent } : undefined}
                 >
                   <m.icon className="h-3.5 w-3.5" />{m.label}
                 </button>
@@ -1234,8 +1173,9 @@ const POS = () => {
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <Label className="text-[11px] text-slate-500">Customer paid</Label>
+                <Label htmlFor="pos-tender-amount" className="text-[11px] text-slate-500">Customer paid</Label>
                 <Input
+                  id="pos-tender-amount"
                   type="number"
                   min="0"
                   value={receivedAmount}
@@ -1246,8 +1186,9 @@ const POS = () => {
                 />
               </div>
               <div>
-                <Label className="text-[11px] text-slate-500">{isShortPay ? 'Still due' : 'Change to give'}</Label>
+                <Label htmlFor="pos-tender-change" className="text-[11px] text-slate-500">{isShortPay ? 'Still due' : 'Change to give'}</Label>
                 <Input
+                  id="pos-tender-change"
                   className={`h-9 font-black ${isShortPay ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}
                   value={formatCurrency(isShortPay ? dueLeft : changeBack)}
                   disabled
@@ -1269,16 +1210,6 @@ const POS = () => {
             </div>
 
             <Input className="h-8 bg-white/80" placeholder="WhatsApp number" value={waPhone} onChange={(e) => setWaPhone(e.target.value)} />
-            <Button
-              className="w-full h-12 text-white text-base font-black rounded-xl"
-              style={{ backgroundColor: accent, boxShadow: '0 10px 24px rgba(255,109,0,0.38)' }}
-              disabled={checkingOut || !cart.length || !registerOpen}
-              onClick={checkout}
-              data-testid="pos-checkout"
-            >
-              <Printer className="h-4 w-4 mr-2" />
-              {checkingOut ? 'Processing…' : 'Complete sale'}
-            </Button>
             <div className="grid grid-cols-2 gap-1.5">
               <Button
                 variant="outline"
@@ -1332,50 +1263,46 @@ const POS = () => {
               </div>
             ) : null}
           </div>
+          <div className="sticky bottom-0 z-10 mt-auto shrink-0 border-t border-stone-200 bg-white px-4 py-2.5">
+            <Button
+              className="h-11 w-full rounded-lg text-sm font-bold text-white"
+              style={{ backgroundColor: accent }}
+              disabled={checkingOut || !cart.length || !registerOpen}
+              onClick={checkout}
+              data-testid="pos-checkout"
+            >
+              <Printer className="h-4 w-4" />
+              {checkingOut ? 'Processing…' : `Complete sale · ${formatCurrency(payable)}`}
+            </Button>
+          </div>
         </aside>
       </div>
 
-      <footer className="shrink-0 bg-[#FFF4EB] border-t-2 px-3 py-2.5 flex flex-wrap items-center gap-2 text-sm" style={{ borderColor: accent }}>
-        <Button variant="outline" size="sm" className="h-9 px-3 font-bold rounded-xl border-2 shadow-sm" style={{ borderColor: accent, color: accent, backgroundColor: '#fff' }} disabled={!lastSale} onClick={() => printReceipt(lastSale)} data-testid="pos-reprint-footer">
-          <Printer className="h-4 w-4 mr-1" />Reprint receipt
+      <footer className="flex shrink-0 items-center gap-2 border-t border-stone-200 bg-white px-3 py-2 sm:px-5">
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          <Button variant="ghost" size="sm" className="shrink-0" disabled={!lastSale} onClick={() => printReceipt(lastSale)} data-testid="pos-reprint-footer">
+            <Printer className="h-4 w-4" />Reprint
+          </Button>
+          <Button variant="ghost" size="sm" className="shrink-0" disabled={stampBusy} onClick={() => stampInputRef.current?.click()} data-testid="pos-stamp-receipt">
+            <FileUp className="h-4 w-4" />Stamp PDF
+          </Button>
+          <Button variant="ghost" size="sm" className="shrink-0" disabled={!lastSale} onClick={convertLastToInvoice}>
+            <Quote className="h-4 w-4" />Invoice
+          </Button>
+          <Button variant="ghost" size="sm" className="shrink-0" onClick={clearCart}>
+            <Trash2 className="h-4 w-4" />Clear cart
+          </Button>
+          <Button variant="ghost" size="sm" className="shrink-0" onClick={() => navigate('/accounts/pos-statement')}>
+            <BookOpen className="h-4 w-4" />Statement
+          </Button>
+          <Button variant="ghost" size="sm" className="shrink-0" onClick={() => navigate('/pos/settings')}>
+            <Settings className="h-4 w-4" />Settings
+          </Button>
+        </div>
+        <Button className="ml-auto h-10 shrink-0 rounded-lg font-bold lg:hidden" onClick={() => setCartDrawer(true)} data-testid="pos-open-cart">
+          <ShoppingCart className="h-4 w-4" />Cart · {formatCurrency(payable)}
         </Button>
-        <Button variant="outline" size="sm" className="h-9 px-3 font-bold rounded-xl border-2 shadow-sm" style={{ borderColor: accent, color: accent, backgroundColor: '#fff' }} disabled={stampBusy} onClick={() => stampInputRef.current?.click()} data-testid="pos-stamp-footer">
-          <FileUp className="h-4 w-4 mr-1" />Stamp PDF
-        </Button>
-        <Button variant="outline" size="sm" className="h-9 px-3 font-bold rounded-xl border-2 shadow-sm" style={{ borderColor: accent, color: accent, backgroundColor: '#fff' }} disabled={!lastSale} onClick={convertLastToInvoice}>
-          <Quote className="h-4 w-4 mr-1" />Invoice
-        </Button>
-        <Button variant="outline" size="sm" className="h-9 px-3 font-bold rounded-xl border-2 shadow-sm" style={{ borderColor: accent, color: accent, backgroundColor: '#fff' }} onClick={() => { setCustomerId(WALK_IN.id); toast.message('Walk-in selected'); }}>
-          <User className="h-4 w-4 mr-1" />Walk-in
-        </Button>
-        <Button variant="outline" size="sm" className="h-9 px-3 font-bold rounded-xl border-2 shadow-sm text-rose-700" style={{ borderColor: '#e11d48', backgroundColor: '#fff' }} onClick={clearCart}>
-          <Trash2 className="h-4 w-4 mr-1" />Clear cart
-        </Button>
-        <Button variant="outline" size="sm" className="h-9 px-3 font-bold rounded-xl border-2 shadow-sm" style={{ borderColor: accent, color: accent, backgroundColor: '#fff' }} disabled={!lastSale} onClick={() => lastSale && sendPosWhatsApp(lastSale)}>
-          <WhatsAppIcon className="h-4 w-4 mr-1" />WhatsApp
-        </Button>
-        <Button variant="outline" size="sm" className="h-9 px-3 font-bold rounded-xl border-2 shadow-sm" style={{ borderColor: accent, color: accent, backgroundColor: '#fff' }} onClick={() => navigate('/accounts/pos-statement')}>
-          <BookOpen className="h-4 w-4 mr-1" />Statement
-        </Button>
-        <Button variant="outline" size="sm" className="h-9 px-3 font-bold rounded-xl border-2 shadow-sm" style={{ borderColor: accent, color: accent, backgroundColor: '#fff' }} onClick={() => navigate('/pos/settings')}>
-          <Settings className="h-4 w-4 mr-1" />Settings
-        </Button>
-        <span className="ml-auto text-slate-700 font-semibold">
-          Items: <strong className="text-slate-900">{cart.length}</strong>
-          {' · '}
-          <strong style={{ color: accent }}>{formatCurrency(payable)}</strong>
-        </span>
       </footer>
-
-      <div className="shrink-0 px-4 py-1.5 bg-[#24211e] text-white/70 text-[11px] flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-          Online
-        </span>
-        <span>{company.address || company.city || 'Mandi Bahauddin'}</span>
-        <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{dateLabel} · {clockLabel}</span>
-        <span className="ml-auto">{company.name || 'Amazon Printing Services'} · {company.website || 'amzprints.com'}</span>
-      </div>
 
       <Dialog open={openDlg} onOpenChange={setOpenDlg}>
         <DialogContent className="max-w-md">

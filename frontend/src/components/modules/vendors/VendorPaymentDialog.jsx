@@ -9,12 +9,15 @@ import { Textarea } from '@/components/ui/textarea';
 import { settingsAPI, vendorsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { formatCurrency, formatDate } from '@/utils/helpers';
+import { useBrand } from '@/context/BrandContext';
 import { allocateVendorPayment, toPaymentCents } from '@/utils/vendorPaymentAllocation';
+import { openVendorPaymentWhatsApp } from '@/utils/vendorPaymentMessage';
 
 const DEFAULT_METHODS = ['Cash', 'Bank Transfer', 'Cheque', 'Card'];
 const money = (cents) => formatCurrency(cents / 100);
 
 export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
+  const { company } = useBrand();
   const [purchases, setPurchases] = useState([]);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('');
@@ -79,6 +82,8 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
       setReceipt({
         amount: request.amountCents,
         cleared: data.allocations.filter((entry) => entry.amountCents === entry.beforeCents).length,
+        payment: data.payment,
+        whatsapp: data.whatsapp?.status || (data.payment.partyPhone ? 'manual' : 'missing_phone'),
       });
       clearGasCache();
       toast.success('Vendor payment recorded');
@@ -114,9 +119,21 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
         <form onSubmit={handleSave} className="min-w-0 space-y-4">
           {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">{error}</p>}
           {receipt && (
-            <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
-              {money(receipt.amount)} recorded. {receipt.cleared} {receipt.cleared === 1 ? 'order cleared' : 'orders cleared'}.
-            </p>
+            <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
+              <p role="status">
+                {money(receipt.amount)} recorded. {receipt.cleared} {receipt.cleared === 1 ? 'order cleared' : 'orders cleared'}.
+              </p>
+              {receipt.whatsapp === 'accepted' && <p className="mt-1 text-xs">Confirmation submitted to WhatsApp.</p>}
+              {receipt.whatsapp === 'missing_phone' && <p className="mt-1 text-xs">Add a WhatsApp number to the vendor account.</p>}
+              {receipt.whatsapp === 'disabled' && <p className="mt-1 text-xs">WhatsApp is disabled in Settings.</p>}
+              {['sending', 'uncertain'].includes(receipt.whatsapp) && <p className="mt-1 text-xs">WhatsApp confirmation is pending.</p>}
+              {receipt.whatsapp === 'manual' && receipt.payment.partyPhone && (
+                <Button type="button" size="sm" variant="outline" className="mt-2"
+                  onClick={() => openVendorPaymentWhatsApp(receipt.payment, company)}>
+                  Open WhatsApp to send receipt
+                </Button>
+              )}
+            </div>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2">
             <span className="text-sm">Total pending</span>
