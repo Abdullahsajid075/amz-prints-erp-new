@@ -245,10 +245,23 @@ const LEAN_EXPENSE_COLS = 'id,date,amount,approved,description,category,payment_
 /** Live purchases table has date, not purchase_date. */
 const LEAN_PURCHASE_COLS = 'id,date,vendor_id,vendor_name,total,paid_amount,status';
 
-function attachVendorPayables(row, purchases) {
-  const api = mapVendor(row);
-  api.outstandingBalance = computeVendorOutstanding(row, purchases || []);
-  return api;
+async function loadVendorPayables(vendors) {
+  const { data, error } = await supabase.rpc('erp_vendor_payable_totals');
+  if (!error) return vendors.map((row) => ({
+    ...mapVendor({ ...row, outstanding_balance: data?.[row.id] || 0 }),
+    accountPaymentsEnabled: true,
+  }));
+  if (!['PGRST202', '42883', '42501'].includes(error.code)) throw error;
+  const purchases = await dbSelect('purchases', LEAN_PURCHASE_COLS);
+  return vendors.map((row) => mapVendor({ ...row, outstanding_balance: computeVendorOutstanding(row, purchases, vendors) }));
+}
+
+function canRecordVendorPayment(user) {
+  if (isAdminRole(user)) return true;
+  const role = String(user.role || '').trim().toLowerCase();
+  if (!['accounts', 'account', 'accountant', 'manager', 'finance'].includes(role)) return false;
+  const permissions = asArray(user.permissions).map((permission) => String(permission).trim().toLowerCase());
+  return !permissions.length || permissions.includes('accounts') || permissions.some((permission) => /vendor|payable/.test(permission));
 }
 
 function buildMonthlySales(orders, expenses) {
@@ -2825,21 +2838,51 @@ async function dispatch(req, res) {
     }
 
     if (path === '/vendors' || path.startsWith('/vendors/')) {
+      const vendorPayment = path.match(/^\/vendors\/([^/]+)\/(payables|pay)$/);
+      if (vendorPayment) {
+        if (!canRecordVendorPayment(user)) return sendError(res, 'You do not have permission to record vendor payments', 403);
+        const vendorId = decodeURIComponent(vendorPayment[1]);
+        let result;
+        if (method === 'GET' && vendorPayment[2] === 'payables') {
+          result = await supabase.rpc('erp_vendor_payables', { p_vendor_id: vendorId });
+        } else if (method === 'POST' && vendorPayment[2] === 'pay') {
+          if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(body.requestId || '')
+            || !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0
+            || !/^\d{4}-\d{2}-\d{2}$/.test(body.date || '')
+            || typeof body.method !== 'string' || !body.method.trim() || body.method.trim().length > 100
+            || !Array.isArray(body.allocations) || !body.allocations.length) {
+            return sendError(res, 'Enter a valid payment amount, date and method', 400);
+          }
+          result = await supabase.rpc('erp_record_vendor_payment', {
+            p_vendor_id: vendorId,
+            p_request_id: body.requestId,
+            p_amount_cents: body.amountCents,
+            p_date: body.date,
+            p_method: body.method.trim(),
+            p_notes: String(body.notes || '').trim().slice(0, 2000),
+            p_allocations: body.allocations,
+          });
+        } else return sendError(res, 'Not found', 404);
+
+        const { data, error } = result;
+        if (error?.code === 'PT409') return sendError(res, error.message, 409);
+        if (error?.code === 'P0002') return sendError(res, 'Vendor not found', 404);
+        if (['PGRST202', '42883', '42501'].includes(error?.code)) return sendError(res, 'Vendor payment service is not ready', 503);
+        if (['22023', '22007', '22008'].includes(error?.code)) return sendError(res, 'Enter a valid payment amount, date and method', 400);
+        if (error) throw error;
+        return method === 'GET'
+          ? send(res, { purchases: data || [] })
+          : send(res, { payment: mapPayment(data), allocations: data.vendor_allocations });
+      }
       if (method === 'GET' && path === '/vendors') {
-        const [{ data }, { data: purchases }] = await Promise.all([
-          supabase.from('vendors').select('*').order('created_at', { ascending: false }),
-          supabase.from('purchases').select('*'),
-        ]);
-        return send(res, (data || []).map((v) => attachVendorPayables(v, purchases || [])));
+        const vendors = await dbSelect('vendors', '*', (query) => query.order('created_at', { ascending: false }));
+        return send(res, await loadVendorPayables(vendors));
       }
       if (method === 'GET' && /^\/vendors\/[^/]+$/.test(path)) {
-        const vid = path.split('/')[2];
-        const [{ data }, { data: purchases }] = await Promise.all([
-          supabase.from('vendors').select('*').eq('id', vid).maybeSingle(),
-          supabase.from('purchases').select('*'),
-        ]);
-        if (!data) return sendError(res, 'Not found', 404);
-        return send(res, attachVendorPayables(data, purchases || []));
+        const vid = decodeURIComponent(path.split('/')[2]);
+        const vendors = await loadVendorPayables(await dbSelect('vendors', '*'));
+        const vendor = vendors.find((row) => row.id === vid);
+        return vendor ? send(res, vendor) : sendError(res, 'Not found', 404);
       }
       if (method === 'POST' && path === '/vendors') {
         const { data: allVendors } = await supabase.from('vendors').select('id,name,phone');
@@ -2872,9 +2915,16 @@ async function dispatch(req, res) {
         }
         const amount = num(body.amount);
         if (!(amount > 0)) return sendError(res, 'Enter a valid payment amount', 400);
-        const paidAfter = num(po.paid_amount) + amount;
         const total = num(po.total);
-        await supabase.from('purchases').update({ paid_amount: paidAfter }).eq('id', po.id);
+        if (Math.round(amount * 100) > Math.round(purchaseOutstanding(po) * 100) || purchaseOutstanding(po) <= 0) {
+          return sendError(res, 'Payment exceeds the current purchase balance', 409);
+        }
+        const paidAfter = Math.min(total, num(po.paid_amount) + amount);
+        const update = supabase.from('purchases').update({ paid_amount: paidAfter }).eq('id', po.id);
+        const { data: updated, error: updateError } = await (po.paid_amount == null
+          ? update.is('paid_amount', null) : update.eq('paid_amount', po.paid_amount)).select('id').maybeSingle();
+        if (updateError) throw updateError;
+        if (!updated) return sendError(res, 'The purchase balance has changed. Reload and try again.', 409);
         const payRow = {
           id: id('pay'),
           date: body.date || today(),
@@ -2968,6 +3018,10 @@ async function dispatch(req, res) {
     }
 
     if (path === '/payments' || path.startsWith('/payments/')) {
+      const ledgerId = path.split('/')[2] || body.id;
+      if (method !== 'GET' && /^vpay_/i.test(String(ledgerId || ''))) {
+        return sendError(res, 'Vendor account payments are locked because they settle purchase orders', 409);
+      }
       const done = await handleCollection('payments', '/payments', mapPayment, (b, rid) => ({
         id: rid || b.id || id('pay'),
         date: b.date || today(),

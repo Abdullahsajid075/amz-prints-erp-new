@@ -603,7 +603,9 @@ const Purchases = () => {
         const res = await purchasesAPI.pay(paymentPurchase.id, payBody);
         result = res?.data || {};
       } catch (atomicErr) {
-        // Fallback for older GAS deploys without /purchases/:id/pay
+        // Only a confirmed missing route is safe to retry through the legacy flow.
+        if (atomicErr.response?.status !== 404
+          || !/^not found:/i.test(atomicErr.response?.data?.message || '')) throw atomicErr;
         console.warn('Atomic pay endpoint unavailable, using fallback', atomicErr);
         const paidAmount = Number(paymentPurchase.paidAmount) + amount;
         const fullyPaid = paidAmount >= Number(paymentPurchase.totalAmount);

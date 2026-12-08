@@ -169,6 +169,8 @@ export const posRegisterAPI = {
 };
 
 export const vendorsAPI = {
+  getPayables: (id) => gasRequest('GET', `/vendors/${encodeURIComponent(id)}/payables`, withToken()),
+  pay: (id, data) => gasRequest('POST', `/vendors/${encodeURIComponent(id)}/pay`, withToken({ data })),
   getAll: (params) => gasRequest('GET', '/vendors', withToken({ params })),
   getById: (id) => gasRequest('GET', `/vendors/${id}`, withToken()),
   create: (data) => gasRequest('POST', '/vendors', withToken({ data })),
