@@ -42,35 +42,39 @@ jobs:
           import os
           import re
           import sys
+          from http.client import HTTPSConnection, HTTPException
           from pathlib import Path
-          from urllib.error import HTTPError, URLError
-          from urllib.request import Request, urlopen
 
           token = os.environ.get("SUPABASE_ACCESS_TOKEN", "").strip()
           project = os.environ.get("SUPABASE_PROJECT_REF", "").strip()
           operation = os.environ.get("MIGRATION_OPERATION", "").strip()
 
+          if operation == "check" and not project:
+              print("Migration runner is ready for the project reference.")
+              print("SUPABASE_ACCESS_TOKEN is configured." if token else "SUPABASE_ACCESS_TOKEN repository secret is needed.")
+              sys.exit(0)
           if not token:
-              if operation == "check" and not project:
-                  sys.exit("Runner works. Waiting for the SUPABASE_ACCESS_TOKEN repository secret and project reference.")
               sys.exit("SUPABASE_ACCESS_TOKEN repository secret is missing.")
           if not re.fullmatch(r"[a-z0-9]{20}", project):
               sys.exit("A valid Supabase project reference is required.")
 
           def query(sql, *, read_only):
-              request = Request(
-                  f"https://api.supabase.com/v1/projects/{project}/database/query",
-                  data=json.dumps({"query": sql, "read_only": read_only}).encode(),
-                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                  method="POST",
-              )
+              connection = HTTPSConnection("api.supabase.com", timeout=40)
               try:
-                  with urlopen(request, timeout=40) as response:
-                      return json.load(response)
-              except HTTPError as error:
-                  sys.exit(f"Supabase rejected the database request (HTTP {error.code}).")
-              except (URLError, TimeoutError):
+                  connection.request(
+                      "POST",
+                      f"/v1/projects/{project}/database/query",
+                      body=json.dumps({"query": sql, "read_only": read_only}),
+                      headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                  )
+                  response = connection.getresponse()
+                  if not 200 <= response.status < 300:
+                      sys.exit(f"Supabase rejected the database request (HTTP {response.status}).")
+                  return json.load(response)
+              except (OSError, HTTPException, ValueError):
                   sys.exit("Supabase database request could not be completed.")
+              finally:
+                  connection.close()
 
           read_check = """
             select to_regclass('public.orders') is not null as orders_exists,
