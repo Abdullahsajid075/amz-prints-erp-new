@@ -13,9 +13,10 @@ import { formatCurrency } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
 import PurchaseSectionNav from '@/components/modules/purchases/PurchaseSectionNav';
+import VendorPaymentDialog from './VendorPaymentDialog';
 import { useAuth } from '@/context/AuthContext';
 import { aggregateVendorPurchases, canAccessVendors, canManageVendors } from '@/utils/vendorPayables';
-import { Plus, Search, Edit, Trash2, Building2, Phone, Mail, MapPin, TrendingUp, Package, AlertCircle, X, Save, Shield } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Building2, Phone, Mail, MapPin, TrendingUp, Package, AlertCircle, X, Save, Shield, CreditCard } from 'lucide-react';
 import { toast } from 'sonner';
 
 const VENDOR_SORT_OPTS = [
@@ -42,6 +43,7 @@ const Vendors = () => {
   const [editing, setEditing] = useState(null);
   const [formData, setFormData] = useState(emptyVendor);
   const [saving, setSaving] = useState(false);
+  const [payVendor, setPayVendor] = useState(null);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
@@ -73,7 +75,7 @@ const Vendors = () => {
     return {
       ...v,
       totalPurchases: Number(byId.totalPurchases || byName.totalPurchases || v.totalPurchases || 0),
-      outstandingBalance: Number(byId.outstandingBalance || byName.outstandingBalance || v.outstandingBalance || 0),
+      outstandingBalance: Number(v.outstandingBalance ?? byId.outstandingBalance ?? byName.outstandingBalance ?? 0),
     };
   }), [vendors, aggregates]);
 
@@ -251,7 +253,13 @@ const Vendors = () => {
                       <div><p className="text-xs text-gray-500">Payable</p><p className="font-bold" style={{ color: (v.outstandingBalance || 0) > 0 ? '#EF4444' : '#10B981' }}>{formatCurrency(v.outstandingBalance || 0)}</p></div>
                     </div>
                     {canManage && (
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        {v.accountPaymentsEnabled && v.outstandingBalance > 0 && (
+                          <Button size="sm" className="flex-1" onClick={() => setPayVendor(v)}
+                            data-testid={`pay-vendor-account-${v.id}`} aria-label={`Pay ${v.name}`}>
+                            <CreditCard className="h-4 w-4" /> Pay
+                          </Button>
+                        )}
                         <Button size="sm" variant="outline" className="flex-1" onClick={() => openEdit(v)}><Edit className="h-3 w-3 mr-1" />Edit</Button>
                         <Button size="icon" variant="ghost" onClick={() => handleDelete(v.id)}><Trash2 className="h-4 w-4 text-red-600" /></Button>
                       </div>
@@ -262,6 +270,15 @@ const Vendors = () => {
             )}
         </CardContent>
       </Card>
+
+      {payVendor && (
+        <VendorPaymentDialog
+          vendor={payVendor}
+          onClose={() => setPayVendor(null)}
+          onPayment={(balance) => setVendors((rows) => rows.map((vendor) => vendor.id === payVendor.id
+            ? { ...vendor, outstandingBalance: balance } : vendor))}
+        />
+      )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">

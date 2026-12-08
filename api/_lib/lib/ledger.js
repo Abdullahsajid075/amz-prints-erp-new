@@ -190,11 +190,15 @@ function purchaseOutstanding(p) {
   return Math.max(0, total - paid);
 }
 
-function computeVendorOutstanding(vendor, purchases) {
+function computeVendorOutstanding(vendor, purchases, vendors = [vendor]) {
+  const name = String(vendor.name || '').trim().toLowerCase();
+  const uniqueName = name && !vendors.some((other) =>
+    other.id !== vendor.id && String(other.name || '').trim().toLowerCase() === name);
   return (purchases || []).reduce((sum, p) => {
-    const sameId = vendor.id && String(p.vendor_id || '') === String(vendor.id);
-    const sameName = vendor.name && String(p.vendor_name || '').trim().toLowerCase() === String(vendor.name).trim().toLowerCase();
-    if (!sameId && !sameName) return sum;
+    const id = String(p.vendor_id || '').trim();
+    const match = id ? id === String(vendor.id)
+      : uniqueName && String(p.vendor_name || '').trim().toLowerCase() === name;
+    if (!match) return sum;
     return sum + purchaseOutstanding(p);
   }, 0);
 }
