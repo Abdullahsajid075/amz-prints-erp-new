@@ -24,7 +24,7 @@ const ModuleGuard = ({ children }) => {
   if (loading) return children;
   if (!isAuthenticated) return children;
   if (!allowed) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/overview" replace />;
   }
 
   return children;

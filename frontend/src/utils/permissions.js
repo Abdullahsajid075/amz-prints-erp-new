@@ -13,7 +13,6 @@ export const APP_MODULES = [
   { key: 'pos', label: 'POS' },
   { key: 'hr', label: 'HR' },
   { key: 'tasks', label: 'Internal Tasks', always: true },
-  { key: 'broadcasts', label: 'Broadcasts', always: true },
   { key: 'acknowledgments', label: 'Acknowledgments', always: true },
   { key: 'calculator', label: 'Cost Calculator' },
   { key: 'accounts', label: 'Accounts' },
@@ -62,7 +61,7 @@ export function canAccessModule(user, moduleKey) {
   if (!user || !moduleKey) return false;
   const key = String(moduleKey).trim().toLowerCase();
   if (!key) return false;
-  if (key === 'dashboard' || key === 'tasks' || key === 'broadcasts' || key === 'acknowledgments') return true;
+  if (key === 'dashboard' || key === 'tasks' || key === 'acknowledgments') return true;
   if (hasFullAccess(user)) return true;
   if (key === 'settings') return false;
 
@@ -91,6 +90,7 @@ export function moduleForPath(pathname) {
   if (path.startsWith('/invoices')) return 'invoices';
   if (path.startsWith('/customers')) return 'customers';
   if (path.startsWith('/crm')) return 'crm';
+  if (path === '/purchases/vendors' || path.startsWith('/accounts/vendors') || path === '/vendors') return 'vendors';
   if (path.startsWith('/purchases')) return 'purchases';
   if (path.startsWith('/warehouse') || path.startsWith('/products') || path.startsWith('/inventory') || path.startsWith('/production')) {
     return 'warehouse';
@@ -98,10 +98,9 @@ export function moduleForPath(pathname) {
   if (path.startsWith('/pos')) return 'pos';
   if (path.startsWith('/hr') || path.startsWith('/employees') || path.startsWith('/designers')) return 'hr';
   if (path.startsWith('/tasks')) return 'tasks';
-  if (path.startsWith('/broadcasts') || path.startsWith('/announcements')) return 'broadcasts';
+  if (path.startsWith('/broadcasts') || path.startsWith('/announcements')) return 'dashboard';
   if (path.startsWith('/acknowledgments') || path.startsWith('/acknowledgements')) return 'acknowledgments';
   if (path.startsWith('/calculator')) return 'calculator';
-  if (path.startsWith('/accounts/vendors') || path === '/vendors') return 'vendors';
   if (path.startsWith('/accounts') || path.startsWith('/payments') || path.startsWith('/expenses')) {
     return 'accounts';
   }

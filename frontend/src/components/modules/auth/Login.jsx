@@ -8,7 +8,6 @@ import { Lock, Mail, AlertCircle, Package, ArrowRight, UserRound } from 'lucide-
 import { authAPI } from '@/services/api';
 import { tokenStorage } from '@/services/tokenStorage';
 import { clearGasCache } from '@/services/gasClient';
-import { markHomeToOpenAfterLogin } from '@/context/HomeLauncherContext';
 import BrandLockup from '@/components/layout/BrandLockup';
 
 const BRAND_CACHE_KEY = 'amz_erp_brand_v2';
@@ -57,8 +56,7 @@ const Login = () => {
       tokenStorage.setToken(token);
       tokenStorage.setUser(user || null);
       clearGasCache();
-      markHomeToOpenAfterLogin();
-      window.location.assign('/dashboard');
+      window.location.assign('/overview');
     } catch (error) {
       setLoginError(
         error?.response?.data?.message

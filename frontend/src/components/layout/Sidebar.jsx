@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import {
-  LayoutGrid, Activity, ShoppingCart, Users, Warehouse, FileText,
+  Activity, ShoppingCart, Users, Warehouse, FileText,
   CreditCard, BarChart3, Settings, X, Ticket,
   Store, Quote, Calculator, Kanban, ShoppingBag, UsersRound, ChevronDown,
   ListTodo, Megaphone, ClipboardCheck,
@@ -23,7 +23,6 @@ const menuGroups = [
     id: 'overview',
     label: null,
     items: [
-      { icon: LayoutGrid, label: 'App Launcher', path: '/dashboard', module: 'dashboard', testId: 'nav-dashboard' },
       { icon: Activity, label: 'Overview', path: '/overview', module: 'dashboard', testId: 'nav-overview' },
     ],
   },
@@ -59,7 +58,17 @@ const menuGroups = [
     label: 'Operations',
     items: [
       { icon: ClipboardCheck, label: 'Acknowledgments', path: '/acknowledgments', module: 'acknowledgments', testId: 'nav-acknowledgments' },
-      { icon: ShoppingBag, label: 'Purchases', path: '/purchases', module: 'purchases', testId: 'nav-purchases' },
+      {
+        icon: ShoppingBag,
+        label: 'Purchases',
+        path: '/purchases',
+        module: 'purchases',
+        testId: 'nav-purchases',
+        children: [
+          { label: 'Purchase orders', path: '/purchases', module: 'purchases', testId: 'nav-purchase-orders' },
+          { label: 'Vendors', path: '/purchases/vendors', module: 'vendors', testId: 'nav-purchase-vendors' },
+        ],
+      },
       {
         icon: Warehouse,
         label: 'Warehouse',
@@ -90,7 +99,6 @@ const menuGroups = [
     label: null,
     items: [
       { icon: ListTodo, label: 'Internal Tasks', path: '/tasks', module: 'tasks', testId: 'nav-tasks' },
-      { icon: Megaphone, label: 'Broadcasts', path: '/broadcasts', module: 'broadcasts', testId: 'nav-broadcasts' },
     ],
   },
   {
@@ -107,7 +115,6 @@ const menuGroups = [
           { label: 'Payments', path: '/accounts/payments', module: 'accounts' },
           { label: 'Expenses', path: '/accounts/expenses', module: 'accounts' },
           { label: 'POS statement', path: '/accounts/pos-statement', module: 'accounts' },
-          { label: 'Vendors', path: '/accounts/vendors', module: 'vendors' },
         ],
       },
       { icon: BarChart3, label: 'Reports', path: '/reports', module: 'reports', testId: 'nav-reports' },
@@ -273,7 +280,7 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
                           <NavLink
                             key={item.path}
                             to={item.path}
-                            end={item.path === '/dashboard'}
+                            end={item.path === '/overview'}
                             onClick={closeSidebar}
                             data-testid={item.testId}
                             className={({ isActive }) => cn(

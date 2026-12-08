@@ -1,15 +1,13 @@
 import React, { useEffect } from 'react';
 import '@/App.css';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthContext';
 import { BrandProvider } from '@/context/BrandContext';
 import { Toaster } from '@/components/ui/sonner';
 import { NotificationProvider } from '@/context/NotificationCenter';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import Login from '@/components/modules/auth/Login';
-import { HomeLauncherProvider } from '@/context/HomeLauncherContext';
 import MainLayout from '@/components/layout/MainLayout';
-import Dashboard from '@/components/modules/dashboard/Dashboard';
 import Overview from '@/components/modules/dashboard/Overview';
 import OrdersList from '@/components/modules/orders/OrdersList';
 import OrderForm from '@/components/modules/orders/OrderForm';
@@ -44,7 +42,6 @@ import PublicSlipVerify from '@/components/modules/tracking/PublicSlipVerify';
 import PublicEmployeeVerify from '@/components/modules/employees/PublicEmployeeVerify';
 import CustomerPortal from '@/components/modules/portal/CustomerPortal';
 import Tasks from '@/components/modules/tasks/Tasks';
-import Broadcasts from '@/components/modules/broadcasts/Broadcasts';
 import Acknowledgments from '@/components/modules/acknowledgments/Acknowledgments';
 import { LiveOrdersProvider } from '@/context/LiveOrdersContext';
 
@@ -58,17 +55,20 @@ function AuthenticatedApp() {
       <AuthProvider>
         <NotificationProvider>
           <ProtectedRoute>
-            <HomeLauncherProvider>
-              <LiveOrdersProvider>
-                <MainLayout />
-              </LiveOrdersProvider>
-            </HomeLauncherProvider>
+            <LiveOrdersProvider>
+              <MainLayout />
+            </LiveOrdersProvider>
           </ProtectedRoute>
           <Toaster position="top-right" richColors closeButton />
         </NotificationProvider>
       </AuthProvider>
     </BrandProvider>
   );
+}
+
+function VendorRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/purchases/vendors${search}`} replace />;
 }
 
 function App() {
@@ -146,8 +146,8 @@ function App() {
 
         {/* Protected app */}
         <Route path="/" element={<AuthenticatedApp />}>
-          <Route index element={<Navigate to="/dashboard" replace />} />
-          <Route path="dashboard" element={<Dashboard />} />
+          <Route index element={<Navigate to="/overview" replace />} />
+          <Route path="dashboard" element={<Navigate to="/overview" replace />} />
           <Route path="dashboard/ops" element={<Navigate to="/overview" replace />} />
           <Route path="overview" element={<Overview />} />
 
@@ -167,8 +167,8 @@ function App() {
 
           <Route path="customers" element={<Customers />} />
           <Route path="crm" element={<CustomerCRM />} />
-          <Route path="broadcasts" element={<Broadcasts />} />
-          <Route path="announcements" element={<Navigate to="/broadcasts" replace />} />
+          <Route path="broadcasts/*" element={<Navigate to="/overview" replace />} />
+          <Route path="announcements/*" element={<Navigate to="/overview" replace />} />
 
           <Route path="warehouse" element={<Warehouse />} />
           <Route path="warehouse/products" element={<Products />} />
@@ -178,6 +178,7 @@ function App() {
 
           <Route path="products" element={<Navigate to="/warehouse/products" replace />} />
           <Route path="purchases" element={<Purchases />} />
+          <Route path="purchases/vendors" element={<Vendors />} />
           <Route path="inventory" element={<Navigate to="/warehouse/inventory" replace />} />
           <Route path="production" element={<Navigate to="/warehouse" replace />} />
           <Route path="designers" element={<Navigate to="/hr/employees" replace />} />
@@ -198,12 +199,12 @@ function App() {
           <Route path="accounts" element={<Accounts />} />
           <Route path="accounts/payments" element={<Payments />} />
           <Route path="accounts/expenses" element={<Expenses />} />
-          <Route path="accounts/vendors" element={<Vendors />} />
+          <Route path="accounts/vendors" element={<VendorRedirect />} />
           <Route path="accounts/pos-statement" element={<POSStatement />} />
 
           <Route path="payments" element={<Navigate to="/accounts/payments" replace />} />
           <Route path="expenses" element={<Navigate to="/accounts/expenses" replace />} />
-          <Route path="vendors" element={<Navigate to="/accounts/vendors" replace />} />
+          <Route path="vendors" element={<VendorRedirect />} />
 
           <Route path="invoices" element={<Invoices />} />
           <Route path="invoices/new" element={<InvoiceForm />} />

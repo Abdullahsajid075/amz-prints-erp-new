@@ -11,15 +11,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { PanelLeft, LogOut, Settings, LayoutGrid, ChevronDown } from 'lucide-react';
+import { PanelLeft, LogOut, Settings, Gauge, ChevronDown } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import BrandLockup from '@/components/layout/BrandLockup';
 import NotificationBell from '@/components/layout/NotificationBell';
-import { useHomeLauncher } from '@/context/HomeLauncherContext';
 
 const TITLE_MAP = [
   { match: '/overview', title: 'Overview' },
-  { match: '/dashboard', title: 'App Launcher' },
+  { match: '/dashboard', title: 'Overview' },
   { match: '/quotations', title: 'Quotations' },
   { match: '/orders', title: 'Orders' },
   { match: '/tokens/counter', title: 'Token · Screen' },
@@ -30,7 +29,7 @@ const TITLE_MAP = [
   { match: '/acknowledgments', title: 'Acknowledgments' },
   { match: '/acknowledgements', title: 'Acknowledgments' },
   { match: '/tasks', title: 'Internal Tasks' },
-  { match: '/broadcasts', title: 'Broadcasts' },
+  { match: '/purchases/vendors', title: 'Vendors' },
   { match: '/purchases', title: 'Purchases' },
   { match: '/warehouse/products', title: 'Products' },
   { match: '/warehouse/inventory/settings', title: 'Inventory settings' },
@@ -45,7 +44,6 @@ const TITLE_MAP = [
   { match: '/calculator', title: 'Cost Calculator' },
   { match: '/accounts/payments', title: 'Payments' },
   { match: '/accounts/expenses', title: 'Expenses' },
-  { match: '/accounts/vendors', title: 'Vendors' },
   { match: '/accounts', title: 'Accounts' },
   { match: '/reports', title: 'Reports' },
   { match: '/settings', title: 'Settings' },
@@ -55,7 +53,6 @@ const Navbar = ({ toggleSidebar, sidebarOpen, isPos }) => {
   const { user, logout } = useAuth();
   const { company, primary } = useBrand();
   const navigate = useNavigate();
-  const { openHome } = useHomeLauncher();
   const location = useLocation();
   const displayName = getUserDisplayName(user);
   const accent = primary || '#c84208';
@@ -109,12 +106,12 @@ const Navbar = ({ toggleSidebar, sidebarOpen, isPos }) => {
             variant="ghost"
             size="icon"
             className="erp-toolbar-button"
-            title="Apps home"
-            aria-label="Open app launcher"
-            onClick={openHome}
-            data-testid="open-erp-home"
+            title="Overview"
+            aria-label="Open overview"
+            onClick={() => navigate('/overview')}
+            data-testid="open-erp-overview"
           >
-            <LayoutGrid className="h-4 w-4" />
+            <Gauge className="h-4 w-4" />
           </Button>
           <NotificationBell />
           <DropdownMenu>

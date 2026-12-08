@@ -50,7 +50,7 @@ const ProtectedRoute = ({ children, requireVendors = false, module, path }) => {
   }
 
   if (denied) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/overview" replace />;
   }
 
   return children;
