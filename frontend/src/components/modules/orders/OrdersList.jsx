@@ -1,3 +1,4 @@
+import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -351,6 +352,7 @@ const OrdersList = () => {
     }
     setPaymentSaving(true);
     try {
+      const playChime = preparePaymentChime();
       const res = await ordersAPI.pay(paymentOrder.id, {
         amount,
         method: paymentData.method,
@@ -358,6 +360,7 @@ const OrdersList = () => {
         date: new Date().toISOString().slice(0, 10),
       });
       const data = res.data || {};
+      playChime?.();
       await finishPaymentRecording(data.payment || data, {
         company,
         extras: {

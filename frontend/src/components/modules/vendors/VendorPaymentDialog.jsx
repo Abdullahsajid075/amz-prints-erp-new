@@ -1,3 +1,4 @@
+import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -73,8 +74,10 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
     setError('');
     setSaving(true);
     try {
+      const playChime = preparePaymentChime();
       const { data } = await vendorsAPI.pay(vendor.id, request);
       if (!data?.payment?.id || !Array.isArray(data.allocations)) throw new Error('Payment confirmation is unavailable.');
+      playChime?.();
       activeRequest.current = null;
       setUncertain(false);
       setAmount('');

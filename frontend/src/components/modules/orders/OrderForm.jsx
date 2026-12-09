@@ -1,3 +1,4 @@
+import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -458,7 +459,9 @@ const OrderForm = () => {
           if (notify?.emailError) toast.error(notify.emailError);
         }
       } else {
+        const playChime = advancePayment > 0 ? preparePaymentChime() : undefined;
         const created = await ordersAPI.create(orderData);
+        playChime?.();
         toast.success('Order created successfully');
         const data = { ...orderData, ...(created.data || {}) };
         if (created.data?._invoiceError) toast.error(created.data._invoiceError);

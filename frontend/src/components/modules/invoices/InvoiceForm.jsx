@@ -1,3 +1,4 @@
+import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { DndContext, PointerSensor, useSensor, useSensors, useDraggable, useDroppable } from '@dnd-kit/core';
@@ -550,6 +551,8 @@ const InvoiceForm = () => {
       toast.error('Missing invoice id — refresh and try again (will not create duplicate)');
       return;
     }
+    const previousPayment = isEdit ? Number(originalPaid) || 0 : orderAdvanceTotal;
+    const playChime = Number(formData.paidAmount) > previousPayment ? preparePaymentChime() : undefined;
     setSaving(true);
     let waWindow = null;
     try {
@@ -600,6 +603,7 @@ const InvoiceForm = () => {
       let res;
       if (isEdit) {
         res = await invoicesAPI.update(invoiceId, payload);
+        playChime?.();
         toast.success('Invoice updated');
         const data = { ...payload, ...(res.data || {}) };
         const prevPaid = Number(originalPaid) || 0;
@@ -663,6 +667,7 @@ const InvoiceForm = () => {
         }
       } else {
         res = await invoicesAPI.create(payload);
+        playChime?.();
         toast.success(`Invoice ${payload.invoiceNumber || res.data?.invoiceNumber || ''} created. Linked orders are eligible for delivery and were not marked Delivered.`);
         const data = { ...payload, ...(res.data || {}) };
         try {

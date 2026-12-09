@@ -1,3 +1,4 @@
+import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -362,8 +363,10 @@ const Customers = () => {
         if (/^inv/i.test(payData.reference.trim())) payload.linkedInvoiceId = payData.reference.trim();
         else payload.linkedOrderId = payData.reference.trim();
       }
+      const playChime = preparePaymentChime();
       const res = await customersAPI.recordPayment(payCustomer.id, payload);
       const data = res.data || {};
+      playChime?.();
       await finishPaymentRecording(data.payment || data, {
         company,
         extras: {

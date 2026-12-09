@@ -1,3 +1,4 @@
+import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -388,6 +389,7 @@ const Payments = () => {
       return;
     }
 
+    const playChime = !editing ? preparePaymentChime() : undefined;
     // Pre-open WhatsApp tab during click (survives popup blocker after await)
     let waWindow = null;
     if (!editing && String(formData.partyPhone || formData.phone || '').trim()) {
@@ -432,6 +434,7 @@ const Payments = () => {
         saved = normalizePayment({ ...payload, ...(res.data || {}) });
         toast.success(payload.type === 'outflow' ? 'Cash Out recorded' : 'Cash In recorded');
       }
+      playChime?.();
       clearGasCache();
       setDialogOpen(false);
       loadPayments();

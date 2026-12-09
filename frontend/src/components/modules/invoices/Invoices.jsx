@@ -1,3 +1,4 @@
+import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -207,6 +208,7 @@ const Invoices = () => {
     }
     setPaymentSaving(true);
     try {
+      const playChime = preparePaymentChime();
       const res = await invoicesAPI.pay(paymentInvoice.id, {
         amount,
         method: paymentData.method,
@@ -214,6 +216,7 @@ const Invoices = () => {
         date: paymentData.date,
       });
       const data = res.data || {};
+      playChime?.();
       await finishPaymentRecording(data.payment || data, {
         company,
         extras: {

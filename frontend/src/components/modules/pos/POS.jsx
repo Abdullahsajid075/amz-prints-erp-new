@@ -1,3 +1,4 @@
+import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, closestCenter,
@@ -704,7 +705,9 @@ const POS = () => {
         soldBy: cashier,
         cashier,
       };
+      const playChime = payable > 0 ? preparePaymentChime() : undefined;
       const created = await ordersAPI.create(payload);
+      playChime?.();
       const sale = {
         ...payload,
         customerName: created.data?.customerName || payload.customerName,

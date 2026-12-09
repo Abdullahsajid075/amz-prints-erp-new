@@ -1,3 +1,4 @@
+import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
@@ -370,7 +371,7 @@ const Purchases = () => {
     else toast.message('PO message opened — tap Send');
   };
 
-  const createVendorPayment = async ({ vendorName, vendorPhone, amount, refId, poNumber, method, date, notes, totalAmount, balanceDue }) => {
+  const createVendorPayment = async ({ vendorName, vendorPhone, amount, refId, poNumber, method, date, notes, totalAmount, balanceDue, playChime }) => {
     if (!paymentsAPI?.create || !(Number(amount) > 0)) return;
     try {
       const payment = {
@@ -391,6 +392,7 @@ const Purchases = () => {
         balanceDue: Number(balanceDue != null ? balanceDue : 0),
       };
       const res = await paymentsAPI.create(payment);
+      playChime?.();
       const saved = res?.data || payment;
       const slip = await finishPaymentRecording(saved, {
         company: company || {},
@@ -468,6 +470,8 @@ const Purchases = () => {
       paymentStatus: paidAmount >= totalAmount && totalAmount > 0 ? 'Paid'
         : paidAmount > 0 ? 'Partially Paid' : 'Unpaid',
     };
+    const paymentAmount = Math.max(0, paidAmount - (Number(editing?.paidAmount) || 0));
+    const playChime = paymentAmount > 0 && isPoPayable(payload.status) ? preparePaymentChime() : undefined;
     try {
       let saved;
       const wasReceived = isPoReceived(editing?.status);
@@ -492,10 +496,9 @@ const Purchases = () => {
         sendVendorWhatsApp({ ...saved, vendorName: vendor?.name || payload.vendorName }, 'po');
       }
 
-      const prevPaid = Number(editing?.paidAmount) || 0;
-      const paymentAmount = Math.max(0, paidAmount - prevPaid);
       if (paymentAmount > 0 && isPoPayable(payload.status)) {
         await createVendorPayment({
+          playChime,
           vendorName: vendor?.name || payload.vendorName,
           vendorPhone: vendor?.phone || '',
           amount: paymentAmount,
@@ -586,6 +589,7 @@ const Purchases = () => {
       return;
     }
 
+    const playChime = preparePaymentChime();
     setPaying(true);
     try {
       const vendor = vendors.find((v) => String(v.id) === String(paymentPurchase.vendorId));
@@ -655,6 +659,7 @@ const Purchases = () => {
         };
       }
 
+      playChime?.();
       const savedPayment = {
         type: 'outflow',
         category: 'Purchase Payment',
