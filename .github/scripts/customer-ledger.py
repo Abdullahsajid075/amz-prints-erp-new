@@ -102,5 +102,55 @@ def ledger_report(match):
     """, read_only=True)
 
 
+def reconcile_paid_order_sql(customer_match, order_match):
+    if not re.fullmatch("[a-f0-9]{32}", order_match):
+        raise SystemExit("A valid order match digest is required.")
+    return customer_cte(customer_match) + f"""
+      , matching_order AS (
+        SELECT o.*
+        FROM public.orders o JOIN customer c ON c.id = o.customer_id
+        WHERE MD5(LOWER(TRIM(o.order_id)) || '|'
+                  || ROUND(o.balance_amount * 100)::bigint::text) = '{order_match}'
+          AND LOWER(o.doc_type) = 'order' AND LOWER(o.status) = 'delivered'
+          AND o.balance_amount > 0 AND o.total_amount - o.advance_payment = o.balance_amount
+        FOR UPDATE OF o
+      ), invoice_links AS (
+        SELECT i.id, i.invoice_no, i.customer_id, i.total, i.previous_balance, i.paid, i.status
+        FROM public.invoices i CROSS JOIN matching_order o
+        WHERE i.order_id IN (o.id, o.order_id)
+           OR i.order_ids ? o.id OR i.order_ids ? o.order_id
+        FOR SHARE OF i
+      ), reconciled AS (
+        UPDATE public.orders o
+        SET balance_amount = 0,
+            advance_payment = o.total_amount,
+            status_history = COALESCE(o.status_history, '[]'::jsonb) || jsonb_build_array(
+              jsonb_build_object('status', o.status,
+                'at', TO_CHAR(TIMEZONE('Asia/Karachi', NOW()), 'YYYY-MM-DD HH24:MI:SS'),
+                'process', 'paid-invoice-reconciliation',
+                'note', 'Balance reconciled with paid invoice ' || COALESCE(i.invoice_no, i.id),
+                'previousBalance', o.balance_amount,
+                'previousAdvance', o.advance_payment,
+                'invoiceId', i.id)
+            )
+        FROM matching_order candidate CROSS JOIN invoice_links i
+        WHERE o.id = candidate.id
+          AND (SELECT COUNT(*) FROM matching_order) = 1
+          AND (SELECT COUNT(*) FROM invoice_links) = 1
+          AND i.customer_id = o.customer_id AND LOWER(i.status) = 'paid'
+          AND i.paid >= i.total + COALESCE(i.previous_balance, 0)
+        RETURNING o.order_id, o.balance_amount, i.invoice_no
+      )
+      SELECT (SELECT COUNT(*) FROM matching_order) AS matched_orders,
+             (SELECT COUNT(*) FROM invoice_links) AS linked_invoices,
+             (SELECT jsonb_agg(r) FROM reconciled r) AS updated
+    """
+
+
 if __name__ == "__main__":
-    report_private(ledger_report(os.environ["CUSTOMER_MATCH"].strip()))
+    customer_match = os.environ["CUSTOMER_MATCH"].strip()
+    if os.environ["LEDGER_OPERATION"] == "reconcile-paid-order":
+        sql = reconcile_paid_order_sql(customer_match, os.environ["ORDER_MATCH"].strip())
+        report_private(query_database(sql, read_only=False))
+    else:
+        report_private(ledger_report(customer_match))

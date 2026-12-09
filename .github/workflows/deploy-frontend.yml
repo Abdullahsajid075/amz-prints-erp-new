@@ -31,12 +31,17 @@ on:
           - check-dashboard-cleanup
           - check-egress-requests
           - check-customer-ledger
+          - reconcile-paid-order
       customer_match:
         description: Match digest of the customer reference and name
         required: false
         type: string
       ledger_output_key:
         description: Base64 public key for the private ledger report
+        required: false
+        type: string
+      order_match:
+        description: Match digest of the order reference and displayed balance in minor units
         required: false
         type: string
 
@@ -53,13 +58,15 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-        if: inputs.operation == 'check-customer-ledger'
+        if: inputs.operation == 'check-customer-ledger' || inputs.operation == 'reconcile-paid-order'
       - name: Check the selected customer ledger
-        if: inputs.operation == 'check-customer-ledger'
+        if: inputs.operation == 'check-customer-ledger' || inputs.operation == 'reconcile-paid-order'
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_REF: ${{ inputs.project_ref }}
           CUSTOMER_MATCH: ${{ inputs.customer_match }}
+          ORDER_MATCH: ${{ inputs.order_match }}
+          LEDGER_OPERATION: ${{ inputs.operation }}
           LEDGER_OUTPUT_KEY: ${{ inputs.ledger_output_key }}
         run: python3 .github/scripts/customer-ledger.py
       - name: Summarize Supabase gateway traffic
