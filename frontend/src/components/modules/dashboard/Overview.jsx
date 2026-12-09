@@ -10,13 +10,12 @@ import { useAuth, getUserDisplayName } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
 import { useOrderSync } from '@/hooks/useOrderSync';
 import { useLiveOrderData } from '@/context/LiveOrdersContext';
-import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
+import FinanceSummary from '@/components/shared/FinanceSummary';
 import InventoryModeTag from '@/components/modules/dashboard/InventoryModeTag';
 import { formatCurrency, formatDate, getStatusColor } from '@/utils/helpers';
 import {
-  TrendingUp, TrendingDown, ShoppingCart, CheckCircle, DollarSign,
-  Receipt, Users, Calendar, Activity, FileText, FileSpreadsheet, RefreshCw,
-  ArrowRight, Wallet, Plus, Store, AlertTriangle, Search,
+  ShoppingCart, CheckCircle, Users, Calendar, Activity, FileText, FileSpreadsheet, RefreshCw,
+  ArrowRight, Plus, Store, AlertTriangle, Search,
   Palette, Printer, PackageCheck, Sparkles, Calculator, ListTodo, Megaphone
 } from 'lucide-react';
 import {
@@ -140,7 +139,7 @@ const Overview = () => {
   const [attention, setAttention] = useState([]);
   const [recentExpenses, setRecentExpenses] = useState([]);
   const [chartData, setChartData] = useState({ monthlySales: [], orderStatus: [] });
-  const [receivablesOpen, setReceivablesOpen] = useState(false);
+  const [financeRefresh, setFinanceRefresh] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [taskSummary, setTaskSummary] = useState(null);
 
@@ -215,7 +214,7 @@ const Overview = () => {
         if (!liveHasData) {
           const msg = bootErr?.response?.data?.message
             || bootErr?.message
-            || 'Overview loaded but no orders/invoices were returned.';
+            || 'Dashboard loaded but no orders/invoices were returned.';
           setLoadError(msg);
         }
       }
@@ -225,7 +224,7 @@ const Overview = () => {
         const msg = fallbackErr?.response?.data?.message
           || fallbackErr?.message
           || bootErr?.response?.data?.message
-          || 'Overview could not load. Try Refresh.';
+          || 'Dashboard could not load. Try Refresh.';
         setLoadError(msg);
         toast.error(msg);
       }
@@ -282,10 +281,6 @@ const Overview = () => {
 
   const displayName = getUserDisplayName(user);
   const greeting = greetingForHour(new Date().getHours());
-  // Cash net = Payments Cash In − Cash Out (do not mix with Expenses sheet)
-  const net = Number.isFinite(Number(stats.cashNet))
-    ? Number(stats.cashNet)
-    : Number(stats.cashIn || 0) - Number(stats.cashOut || 0);
   const todayLabel = new Date().toLocaleDateString('en-PK', {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
@@ -334,16 +329,6 @@ const Overview = () => {
     else navigate(`/orders?search=${encodeURIComponent(jumpQuery.trim())}`);
   };
 
-  // Each hero KPI only shows when the viewer actually has access to the
-  // module it's derived from — a CRM-only user, say, never sees a cash
-  // "Net position" number they have no Accounts access to drill into.
-  const heroStats = [
-    { module: 'orders', label: 'Revenue', value: formatCurrency(stats.revenue), hint: `${stats.collectionRate || 0}% collected` },
-    { module: 'customers', label: 'Receivables', value: formatCurrency(stats.receivables), hint: 'Customer balances', onClick: () => setReceivablesOpen(true) },
-    { module: 'accounts', label: 'Net position', value: formatCurrency(net), hint: 'Cash In − Cash Out (Payments)' },
-    { module: 'orders', label: 'Open orders', value: stats.pendingOrders || 0, hint: `${stats.fulfillmentRate || 0}% fulfilled` },
-  ].filter((k) => canAccessModule(k.module));
-
   const canSeeOrders = canAccessModule('orders');
   const canSeeAccounts = canAccessModule('accounts');
 
@@ -352,13 +337,6 @@ const Overview = () => {
     { key: 'orders', testId: 'stat-total-orders', label: 'Orders', value: stats.totalOrders || 0, sub: `${stats.pendingOrders || 0} in pipeline`, icon: ShoppingCart, tint: brand, module: 'orders' },
     { key: 'invoices', testId: 'stat-total-invoices', label: 'Invoices', value: stats.totalInvoices || 0, icon: FileSpreadsheet, tint: '#493b31', module: 'invoices' },
     { key: 'customers', testId: 'stat-customers', label: 'Customers', value: stats.activeCustomers || 0, icon: Users, tint: '#493b31', module: 'customers' },
-  ].filter((t) => canAccessModule(t.module));
-
-  const financeTiles = [
-    { key: 'revenue', testId: 'stat-revenue', label: 'Revenue', value: formatCurrency(stats.revenue), icon: DollarSign, tint: '#10B981', module: 'invoices', path: '/invoices' },
-    { key: 'expenses', testId: 'stat-expenses', label: 'Expenses', value: formatCurrency(stats.expenses), icon: Receipt, tint: '#EF4444', module: 'accounts', path: '/accounts/expenses' },
-    { key: 'receivables', testId: 'stat-receivables', label: 'Receivables', value: formatCurrency(stats.receivables), sub: `${stats.collectionRate || 0}% collection rate`, icon: TrendingUp, tint: '#F59E0B', module: 'customers' },
-    { key: 'payables', testId: 'stat-payables', label: 'Vendor payables', value: formatCurrency(stats.payables || stats.vendorPayables || 0), icon: Wallet, tint: '#E11D48', module: 'purchases', path: '/purchases' },
   ].filter((t) => canAccessModule(t.module));
 
   return (
@@ -385,7 +363,7 @@ const Overview = () => {
             <div className="min-w-0">
               <div className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-white/65">
                 <Sparkles className="h-3.5 w-3.5" style={{ color: brand }} strokeWidth={2.25} />
-                Business overview
+                Dashboard
               </div>
               <h1 className="mt-2 font-display text-2xl sm:text-3xl lg:text-[2.1rem] font-bold leading-tight tracking-tight">
                 {greeting}, {displayName}
@@ -418,7 +396,7 @@ const Overview = () => {
                 </form>
 
                 <div className="flex flex-wrap items-end gap-2">
-                  <div className="flex flex-wrap items-end gap-2 rounded-xl bg-white/95 p-1.5 shadow-sm">
+                  <div className="flex flex-wrap items-end gap-2 rounded-xl bg-white/95 p-1.5 shadow-sm" role="group" aria-label="Activity dates">
                     <div className="flex flex-wrap gap-1 px-1 pb-0.5">
                       {[
                         { key: 'today', label: 'Today' },
@@ -475,10 +453,13 @@ const Overview = () => {
                     </Button>
                   </div>
                   <Button
-                    onClick={fetchOverviewData}
+                    onClick={() => {
+                      setFinanceRefresh((previous) => previous + 1);
+                      fetchOverviewData();
+                    }}
                     className="h-10 w-10 shrink-0 bg-white hover:bg-white/90 shadow-sm rounded-xl"
                     style={{ color: brand }}
-                    aria-label="Refresh overview"
+                    aria-label="Refresh dashboard"
                     disabled={loading}
                     title="Refresh"
                   >
@@ -489,23 +470,7 @@ const Overview = () => {
             )}
           </div>
 
-          {heroStats.length > 0 && (
-            <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-              {heroStats.map((k) => (
-                <div
-                  key={k.label}
-                  role={k.onClick ? 'button' : undefined}
-                  tabIndex={k.onClick ? 0 : undefined}
-                  onClick={k.onClick}
-                  className={`rounded-xl border border-white/10 bg-white/[0.06] backdrop-blur-sm p-3.5 transition-transform duration-300 hover:-translate-y-0.5 ${k.onClick ? 'cursor-pointer' : ''}`}
-                >
-                  <p className="text-[10px] uppercase tracking-[0.12em] text-white/65 font-bold">{k.label}</p>
-                  <p className="mt-1 font-display text-lg sm:text-xl font-bold">{k.value}</p>
-                  <p className="text-[11px] text-white/55 mt-0.5">{k.hint}</p>
-                </div>
-              ))}
-            </div>
-          )}
+          <FinanceSummary dark refreshVersion={financeRefresh} />
         </div>
       </div>
 
@@ -688,24 +653,6 @@ const Overview = () => {
         </section>
       )}
 
-      {/* Finance row */}
-      {financeTiles.length > 0 && (
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          {financeTiles.map((t) => (
-            <MetricTile
-              key={t.key}
-              testId={t.testId}
-              label={t.label}
-              value={t.value}
-              sub={t.sub}
-              icon={t.icon}
-              tint={t.tint}
-              onClick={t.key === 'receivables' ? () => setReceivablesOpen(true) : (t.path ? () => navigate(t.path) : undefined)}
-            />
-          ))}
-        </section>
-      )}
-
       {/* Charts */}
       {canSeeOrders && (
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -865,7 +812,6 @@ const Overview = () => {
           )}
         </section>
       )}
-      <ReceivablesDialog open={receivablesOpen} onOpenChange={setReceivablesOpen} />
     </div>
   );
 };

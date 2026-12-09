@@ -42,7 +42,7 @@ const STEPS = [
     module: 'accounts',
     kicker: 'Spend',
     title: 'Expenses',
-    body: 'Record cash out here. The Overview net position uses Payments in minus Payments out.',
+    body: 'Review expenses here. Dashboard Net Position uses Sale minus Expenses minus Receivable for the last seven days.',
     action: 'Open Expenses',
     path: '/accounts/expenses',
     color: '#0EA5E9',

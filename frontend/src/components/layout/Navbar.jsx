@@ -17,8 +17,8 @@ import BrandLockup from '@/components/layout/BrandLockup';
 import NotificationBell from '@/components/layout/NotificationBell';
 
 const TITLE_MAP = [
-  { match: '/overview', title: 'Overview' },
-  { match: '/dashboard', title: 'Overview' },
+  { match: '/overview', title: 'Dashboard' },
+  { match: '/dashboard', title: 'Dashboard' },
   { match: '/quotations', title: 'Quotations' },
   { match: '/orders', title: 'Orders' },
   { match: '/invoices', title: 'Invoices' },
@@ -102,8 +102,8 @@ const Navbar = ({ toggleSidebar, sidebarOpen }) => {
             variant="ghost"
             size="icon"
             className="erp-toolbar-button"
-            title="Overview"
-            aria-label="Open overview"
+            title="Dashboard"
+            aria-label="Open dashboard"
             onClick={() => navigate('/overview')}
             data-testid="open-erp-overview"
           >

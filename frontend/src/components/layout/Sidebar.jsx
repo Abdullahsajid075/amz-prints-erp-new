@@ -23,7 +23,7 @@ const menuGroups = [
     id: 'overview',
     label: null,
     items: [
-      { icon: Activity, label: 'Overview', path: '/overview', module: 'dashboard', testId: 'nav-overview' },
+      { icon: Activity, label: 'Dashboard', path: '/overview', module: 'dashboard', testId: 'nav-overview' },
     ],
   },
   {
