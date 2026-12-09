@@ -71,6 +71,7 @@ const OrderForm = () => {
   const [designers, setDesigners] = useState([]);
   const [catalog, setCatalog] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [pageLoading, setPageLoading] = useState(isEdit);
   const [prefilled, setPrefilled] = useState(false);
   const [originalStatus, setOriginalStatus] = useState('');
@@ -317,8 +318,25 @@ const OrderForm = () => {
   const calculateTotal = () => formData.products.reduce((t, p) => t + (Number(p.quantity) || 0) * (Number(p.rate) || 0), 0);
   const calculateBalance = () => Math.max(0, calculateTotal() - (Number(formData.advancePayment) || 0) - (Number(applyCredit) || 0));
 
+  const deleteLocked = /^(delivered|completed|complete)$/i.test(String(originalStatus || ''));
+
+  const handleDelete = async () => {
+    if (!isEdit || !formData.orderId || loading || deleting || deleteLocked) return;
+    if (!window.confirm(`Permanently delete order ${formData.orderId}?`)) return;
+    setDeleting(true);
+    try {
+      await ordersAPI.delete(orderId);
+      toast.success('Order deleted successfully');
+      navigate('/orders', { replace: true });
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Failed to delete order');
+      setDeleting(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (deleting) return;
     if (!requireCustomer(formData)) return;
     if (!catalog.length) {
       toast.error('Add a product to the catalog first');
@@ -540,7 +558,7 @@ const OrderForm = () => {
             size="sm"
             style={{ backgroundColor: accent }}
             className="text-white"
-            disabled={loading}
+            disabled={loading || deleting}
             data-testid="submit-order-button"
           >
             <Save className="h-4 w-4 mr-1.5" />
@@ -915,7 +933,7 @@ const OrderForm = () => {
             type="submit"
             style={{ backgroundColor: accent }}
             className="text-white"
-            disabled={loading}
+            disabled={loading || deleting}
           >
             <Save className="h-4 w-4 mr-2" />
             {loading ? 'Saving…' : (isEdit ? 'Update Order' : 'Create Order')}
@@ -923,6 +941,20 @@ const OrderForm = () => {
           <Button type="button" variant="outline" onClick={() => navigate('/orders')} data-testid="cancel-button">
             Cancel
           </Button>
+          {isEdit && (
+            <div className="ml-auto">
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={handleDelete}
+                disabled={!formData.orderId || loading || deleting || deleteLocked}
+              >
+                <Trash2 className="h-4 w-4 mr-2" />
+                {deleting ? 'Deleting…' : 'Delete Order'}
+              </Button>
+              {deleteLocked && <p className="mt-1 text-xs text-gray-600">Delivered and completed orders are locked.</p>}
+            </div>
+          )}
         </div>
       </form>
 
