@@ -82,13 +82,13 @@ const MainLayout = () => {
 
   const isOverview = location.pathname === '/overview';
   const isPos = isPosRoute(location.pathname);
-  const sidebarOpen = !isPos && (desktop ? !desktopCollapsed : mobileMenu);
+  const sidebarOpen = desktop ? !desktopCollapsed : mobileMenu;
   const originModule = useMemo(() => moduleForPath(location.pathname), [location.pathname]);
 
   return (
-    <div className="erp-shell min-h-screen" data-docked={!isPos && desktop && sidebarOpen}>
-      <Navbar toggleSidebar={toggleSidebar} sidebarOpen={sidebarOpen} isPos={isPos} />
-      {!isPos && <Sidebar isOpen={sidebarOpen} closeSidebar={closeMobileMenu} />}
+    <div className="erp-shell min-h-screen" data-docked={desktop && sidebarOpen}>
+      <Navbar toggleSidebar={toggleSidebar} sidebarOpen={sidebarOpen} />
+      <Sidebar isOpen={sidebarOpen} closeSidebar={closeMobileMenu} />
 
       <main className="erp-workspace min-h-screen" data-testid="main-content">
         {isPos ? (
@@ -110,9 +110,7 @@ const MainLayout = () => {
         )}
       </main>
 
-      {/* Reusable guided-tour entry point, available from every module (not
-          just Overview) — hidden on POS, same as the sidebar, so it
-          never sits on top of the till's cart panel. */}
+      {/* Keep the guided tour out of the till's cart controls. */}
       {!isPos && (
         <AppSurvey
           user={user}

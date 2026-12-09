@@ -47,7 +47,7 @@ const TITLE_MAP = [
   { match: '/settings', title: 'Settings' },
 ];
 
-const Navbar = ({ toggleSidebar, sidebarOpen, isPos }) => {
+const Navbar = ({ toggleSidebar, sidebarOpen }) => {
   const { user, logout } = useAuth();
   const { company, primary } = useBrand();
   const navigate = useNavigate();
@@ -78,20 +78,18 @@ const Navbar = ({ toggleSidebar, sidebarOpen, isPos }) => {
     >
       <div className="erp-topbar-inner">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          {!isPos && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="erp-toolbar-button"
-              onClick={toggleSidebar}
-              aria-label={sidebarOpen ? 'Hide navigation' : 'Show navigation'}
-              aria-controls="erp-navigation"
-              aria-expanded={sidebarOpen}
-              data-testid="sidebar-toggle"
-            >
-              <PanelLeft className="h-5 w-5" />
-            </Button>
-          )}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="erp-toolbar-button"
+            onClick={toggleSidebar}
+            aria-label={sidebarOpen ? 'Hide navigation' : 'Show navigation'}
+            aria-controls="erp-navigation"
+            aria-expanded={sidebarOpen}
+            data-testid="sidebar-toggle"
+          >
+            <PanelLeft className="h-5 w-5" />
+          </Button>
           <div className="erp-topbar-brand min-w-0">
             <BrandLockup company={company} accent={accent} compact />
           </div>
