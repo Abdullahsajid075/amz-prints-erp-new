@@ -26,6 +26,17 @@ const paidEarly = computeCustomerLedger(
 );
 assert(paidEarly.outstanding === 0, `paid invoice must not keep stale order balance, got ${paidEarly.outstanding}`);
 
+const combinedInvoice = computeCustomerLedger(
+  { id: 'c1', credit_balance: 0 },
+  [
+    { id: 'o1', order_id: 'ORD-1', customer_id: 'c1', total_amount: 1000, balance_amount: 0 },
+    { id: 'o2', order_id: 'ORD-2', customer_id: 'c1', total_amount: 550, balance_amount: 50 },
+  ],
+  [{ id: 'i1', customer_id: 'c1', order_id: 'ORD-1', order_ids: ['ORD-1', 'ORD-2'], total: 1550, paid: 1550 }],
+  []
+);
+assert(combinedInvoice.outstanding === 0, 'a paid combined invoice settles its additional orders');
+
 const parkedCredit = computeCustomerLedger(
   { id: 'c1', credit_balance: 3000 },
   [{ id: 'o1', order_id: 'ORD-1', customer_id: 'c1', total_amount: 3000, balance_amount: 3000, doc_type: 'Order' }],

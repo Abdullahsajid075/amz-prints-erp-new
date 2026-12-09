@@ -238,7 +238,7 @@ async function getProductsRaw() {
 }
 
 const LEAN_ORDER_COLS = 'id,order_id,date,created_at,customer_id,customer_phone,customer_name,status,doc_type,total_amount,advance_payment,balance_amount,delivery_date,tracking_number';
-const LEAN_INVOICE_COLS = 'id,customer_id,customer_phone,order_id,total,paid,previous_balance,status,invoice_no,date';
+const LEAN_INVOICE_COLS = 'id,customer_id,customer_phone,order_id,order_ids,total,paid,previous_balance,status,invoice_no,date';
 /** Live payments table has party_phone, not customer_phone. */
 const LEAN_PAYMENT_COLS = 'id,date,type,amount,customer_id,customer_name,party_phone,category,method,notes,ref_id';
 /** Live expenses table has approved, not status. */
