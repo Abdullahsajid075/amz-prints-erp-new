@@ -41,7 +41,7 @@ function readRecords(cacheKey, request, force) {
 }
 
 export default function FinanceSummary({
-  period = 'week', metric = '', onSelection, onPeriodChange, refreshVersion = 0, dark = false,
+  period = 'week', metric = '', onSelection, onPeriodChange, dark = false,
 }) {
   const { user, canAccessModule } = useAuth();
   const canSeeAccounts = canAccessModule('accounts');
@@ -52,16 +52,15 @@ export default function FinanceSummary({
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
-  const previousRefresh = useRef(`${refreshVersion}:${reload}`);
+  const previousReload = useRef(reload);
   const cacheOwner = user?.id || user?.email || user?.username || '';
   const [limit, setLimit] = useState(12);
 
   useEffect(() => {
     if (!enabled) return undefined;
     let current = true;
-    const refreshKey = `${refreshVersion}:${reload}`;
-    const force = refreshKey !== previousRefresh.current;
-    previousRefresh.current = refreshKey;
+    const force = reload !== previousReload.current;
+    previousReload.current = reload;
     setFailed(false);
     const read = (name, api) => readRecords(`${cacheOwner}:${name}`, api.getAll, force);
     const orderList = useLiveOrders ? Promise.resolve([]) : read('orders', ordersAPI);
@@ -76,7 +75,7 @@ export default function FinanceSummary({
         }
       });
     return () => { current = false; };
-  }, [enabled, cacheOwner, refreshVersion, reload, useLiveOrders]);
+  }, [enabled, cacheOwner, reload, useLiveOrders]);
 
   const range = financeDateRanges()[period] || financeDateRanges().week;
   const orders = useLiveOrders ? live.orders : data?.orders;
@@ -93,28 +92,29 @@ export default function FinanceSummary({
   if (!enabled) return null;
 
   return (
-    <section className={dark ? 'mt-4 space-y-2.5' : 'erp-panel space-y-4 p-4 sm:p-5'} aria-label="Financial summary" data-testid="finance-summary">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className={dark ? 'text-sm font-bold text-white' : 'font-display text-lg font-bold text-ink'}>
-            {dark ? 'Last 7 days' : 'Financial summary'}
-          </h2>
-          {range.from && <p className={`text-xs ${dark ? 'text-white/70' : 'text-muted-foreground'}`} data-testid="finance-period">
-            {formatDate(range.from)} – {formatDate(range.to)}
-          </p>}
-        </div>
-        {onPeriodChange && (
-          <div className="flex flex-wrap items-center gap-2">
-            <select aria-label="Accounting period" value={period} onChange={(event) => onPeriodChange(event.target.value)}
-              className="h-9 rounded-lg border border-border bg-white px-2 text-sm">
-              {periods.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
-            </select>
-            <Button type="button" size="icon" variant="outline" aria-label="Refresh financial summary" onClick={() => setReload((previous) => previous + 1)}>
-              <RefreshCw className="h-4 w-4" />
-            </Button>
+    <section className={dark ? 'mt-4 space-y-2.5' : 'erp-panel space-y-4 p-4 sm:p-5'}
+      aria-label={dark ? 'Last 7 days financial summary' : 'Financial summary'} data-testid="finance-summary">
+      {!dark && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-bold text-ink">Financial summary</h2>
+            {range.from && <p className="text-xs text-muted-foreground" data-testid="finance-period">
+              {formatDate(range.from)} – {formatDate(range.to)}
+            </p>}
           </div>
-        )}
-      </div>
+          {onPeriodChange && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select aria-label="Accounting period" value={period} onChange={(event) => onPeriodChange(event.target.value)}
+                className="h-9 rounded-lg border border-border bg-white px-2 text-sm">
+                {periods.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+              </select>
+              <Button type="button" size="icon" variant="outline" aria-label="Refresh financial summary" onClick={() => setReload((previous) => previous + 1)}>
+                <RefreshCw className="h-4 w-4" />
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {failed && (
         <div role="alert" className={`flex flex-wrap items-center gap-2 text-sm ${dark ? 'text-orange-200' : 'text-rose-700'}`}>
