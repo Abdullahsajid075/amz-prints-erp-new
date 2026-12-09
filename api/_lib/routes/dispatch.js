@@ -3124,6 +3124,28 @@ async function dispatch(req, res) {
     }
 
     async function handleOrderByRow(existing, action, method, body, res) {
+      if (action === 'clear-deleted-pos-payment' && method === 'POST') {
+        if (!isAdminRole(user)) return sendError(res, 'Only an administrator can correct POS payments.', 403);
+        if (String(existing.doc_type).toLowerCase() !== 'pos' || isCancelledStatus(existing.status)) {
+          return sendError(res, 'An active POS sale is required.', 409);
+        }
+        if (await findInvoiceHoldingOrder(existing)) {
+          return sendError(res, 'This sale has a linked invoice. Review payment on that invoice.', 409);
+        }
+        const ref = posReceiptRef(existing.order_id || existing.id);
+        const { data: payments, error: paymentError } = await supabase.from('payments')
+          .select('id').in('ref_id', [...new Set([ref, existing.order_id, existing.id].filter(Boolean))]).limit(1);
+        if (paymentError) throw paymentError;
+        if (payments.length) return sendError(res, 'A payment is still linked to this sale.', 409);
+        const { data: updated, error: updateError } = await supabase.from('orders')
+          .update({ advance_payment: 0, balance_amount: num(existing.total_amount) })
+          .eq('id', existing.id).eq('advance_payment', existing.advance_payment)
+          .select('*').maybeSingle();
+        if (updateError) throw updateError;
+        if (!updated) return sendError(res, 'The order changed. Reload it and try again.', 409);
+        return send(res, mapOrder(updated));
+      }
+
       if (action === 'status' && (method === 'PATCH' || method === 'POST')) {
         const status = body.status || existing.status;
         if (isDeliveredStatus(status) || /^closed$/i.test(String(status))) {

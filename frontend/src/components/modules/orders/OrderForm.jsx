@@ -75,6 +75,8 @@ const OrderForm = () => {
   const [pageLoading, setPageLoading] = useState(isEdit);
   const [prefilled, setPrefilled] = useState(false);
   const [originalStatus, setOriginalStatus] = useState('');
+  const [posSale, setPosSale] = useState(false);
+  const [clearingPayment, setClearingPayment] = useState(false);
   const [linkedInvoiceId, setLinkedInvoiceId] = useState('');
   const [originalAdvance, setOriginalAdvance] = useState(0);
   const [loaded, setLoaded] = useState(!isEdit);
@@ -165,6 +167,7 @@ const OrderForm = () => {
       });
       setOriginalStatus(o.status || ORDER_STATUS.RECEIVED);
       setLinkedInvoiceId(o.invoiceId || '');
+      setPosSale(String(o.docType).toLowerCase() === 'pos');
       setOriginalAdvance(Number(o.advancePayment) || 0);
       setLoaded(true);
     } catch (error) {
@@ -334,9 +337,25 @@ const OrderForm = () => {
     }
   };
 
+  const clearDeletedPayment = async () => {
+    if (clearingPayment || loading || deleting) return;
+    if (!window.confirm(`Clear the deleted payment from ${formData.orderId} and make the sale balance due?`)) return;
+    setClearingPayment(true);
+    try {
+      await ordersAPI.clearDeletedPosPayment(orderId);
+      setOriginalAdvance(0);
+      setFormData((previous) => ({ ...previous, advancePayment: 0 }));
+      toast.success('Deleted payment cleared from POS sale');
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Could not clear the deleted payment');
+    } finally {
+      setClearingPayment(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (deleting) return;
+    if (deleting || clearingPayment) return;
     if (!requireCustomer(formData)) return;
     if (!catalog.length) {
       toast.error('Add a product to the catalog first');
@@ -941,6 +960,16 @@ const OrderForm = () => {
           <Button type="button" variant="outline" onClick={() => navigate('/orders')} data-testid="cancel-button">
             Cancel
           </Button>
+          {isEdit && posSale && originalAdvance > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={loading || deleting || clearingPayment}
+              onClick={clearDeletedPayment}
+            >
+              {clearingPayment ? 'Clearing…' : 'Clear deleted payment'}
+            </Button>
+          )}
           {isEdit && (
             <div className="ml-auto">
               <Button

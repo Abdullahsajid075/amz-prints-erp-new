@@ -37,6 +37,7 @@ export const ordersAPI = {
   deliver: (id) => syncing('orders')(gasRequest('POST', `/orders/${id}/deliver`, withToken({ data: {} }))),
   restoreAutoDeliveries: () => syncing('orders')(gasRequest('POST', '/orders/restore-auto-deliveries', withToken({ data: {} }))),
   pay: (id, data) => syncing('orders')(gasRequest('POST', `/orders/${id}/payment`, withToken({ data }))),
+  clearDeletedPosPayment: (id) => syncing('orders')(gasRequest('POST', `/orders/${id}/clear-deleted-pos-payment`, withToken({ data: {} }))),
   createInvoice: (id) => syncing('orders')(gasRequest('POST', `/orders/${id}/invoice`, withToken({ data: {} }))),
   addToInvoice: (id, invoiceId) => syncing('orders')(invoicesAPI.addOrder(invoiceId, { orderId: id })),
 };
