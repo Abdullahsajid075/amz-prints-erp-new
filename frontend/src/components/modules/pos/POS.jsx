@@ -21,11 +21,12 @@ import { buildRegisterClosingStatement } from '@/utils/registerClosingStatement'
 import { downloadFile } from '@/utils/documentFilename';
 import { usePosCartLayout } from '@/hooks/usePosCartLayout';
 import { useBrand } from '@/context/BrandContext';
+import POSQuantityPad from './POSQuantityPad';
 import {
   Search, Plus, Minus, Trash2, Printer, PackagePlus, UserPlus, Package, Wrench,
   Lock, Unlock, BookOpen, Settings, Clock, LayoutGrid, Pause, RotateCcw,
   Banknote, CreditCard, Building2, Quote, ArrowDownLeft, Coins, ShoppingCart, X,
-  FileUp, ArrowUpCircle, ArrowDownCircle, GripVertical,
+  FileUp, ArrowUpCircle, ArrowDownCircle, GripVertical, ArrowLeft, ChevronDown,
 } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
@@ -55,7 +56,7 @@ function SortableCategoryChip({ id, label, active, accent, onSelect }) {
       style={{ ...style, ...(active ? { backgroundColor: accent } : undefined) }}
       type="button"
       onClick={onSelect}
-      className={`shrink-0 h-10 px-3 rounded-xl text-sm font-semibold border cursor-grab active:cursor-grabbing touch-none ${
+      className={`shrink-0 h-8 px-2 rounded-lg text-sm font-semibold border cursor-grab active:cursor-grabbing touch-none ${
         active ? 'text-white border-transparent' : 'bg-white text-slate-600 border-slate-200 hover:border-orange-200'
       }`}
       data-testid={`pos-category-${id}`}
@@ -80,7 +81,7 @@ function SortableCartLine({ id, index, item, children }) {
     zIndex: isDragging ? 10 : undefined,
   };
   return (
-    <div ref={setNodeRef} style={style} data-testid={`pos-cart-line-${item.productId}`} className="rounded-xl border border-slate-200 bg-white p-2.5 min-h-[4.5rem] shadow-sm">
+    <div ref={setNodeRef} style={style} data-testid={`pos-cart-line-${item.productId}`} className="rounded-lg border border-stone-200 bg-white p-1.5">
       <div className="flex items-start gap-2">
         <button
           type="button"
@@ -114,6 +115,7 @@ const POS = () => {
   const [customerId, setCustomerId] = useState(WALK_IN.id);
   const [customerQuery, setCustomerQuery] = useState('');
   const [customerListOpen, setCustomerListOpen] = useState(false);
+  const [activeCustomerIndex, setActiveCustomerIndex] = useState(-1);
   const [paymentMethod, setPaymentMethod] = useState('Cash');
   const [discountType, setDiscountType] = useState('amount');
   const [discountValue, setDiscountValue] = useState('');
@@ -147,9 +149,18 @@ const POS = () => {
   const [clock, setClock] = useState(() => new Date());
   const [registerReady, setRegisterReady] = useState(false);
   const [varPick, setVarPick] = useState(null);
+  const [quantitySelection, setQuantitySelection] = useState(null);
+  const [quantityDraft, setQuantityDraft] = useState('');
+  const [quantityError, setQuantityError] = useState('');
   const [cartDrawer, setCartDrawer] = useState(false);
   const [stampBusy, setStampBusy] = useState(false);
   const stampInputRef = useRef(null);
+  const productSearchRef = useRef(null);
+  const quantityInputRef = useRef(null);
+
+  useEffect(() => {
+    if (quantitySelection && !varPick) quantityInputRef.current?.focus();
+  }, [quantitySelection, varPick]);
 
   const loadProducts = useCallback(async () => {
     try {
@@ -239,6 +250,37 @@ const POS = () => {
     return customerOptions.filter((c) => customerMatchesQuery(c, q)).slice(0, 60);
   }, [customerOptions, customerQuery]);
 
+  const selectCustomer = (customer) => {
+    setCustomerId(customer.id);
+    setCustomerQuery('');
+    setActiveCustomerIndex(-1);
+    setCustomerListOpen(false);
+  };
+
+  const handleCustomerKeys = (event) => {
+    if (event.key === 'Escape') {
+      setCustomerListOpen(false);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      setCustomerListOpen(true);
+      const lastIndex = filteredCustomers.length - 1;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = Math.max(0, Math.min(activeCustomerIndex + step, lastIndex));
+      setActiveCustomerIndex(lastIndex < 0 ? -1 : next);
+      if (lastIndex >= 0) requestAnimationFrame(() => {
+        document.getElementById(`pos-customer-option-${next}`)?.scrollIntoView({ block: 'nearest' });
+      });
+      return;
+    }
+    if (event.key === 'Enter' && customerListOpen) {
+      event.preventDefault();
+      const next = filteredCustomers[activeCustomerIndex] || (filteredCustomers.length === 1 && filteredCustomers[0]);
+      if (next) selectCustomer(next);
+    }
+  };
+
   const defaultCategories = useMemo(() => {
     const set = new Set();
     products.forEach((p) => {
@@ -291,68 +333,104 @@ const POS = () => {
     return Number(product?.stock ?? 0) || 0;
   };
 
-  const stockGuard = (product, nextQty, variationId = '') => {
+  const stockGuard = (product, nextQty, variationId = '', reportError = toast.error) => {
     if (!product || !invCfg.trackStock) return true;
     if (!tracksInventory(product)) return true;
     const stock = availableStock(product, variationId);
     if (stock <= 0) {
-      toast.error(`POS sale cannot proceed — ${product.name} has 0 stock. Book an order instead.`);
+      reportError(`${product.name} is out of stock. Book an order instead.`);
       return false;
     }
     if (nextQty > stock) {
-      toast.error(`Inventory block: only ${stock} of ${product.name} in stock`);
+      reportError(`Inventory block: only ${stock} of ${product.name} in stock`);
       return false;
     }
     return true;
   };
 
-  const addToCart = (product, variation = null) => {
+  const catalogLine = (product, chosen) => {
+    const fields = catalogFieldsForOrderLine(product, chosen);
+    const rate = Number(fields.rate || product.rate || product.basePrice || product.effectivePrice || 0);
+    return {
+      productId: product.id,
+      variationId: chosen?.id || '',
+      variationName: fields.variationName || '',
+      productType: product.productType,
+      trackInventory: tracksInventory(product),
+      name: fields.name || product.name,
+      rate,
+      size: fields.size || product.size || '',
+      material: fields.material || product.material || '',
+      sku: fields.sku || '',
+      image: chosen?.image || productImageSrc(product),
+    };
+  };
+
+  const addToCart = (product, variation, quantity, reportError = toast.error) => {
+    if (!register.current || !Number.isSafeInteger(quantity) || quantity <= 0) return false;
+    const line = catalogLine(product, variation);
+    const key = lineKeyOf(line);
+    const existing = cart.find((item) => lineKeyOf(item) === key);
+    const nextQty = (existing?.quantity || 0) + quantity;
+    if (!Number.isSafeInteger(nextQty)) {
+      reportError('Enter a smaller quantity.');
+      return false;
+    }
+    if (!stockGuard(product, nextQty, line.variationId, reportError)) return false;
+    setCart((prev) => {
+      const index = prev.findIndex((item) => lineKeyOf(item) === key);
+      if (index < 0) return [...prev, { ...line, quantity }];
+      return prev.map((item, i) => i === index ? { ...item, quantity: item.quantity + quantity } : item);
+    });
+    return true;
+  };
+
+  const chooseProduct = (product, variation = null, quickAdd = false) => {
     if (!register.current) {
       toast.error('Open the cash register first');
       setOpenDlg(true);
       return;
     }
     const variations = Array.isArray(product.variations) ? product.variations : [];
-    const chosen = variation || (variations.length === 1 ? variations[0] : null);
     if (variations.length > 1 && !variation) {
-      setVarPick(product);
+      setVarPick({ product, quickAdd });
       return;
     }
-    const fields = catalogFieldsForOrderLine(product, chosen);
-    const rate = Number(fields.rate || product.rate || product.basePrice || product.effectivePrice || 0);
-    const lineKey = `${product.id}::${chosen?.id || ''}`;
-    setCart((prev) => {
-      const idx = prev.findIndex((c) => `${c.productId}::${c.variationId || ''}` === lineKey);
-      const nextQty = idx >= 0 ? prev[idx].quantity + 1 : 1;
-      if (!stockGuard(product, nextQty, chosen?.id || '')) return prev;
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = { ...next[idx], quantity: nextQty };
-        return next;
-      }
-      return [...prev, {
-        productId: product.id,
-        variationId: chosen?.id || '',
-        variationName: fields.variationName || '',
-        productType: product.productType,
-        trackInventory: tracksInventory(product),
-        name: fields.name || product.name,
-        rate,
-        quantity: 1,
-        size: fields.size || product.size || '',
-        material: fields.material || product.material || '',
-        sku: fields.sku || '',
-        image: chosen?.image || productImageSrc(product),
-      }];
-    });
+    const chosen = variation || variations[0] || null;
     setVarPick(null);
+    if (quickAdd) {
+      addToCart(product, chosen, 1);
+    } else {
+      changeQuantityDraft('');
+      setQuantitySelection({ product, variation: chosen, ...catalogLine(product, chosen) });
+      setCartDrawer(true);
+    }
+  };
+
+  const changeQuantityDraft = (value) => {
+    setQuantityDraft(value);
+    setQuantityError('');
+  };
+
+  const addSelectedQuantity = (quantity) => {
+    if (!quantitySelection) return;
+    const { product, variation } = quantitySelection;
+    if (addToCart(product, variation, quantity, setQuantityError)) {
+      changeQuantityDraft('');
+      setQuantitySelection(null);
+      setSearch('');
+      setCartDrawer(false);
+      productSearchRef.current?.focus();
+    } else {
+      quantityInputRef.current?.select();
+    }
   };
 
   const scanBarcodeIntoCart = (rawCode) => {
     if (posCfg.barcodeScan === false) return false;
     const hit = findProductByBarcode(products, rawCode);
     if (!hit) return false;
-    addToCart(hit.product, hit.variation);
+    chooseProduct(hit.product, hit.variation, true);
     setSearch('');
     return true;
   };
@@ -397,6 +475,8 @@ const POS = () => {
 
   const clearCart = () => {
     setCart([]);
+    setQuantitySelection(null);
+    changeQuantityDraft('');
     setDiscountValue('');
     setDiscountType('amount');
     setTaxPercent('');
@@ -420,7 +500,7 @@ const POS = () => {
         cart, customerId, discountType, discountValue, taxPercent, paymentMethod, waPhone,
       }));
       clearCart();
-      toast.success('Sale held — tap Hold to restore');
+      toast.success('Sale held. Choose Resume sale to continue.');
     } catch {
       toast.error('Could not hold sale');
     }
@@ -745,17 +825,18 @@ const POS = () => {
   return (
     <div className="erp-pos h-full min-h-0 flex flex-col bg-background text-ink" data-testid="pos-page">
       <header className="shrink-0 bg-[#241e1a] text-white" data-testid="pos-toolbar">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-3 sm:px-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ff6d00] text-[#241e1a]">
-              <ShoppingCart className="h-5 w-5" aria-hidden="true" />
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Button type="button" variant="ghost" size="sm" className="shrink-0 gap-1 px-1.5 text-white hover:bg-white/15 hover:text-white"
+              onClick={() => navigate('/overview')} data-testid="pos-back">
+              <ArrowLeft className="h-4 w-4" /> Back
+            </Button>
             <div>
               <h1 className="font-display text-xl font-bold leading-tight">Point of sale</h1>
               <p className="text-xs font-medium text-white/70">{cashier} <span className="hidden sm:inline">· {dateLabel}</span></p>
             </div>
           </div>
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2 sm:gap-3">
             <div className="hidden items-center gap-1 text-xs text-white/70 md:flex">
               <Clock className="h-3.5 w-3.5" aria-hidden="true" />{clockLabel}
             </div>
@@ -768,6 +849,11 @@ const POS = () => {
                 <Unlock className="h-4 w-4" />Open register
               </Button>
             )}
+            <Button type="button" size="sm" variant="outline"
+              className="ml-auto whitespace-nowrap border-white/40 bg-white/10 px-2 text-white hover:bg-white hover:text-ink"
+              disabled={stampBusy} onClick={() => stampInputRef.current?.click()} data-testid="pos-stamp-receipt">
+              <FileUp className="h-4 w-4" /> {stampBusy ? 'Stamping…' : 'Stamp PDF'}
+            </Button>
           </div>
         </div>
         <div className="flex items-center gap-1.5 overflow-x-auto border-t border-white/10 px-3 py-1.5 sm:px-5">
@@ -796,14 +882,15 @@ const POS = () => {
           data-testid="pos-stamp-file" onChange={(e) => stampUploadedReceipt(e.target.files?.[0])} />
       </header>
 
-      <div className="min-h-0 flex-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(330px,390px)]">
-        <section className="relative flex min-h-0 min-w-0 flex-col gap-3 bg-[#f8f4ef] px-3 py-4 sm:px-5" aria-labelledby="pos-catalog-heading">
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(330px,365px)]">
+        <section className="relative flex min-h-0 min-w-0 flex-col gap-2 bg-[#f8f4ef] px-3 py-2" aria-labelledby="pos-catalog-heading">
           <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <h2 id="pos-catalog-heading" className="font-display text-xl font-bold">Product catalog</h2>
             <div className="relative w-full sm:max-w-md">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-stone-500" aria-hidden="true" />
               <Input
-                className="pl-10 h-11 bg-white border-stone-300 rounded-xl"
+                ref={productSearchRef}
+                className="h-9 rounded-lg border-stone-300 bg-white pl-10"
                 placeholder={posCfg.barcodeScan !== false ? 'Search products or scan barcode' : 'Search products'}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -813,6 +900,11 @@ const POS = () => {
                   if (!code) return;
                   if (scanBarcodeIntoCart(code)) {
                     e.preventDefault();
+                    return;
+                  }
+                  if (filtered.length === 1) {
+                    e.preventDefault();
+                    chooseProduct(filtered[0]);
                   }
                 }}
                 aria-label="Search products or scan barcode"
@@ -871,13 +963,13 @@ const POS = () => {
             {!filtered.length ? (
               <div className="h-full min-h-[240px] flex flex-col items-center justify-center text-slate-400 border border-dashed rounded-2xl bg-white">
                 <Package className="h-8 w-8 mb-2" />
-                <p>No products in this category</p>
+                <p>{search.trim() ? 'No matching products' : 'No products in this category'}</p>
                 <Button size="sm" className="mt-3 text-white" style={{ backgroundColor: accent }} onClick={() => navigate('/warehouse/products?new=1')}>
                   <PackagePlus className="h-4 w-4 mr-1" />Add product
                 </Button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                 {filtered.map((p) => {
                   const img = productImageSrc(p);
                   const service = isServiceItem(p);
@@ -887,15 +979,19 @@ const POS = () => {
                   return (
                     <div
                       key={p.id}
-                      className="min-w-0 overflow-hidden rounded-xl border border-stone-200 bg-white text-left transition-shadow hover:border-orange-300 hover:shadow-md"
+                      className={`min-w-0 overflow-hidden rounded-lg border bg-white text-left transition-shadow hover:border-orange-400 hover:shadow-sm
+                        ${quantitySelection?.productId === p.id ? 'border-primary ring-1 ring-primary/40' : 'border-stone-200'}`}
                       data-testid={`pos-product-${p.id}`}
                     >
                       <button
                         type="button"
-                        onClick={() => (outOfStock ? toast.error(`POS sale cannot proceed — ${p.name} has 0 stock. Book an order instead.`) : addToCart(p))}
+                        onClick={() => (outOfStock ? toast.error(`POS sale cannot proceed — ${p.name} has 0 stock. Book an order instead.`) : chooseProduct(p))}
                         className="w-full text-left"
+                        aria-label={`Select ${p.name}`}
+                        aria-pressed={quantitySelection?.productId === p.id}
+                        data-testid={`pos-select-product-${p.id}`}
                       >
-                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#f2ece5]">
+                        <div className="relative aspect-[16/9] max-h-32 w-full overflow-hidden bg-[#f2ece5]">
                           {img ? (
                             <img src={img} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
                           ) : (
@@ -914,9 +1010,9 @@ const POS = () => {
                             </span>
                           ) : null}
                         </div>
-                        <div className="px-3 pt-2">
-                          <p className="text-[13px] font-semibold leading-snug line-clamp-2 min-h-[2.4rem]">{p.name}</p>
-                          <p className="text-sm font-black mt-1" style={{ color: accent }}>{formatCurrency(p.rate || p.basePrice || p.effectivePrice)}</p>
+                        <div className="px-2.5 pt-1.5">
+                          <p className="line-clamp-2 min-h-8 text-[13px] font-semibold leading-tight">{p.name}</p>
+                          <p className="text-sm font-bold" style={{ color: accent }}>{formatCurrency(p.rate || p.basePrice || p.effectivePrice)}</p>
                         </div>
                       </button>
                       <div className="px-2 pb-2 pt-2">
@@ -947,7 +1043,7 @@ const POS = () => {
                               size="icon"
                               className="h-9 w-9 shrink-0 text-white"
                               style={{ backgroundColor: accent }}
-                              onClick={() => addToCart(p)}
+                              onClick={() => chooseProduct(p, null, true)}
                               data-testid={`pos-qty-plus-${p.id}`}
                             >
                               <Plus className="h-4 w-4" />
@@ -958,10 +1054,10 @@ const POS = () => {
                             type="button"
                             className="w-full h-9 text-white font-bold rounded-xl"
                             style={{ backgroundColor: accent }}
-                            onClick={() => addToCart(p)}
+                            onClick={() => chooseProduct(p, null, true)}
                             data-testid={`pos-qty-add-${p.id}`}
                           >
-                            <Plus className="h-4 w-4 mr-1" />Add
+                            <Plus className="h-4 w-4" />Add 1
                           </Button>
                         )}
                       </div>
@@ -990,152 +1086,263 @@ const POS = () => {
           data-testid="pos-sale-panel"
           aria-labelledby="pos-current-sale-heading"
         >
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-stone-200 bg-white px-4 py-3">
-            <div>
-              <h2 id="pos-current-sale-heading" className="font-display text-lg font-bold">Current sale</h2>
-              <p className="text-xs text-stone-600">{cartQuantity} {cartQuantity === 1 ? 'item' : 'items'}</p>
+          <div className="shrink-0 border-b border-stone-200 px-3 py-2">
+            <div className="mb-1.5 flex items-center justify-between gap-1">
+              <h2 id="pos-current-sale-heading" className="font-display text-base font-bold">Current sale</h2>
+              <Button size="icon" variant="ghost" className="ml-auto h-8 w-8 lg:hidden" onClick={() => setCartDrawer(false)} aria-label="Close cart">
+                <X className="h-4 w-4" />
+              </Button>
+              <Button size="sm" variant="ghost" className="h-7 px-1.5" onClick={() => window.open(`${window.location.origin}/customers?new=1`, '_blank')}>
+                <UserPlus className="h-3.5 w-3.5" />New customer
+              </Button>
             </div>
-            <Button size="icon" variant="ghost" className="ml-auto h-8 w-8 lg:hidden" onClick={() => setCartDrawer(false)} aria-label="Close cart">
-              <X className="h-4 w-4" />
-            </Button>
-            <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => window.open(`${window.location.origin}/customers?new=1`, '_blank')}>
-              <UserPlus className="h-3.5 w-3.5 mr-1" />Customer
-            </Button>
-          </div>
-
-          <div className="px-4 py-3 border-b space-y-2">
-            <div className="rounded-lg border border-stone-200 bg-[#f8f4ef] px-3 py-2 text-sm">
-              <span className="font-semibold">{selectedCustomer?.name || 'Walk-in'}</span>
-              {selectedCustomer?.phone ? <span className="text-slate-500"> · {selectedCustomer.phone}</span> : null}
-            </div>
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+            <div className="relative" onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setCustomerListOpen(false);
+            }}>
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-stone-500" aria-hidden="true" />
               <Input
-                className="pl-8 h-9 text-sm"
-                placeholder="Search customer name or phone…"
+                className="h-9 pl-8 text-sm"
+                placeholder="Search customer name or phone"
                 value={customerQuery}
+                role="combobox"
+                aria-label="Search customer"
+                aria-expanded={customerListOpen}
+                aria-autocomplete="list"
+                aria-controls={customerListOpen ? 'pos-customer-options' : undefined}
+                aria-activedescendant={customerListOpen && filteredCustomers[activeCustomerIndex]
+                  ? `pos-customer-option-${activeCustomerIndex}` : undefined}
+                autoComplete="off"
                 data-testid="pos-customer-select"
                 onFocus={() => setCustomerListOpen(true)}
-                onChange={(e) => { setCustomerQuery(e.target.value); setCustomerListOpen(true); }}
-                onBlur={() => setTimeout(() => setCustomerListOpen(false), 150)}
+                onChange={(event) => {
+                  setCustomerQuery(event.target.value);
+                  setActiveCustomerIndex(-1);
+                  setCustomerListOpen(true);
+                }}
+                onKeyDown={handleCustomerKeys}
               />
               {customerListOpen && (
-                <div className="absolute z-40 mt-1 w-full rounded-lg border bg-white shadow-lg max-h-48 overflow-y-auto">
-                  <button
-                    type="button"
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-orange-50 border-b font-medium"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => { setCustomerId(WALK_IN.id); setCustomerQuery(''); setCustomerListOpen(false); }}
-                  >
-                    Walk-in
-                  </button>
-                  {filteredCustomers.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-orange-50 border-b last:border-0"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => { setCustomerId(c.id); setCustomerQuery(''); setCustomerListOpen(false); }}
-                    >
-                      <span className="font-medium">{c.name || 'Customer'}</span>
-                      {c.phone ? <span className="text-slate-500"> · {c.phone}</span> : null}
+                <div id="pos-customer-options" role="listbox" aria-label="Customers"
+                  className="absolute z-40 mt-1 max-h-48 w-full overflow-y-auto rounded-lg border bg-white shadow-lg">
+                  {filteredCustomers.map((customer, index) => (
+                    <button key={customer.id} type="button" tabIndex={-1} role="option"
+                      id={`pos-customer-option-${index}`} aria-selected={index === activeCustomerIndex}
+                      className={`w-full border-b px-2.5 py-1.5 text-left text-sm last:border-0 hover:bg-orange-50
+                        ${index === activeCustomerIndex ? 'bg-orange-50' : ''}`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => selectCustomer(customer)}>
+                      <span className="font-medium">{customer.name || 'Customer'}</span>
+                      {customer.phone && <span className="text-stone-600"> · {customer.phone}</span>}
                     </button>
                   ))}
+                  {!filteredCustomers.length && <p className="px-2.5 py-2 text-xs text-stone-600">No matching customers</p>}
                 </div>
               )}
             </div>
+            <p className="mt-1 truncate text-xs text-stone-600" data-testid="pos-selected-customer">
+              <span className="font-semibold">{selectedCustomer?.name || 'Walk-in'}</span>
+              {selectedCustomer?.phone && <span> · {selectedCustomer.phone}</span>}
+            </p>
           </div>
 
-          <div className="flex-1 min-h-[160px] overflow-y-auto px-3 py-2 space-y-2">
-            {!cart.length ? (
-              <p className="p-8 text-center text-slate-400 text-sm">Tap a product to add</p>
-            ) : (
-              <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={handleCartDragEnd}>
-                <SortableContext items={cart.map((item) => lineKeyOf(item))} strategy={verticalListSortingStrategy}>
-                  {cart.map((item, i) => (
-                    <SortableCartLine key={lineKeyOf(item)} id={lineKeyOf(item)} index={i} item={item}>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start gap-2">
-                          {item.image ? (
-                            <img src={item.image} alt="" className="h-12 w-12 rounded-lg object-cover bg-slate-100 shrink-0" />
-                          ) : (
-                            <div className="h-12 w-12 rounded-lg bg-slate-100 flex items-center justify-center shrink-0">
-                              <Package className="h-4 w-4 text-slate-400" />
+          <POSQuantityPad selection={quantitySelection} value={quantityDraft} onChange={changeQuantityDraft}
+            onAdd={addSelectedQuantity} inputRef={quantityInputRef} disabled={!registerOpen || checkingOut} error={quantityError} />
+
+          <div className="flex min-h-[7rem] flex-1 flex-col overflow-y-auto">
+            <div className="max-h-32 shrink-0 space-y-1.5 overflow-y-auto border-b border-stone-200 px-3 py-2">
+              <h3 className="mb-1 text-sm font-semibold">Cart <span className="text-xs font-medium text-stone-600">· {cartQuantity} {cartQuantity === 1 ? 'item' : 'items'}</span></h3>
+              {!cart.length ? (
+                <p className="text-xs text-stone-600">Cart is empty</p>
+              ) : (
+                <DndContext sensors={dndSensors} collisionDetection={closestCenter} onDragEnd={handleCartDragEnd}>
+                  <SortableContext items={cart.map((item) => lineKeyOf(item))} strategy={verticalListSortingStrategy}>
+                    {cart.map((item, i) => (
+                      <SortableCartLine key={lineKeyOf(item)} id={lineKeyOf(item)} index={i} item={item}>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-start gap-2">
+                            {item.image ? (
+                              <img src={item.image} alt="" className="h-8 w-8 shrink-0 rounded-md bg-stone-100 object-cover" />
+                            ) : (
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-stone-100">
+                                <Package className="h-4 w-4 text-slate-400" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold leading-snug text-sm">{item.name}</p>
+                              {item.variationName ? <p className="text-[11px] text-slate-500">{item.variationName}</p> : null}
+                              <p className="text-[11px] text-slate-500">{formatCurrency(item.rate)} each</p>
                             </div>
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <p className="font-semibold leading-snug text-sm">{item.name}</p>
-                            {item.variationName ? <p className="text-[11px] text-slate-500">{item.variationName}</p> : null}
-                            <p className="text-[11px] text-slate-500">{formatCurrency(item.rate)} each</p>
+                            <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" onClick={() => removeCartLine(item)}>
+                              <Trash2 className="h-3.5 w-3.5 text-red-500" />
+                            </Button>
                           </div>
-                          <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" onClick={() => removeCartLine(item)}>
-                            <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                          </Button>
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="outline"
+                              className="h-8 w-8 shrink-0 font-bold"
+                              onClick={() => updateQty(item, -1)}
+                              data-testid={`pos-cart-minus-${item.productId}`}
+                            >
+                              <Minus className="h-4 w-4" />
+                            </Button>
+                            <Input
+                              type="number"
+                              min="1"
+                              value={item.quantity}
+                              onChange={(e) => setQtyManual(item, e.target.value)}
+                              className="h-8 w-14 px-1 text-center text-sm font-bold"
+                              data-testid={`pos-cart-qty-${item.productId}`}
+                            />
+                            <Button
+                              type="button"
+                              size="icon"
+                              className="h-8 w-8 shrink-0 text-white"
+                              style={{ backgroundColor: accent }}
+                              onClick={() => updateQty(item, 1)}
+                              data-testid={`pos-cart-plus-${item.productId}`}
+                            >
+                              <Plus className="h-4 w-4" />
+                            </Button>
+                            <span className="ml-auto text-sm font-black" style={{ color: accent }}>{formatCurrency(item.quantity * item.rate)}</span>
+                          </div>
                         </div>
-                        <div className="mt-2 flex items-center gap-2">
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="outline"
-                            className="h-10 w-10 shrink-0 font-black"
-                            onClick={() => updateQty(item, -1)}
-                            data-testid={`pos-cart-minus-${item.productId}`}
-                          >
-                            <Minus className="h-4 w-4" />
-                          </Button>
-                          <Input
-                            type="number"
-                            min="1"
-                            value={item.quantity}
-                            onChange={(e) => setQtyManual(item, e.target.value)}
-                            className="h-10 w-16 text-center text-base font-black px-1"
-                            data-testid={`pos-cart-qty-${item.productId}`}
-                          />
-                          <Button
-                            type="button"
-                            size="icon"
-                            className="h-10 w-10 shrink-0 text-white"
-                            style={{ backgroundColor: accent }}
-                            onClick={() => updateQty(item, 1)}
-                            data-testid={`pos-cart-plus-${item.productId}`}
-                          >
-                            <Plus className="h-4 w-4" />
-                          </Button>
-                          <span className="ml-auto text-sm font-black" style={{ color: accent }}>{formatCurrency(item.quantity * item.rate)}</span>
-                        </div>
+                      </SortableCartLine>
+                    ))}
+                  </SortableContext>
+                </DndContext>
+              )}
+            </div>
+
+            <section className="min-h-24 flex-1 space-y-2 overflow-y-auto px-3 py-2" aria-label="Payment details" data-testid="pos-tender-glass">
+              <h3 className="text-sm font-semibold">Payment</h3>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { key: 'Cash', icon: Banknote, label: 'Cash' },
+                  { key: 'Card', icon: CreditCard, label: 'Card' },
+                  { key: 'Bank Transfer', icon: Building2, label: 'Bank' },
+                ].map((m) => (
+                  <button
+                    key={m.key}
+                    type="button"
+                    onClick={() => setPaymentMethod(m.key)}
+                    aria-pressed={paymentMethod === m.key}
+                    className={`flex h-10 items-center justify-center gap-1 rounded-lg border text-xs font-semibold focus-visible:ring-2 focus-visible:ring-primary ${paymentMethod === m.key ? 'border-transparent text-white' : 'border-stone-200 bg-white text-stone-700'}`}
+                    style={paymentMethod === m.key ? { backgroundColor: accent } : undefined}
+                  >
+                    <m.icon className="h-3.5 w-3.5" />{m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <Label htmlFor="pos-tender-amount" className="text-[11px] text-slate-500">Customer paid</Label>
+                <Input
+                  id="pos-tender-amount"
+                  type="number"
+                  min="0"
+                  value={receivedAmount}
+                  onChange={(e) => setReceivedAmount(e.target.value)}
+                  className="h-8 bg-white font-bold"
+                  placeholder={String(payable || 0)}
+                  data-testid="pos-received"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1">
+                <Button type="button" size="sm" variant="outline" className="h-7 text-[11px] bg-white/70" onClick={() => setTender(payable)}>
+                  Exact
+                </Button>
+                {[500, 1000, 5000, 10000].map((n) => (
+                  <Button key={n} type="button" size="sm" variant="outline" className="h-7 text-[11px] bg-white/70" onClick={() => setTender(n)}>
+                    {n >= 1000 ? `${n / 1000}k` : n}
+                  </Button>
+                ))}
+                <Button type="button" size="sm" variant="outline" className="h-7 text-[11px] bg-white/70" onClick={() => addTender(100)}>
+                  +100
+                </Button>
+              </div>
+
+              <details className="rounded-md border border-stone-200 bg-[#fbf8f4]">
+                <summary className="flex cursor-pointer list-none items-center justify-between px-2 py-1.5 text-xs font-semibold">
+                  Discount and tax <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                </summary>
+                <div className="space-y-2 border-t border-stone-200 px-2 py-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <Label htmlFor="pos-discount" className="text-[11px] text-slate-500">Discount</Label>
+                      <div className="flex gap-1 mt-1">
+                        <Button size="sm" variant={discountType === 'amount' ? 'default' : 'outline'} className={`h-8 ${discountType === 'amount' ? 'text-white' : ''}`} style={discountType === 'amount' ? { backgroundColor: accent } : undefined} onClick={() => setDiscountType('amount')}>Rs</Button>
+                        <Button size="sm" variant={discountType === 'percent' ? 'default' : 'outline'} className={`h-8 ${discountType === 'percent' ? 'text-white' : ''}`} style={discountType === 'percent' ? { backgroundColor: accent } : undefined} onClick={() => setDiscountType('percent')}>%</Button>
+                        <Input id="pos-discount" type="number" min="0" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} className="h-8" placeholder="0" />
                       </div>
-                    </SortableCartLine>
-                  ))}
-                </SortableContext>
-              </DndContext>
-            )}
-          </div>
-
-          <div
-            className="m-3 mt-2 shrink-0 space-y-3 rounded-xl border border-stone-200 bg-[#fbf8f4] p-3"
-            data-testid="pos-tender-glass"
-          >
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <Label className="text-[11px] text-slate-500">Discount</Label>
-                <div className="flex gap-1 mt-1">
-                  <Button size="sm" variant={discountType === 'amount' ? 'default' : 'outline'} className={`h-8 ${discountType === 'amount' ? 'text-white' : ''}`} style={discountType === 'amount' ? { backgroundColor: accent } : undefined} onClick={() => setDiscountType('amount')}>Rs</Button>
-                  <Button size="sm" variant={discountType === 'percent' ? 'default' : 'outline'} className={`h-8 ${discountType === 'percent' ? 'text-white' : ''}`} style={discountType === 'percent' ? { backgroundColor: accent } : undefined} onClick={() => setDiscountType('percent')}>%</Button>
-                  <Input type="number" min="0" value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} className="h-8" placeholder="0" />
+                    </div>
+                    <div>
+                      <Label htmlFor="pos-tax" className="text-[11px] text-slate-500">Tax %</Label>
+                      <Input id="pos-tax" type="number" min="0" value={taxPercent} onChange={(e) => setTaxPercent(e.target.value)} className="h-8 mt-1" placeholder="0" />
+                    </div>
+                  </div>
+                  <div className="space-y-1 text-sm">
+                    <div className="flex justify-between text-slate-500"><span>Subtotal</span><span>{formatCurrency(subtotal)}</span></div>
+                    <div className="flex justify-between text-slate-500"><span>Discount</span><span>-{formatCurrency(discountAmount)}</span></div>
+                    <div className="flex justify-between text-slate-500"><span>Tax</span><span>{formatCurrency(taxAmount)}</span></div>
+                  </div>
                 </div>
-              </div>
-              <div>
-                <Label className="text-[11px] text-slate-500">Tax %</Label>
-                <Input type="number" min="0" value={taxPercent} onChange={(e) => setTaxPercent(e.target.value)} className="h-8 mt-1" placeholder="0" />
-              </div>
-            </div>
-            <div className="space-y-1 text-sm">
-              <div className="flex justify-between text-slate-500"><span>Subtotal</span><span>{formatCurrency(subtotal)}</span></div>
-              <div className="flex justify-between text-slate-500"><span>Discount</span><span>-{formatCurrency(discountAmount)}</span></div>
-              <div className="flex justify-between text-slate-500"><span>Tax</span><span>{formatCurrency(taxAmount)}</span></div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#241e1a] px-3 py-3 text-white" data-testid="pos-pay-breakdown">
+              </details>
+              <details className="rounded-md border border-stone-200 bg-[#fbf8f4]">
+                <summary className="flex cursor-pointer list-none items-center justify-between px-2 py-1.5 text-xs font-semibold">
+                  Receipt options <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                </summary>
+                <div className="space-y-2 border-t border-stone-200 px-2 py-2">
+                  <Input className="h-8 bg-white/80" placeholder="WhatsApp number" value={waPhone} onChange={(e) => setWaPhone(e.target.value)} />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Button
+                      variant="outline"
+                      className="h-9 rounded-xl font-semibold bg-white/70"
+                      disabled={!lastSale}
+                      onClick={() => printReceipt(lastSale)}
+                      data-testid="pos-reprint-cart"
+                    >
+                      <RotateCcw className="h-4 w-4 mr-1" />Reprint
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-9 rounded-xl font-semibold bg-white/70"
+                      disabled={!lastSale}
+                      onClick={() => lastSale && sendPosWhatsApp(lastSale)}
+                    >
+                      <WhatsAppIcon className="h-3.5 w-3.5 mr-1" />WhatsApp
+                    </Button>
+                  </div>
+                </div>
+              </details>
+              {lastSale ? (
+                <div
+                  className="rounded-xl px-3 py-2 text-[11px] leading-snug"
+                  data-testid="pos-last-change"
+                  style={{
+                    background: 'linear-gradient(180deg, rgba(16,185,129,0.12), rgba(255,255,255,0.5))',
+                    border: '1px solid rgba(16,185,129,0.2)',
+                    boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.8)',
+                  }}
+                >
+                  <p className="font-bold text-emerald-800 inline-flex items-center gap-1">
+                    <Coins className="h-3 w-3" />Last sale {lastSale.orderId || ''}
+                  </p>
+                  <p className="text-slate-600">
+                    Paid {formatCurrency(lastSale.receivedAmount ?? lastSale.totalAmount)} · bill {formatCurrency(lastSale.totalAmount)}
+                    {' · '}
+                    <span className="font-black text-emerald-800 inline-flex items-center gap-0.5">
+                      <ArrowDownLeft className="h-3 w-3" />
+                      change {formatCurrency(lastSale.changeBack ?? 0)}
+                    </span>
+                  </p>
+                </div>
+              ) : null}
+            </section>
+          </div>
+          <div className="sticky bottom-0 z-10 shrink-0 space-y-1.5 border-t border-stone-200 bg-white px-3 py-2">
+            <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#241e1a] px-2.5 py-1.5 text-white" data-testid="pos-pay-breakdown">
               <div>
                 <p className="text-xs text-white/70">Payable</p>
                 <p className="break-words text-sm font-bold text-orange-300" data-testid="pos-payable">{formatCurrency(payable)}</p>
@@ -1151,121 +1358,8 @@ const POS = () => {
                 </p>
               </div>
             </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              {[
-                { key: 'Cash', icon: Banknote, label: 'Cash' },
-                { key: 'Card', icon: CreditCard, label: 'Card' },
-                { key: 'Bank Transfer', icon: Building2, label: 'Bank' },
-              ].map((m) => (
-                <button
-                  key={m.key}
-                  type="button"
-                  onClick={() => setPaymentMethod(m.key)}
-                  aria-pressed={paymentMethod === m.key}
-                  className={`flex h-10 items-center justify-center gap-1 rounded-lg border text-xs font-semibold focus-visible:ring-2 focus-visible:ring-primary ${paymentMethod === m.key ? 'border-transparent text-white' : 'border-stone-200 bg-white text-stone-700'}`}
-                  style={paymentMethod === m.key ? { backgroundColor: accent } : undefined}
-                >
-                  <m.icon className="h-3.5 w-3.5" />{m.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <Label htmlFor="pos-tender-amount" className="text-[11px] text-slate-500">Customer paid</Label>
-                <Input
-                  id="pos-tender-amount"
-                  type="number"
-                  min="0"
-                  value={receivedAmount}
-                  onChange={(e) => setReceivedAmount(e.target.value)}
-                  className="h-9 bg-white/80 font-bold"
-                  placeholder={String(payable || 0)}
-                  data-testid="pos-received"
-                />
-              </div>
-              <div>
-                <Label htmlFor="pos-tender-change" className="text-[11px] text-slate-500">{isShortPay ? 'Still due' : 'Change to give'}</Label>
-                <Input
-                  id="pos-tender-change"
-                  className={`h-9 font-black ${isShortPay ? 'bg-rose-50 text-rose-800' : 'bg-emerald-50 text-emerald-800'}`}
-                  value={formatCurrency(isShortPay ? dueLeft : changeBack)}
-                  disabled
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              <Button type="button" size="sm" variant="outline" className="h-7 text-[11px] bg-white/70" onClick={() => setTender(payable)}>
-                Exact
-              </Button>
-              {[500, 1000, 5000, 10000].map((n) => (
-                <Button key={n} type="button" size="sm" variant="outline" className="h-7 text-[11px] bg-white/70" onClick={() => setTender(n)}>
-                  {n >= 1000 ? `${n / 1000}k` : n}
-                </Button>
-              ))}
-              <Button type="button" size="sm" variant="outline" className="h-7 text-[11px] bg-white/70" onClick={() => addTender(100)}>
-                +100
-              </Button>
-            </div>
-
-            <Input className="h-8 bg-white/80" placeholder="WhatsApp number" value={waPhone} onChange={(e) => setWaPhone(e.target.value)} />
-            <div className="grid grid-cols-2 gap-1.5">
-              <Button
-                variant="outline"
-                className="h-9 rounded-xl font-semibold bg-white/70"
-                disabled={!lastSale}
-                onClick={() => printReceipt(lastSale)}
-                data-testid="pos-reprint-cart"
-              >
-                <RotateCcw className="h-4 w-4 mr-1" />Reprint
-              </Button>
-              <Button
-                variant="outline"
-                className="h-9 rounded-xl font-semibold bg-white/70"
-                disabled={!lastSale}
-                onClick={() => lastSale && sendPosWhatsApp(lastSale)}
-              >
-                <WhatsAppIcon className="h-3.5 w-3.5 mr-1" />WhatsApp
-              </Button>
-            </div>
             <Button
-              type="button"
-              variant="outline"
-              className="w-full h-9 rounded-xl font-semibold bg-white/70"
-              disabled={stampBusy}
-              onClick={() => stampInputRef.current?.click()}
-              data-testid="pos-stamp-cart"
-            >
-              <FileUp className="h-4 w-4 mr-1" />{stampBusy ? 'Stamping…' : 'Stamp PDF + WR'}
-            </Button>
-            {lastSale ? (
-              <div
-                className="rounded-xl px-3 py-2 text-[11px] leading-snug"
-                data-testid="pos-last-change"
-                style={{
-                  background: 'linear-gradient(180deg, rgba(16,185,129,0.12), rgba(255,255,255,0.5))',
-                  border: '1px solid rgba(16,185,129,0.2)',
-                  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.8)',
-                }}
-              >
-                <p className="font-bold text-emerald-800 inline-flex items-center gap-1">
-                  <Coins className="h-3 w-3" />Last sale {lastSale.orderId || ''}
-                </p>
-                <p className="text-slate-600">
-                  Paid {formatCurrency(lastSale.receivedAmount ?? lastSale.totalAmount)} · bill {formatCurrency(lastSale.totalAmount)}
-                  {' · '}
-                  <span className="font-black text-emerald-800 inline-flex items-center gap-0.5">
-                    <ArrowDownLeft className="h-3 w-3" />
-                    change {formatCurrency(lastSale.changeBack ?? 0)}
-                  </span>
-                </p>
-              </div>
-            ) : null}
-          </div>
-          <div className="sticky bottom-0 z-10 mt-auto shrink-0 border-t border-stone-200 bg-white px-4 py-2.5">
-            <Button
-              className="h-11 w-full rounded-lg text-sm font-bold text-white"
+              className="h-9 w-full rounded-lg text-sm font-bold text-white"
               style={{ backgroundColor: accent }}
               disabled={checkingOut || !cart.length || !registerOpen}
               onClick={checkout}
@@ -1282,9 +1376,6 @@ const POS = () => {
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           <Button variant="ghost" size="sm" className="shrink-0" disabled={!lastSale} onClick={() => printReceipt(lastSale)} data-testid="pos-reprint-footer">
             <Printer className="h-4 w-4" />Reprint
-          </Button>
-          <Button variant="ghost" size="sm" className="shrink-0" disabled={stampBusy} onClick={() => stampInputRef.current?.click()} data-testid="pos-stamp-receipt">
-            <FileUp className="h-4 w-4" />Stamp PDF
           </Button>
           <Button variant="ghost" size="sm" className="shrink-0" disabled={!lastSale} onClick={convertLastToInvoice}>
             <Quote className="h-4 w-4" />Invoice
@@ -1410,19 +1501,24 @@ const POS = () => {
         </DialogContent>
       </Dialog>
       <Dialog open={!!varPick} onOpenChange={(open) => { if (!open) setVarPick(null); }}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md" onCloseAutoFocus={(event) => {
+          if (quantitySelection) {
+            event.preventDefault();
+            quantityInputRef.current?.focus();
+          }
+        }}>
           <DialogHeader>
             <DialogTitle>Choose variation</DialogTitle>
-            <DialogDescription>{varPick?.name}</DialogDescription>
+            <DialogDescription>{varPick?.product.name}</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            {(varPick?.variations || []).map((v) => (
+            {(varPick?.product.variations || []).map((v) => (
               <Button
                 key={v.id}
                 type="button"
                 variant="outline"
                 className="w-full justify-between"
-                onClick={() => addToCart(varPick, v)}
+                onClick={() => chooseProduct(varPick.product, v, varPick.quickAdd)}
               >
                 <span>{v.name || [v.size, v.color, v.material].filter(Boolean).join(' / ') || 'Variation'}</span>
                 <span>{v.price ? formatCurrency(v.price) : 'Base price'}</span>

@@ -42,12 +42,15 @@ import CustomerPortal from '@/components/modules/portal/CustomerPortal';
 import Tasks from '@/components/modules/tasks/Tasks';
 import Acknowledgments from '@/components/modules/acknowledgments/Acknowledgments';
 import { LiveOrdersProvider } from '@/context/LiveOrdersContext';
+import { isPosRoute } from '@/utils/posWindow';
 
 /**
  * App shell (Brand + Auth) only mounts for protected routes.
  * Login is OUTSIDE — stops provider/API/401 remount loops on the login screen.
  */
 function AuthenticatedApp() {
+  const { pathname } = useLocation();
+  const isPos = isPosRoute(pathname);
   return (
     <BrandProvider>
       <AuthProvider>
@@ -57,7 +60,9 @@ function AuthenticatedApp() {
               <MainLayout />
             </LiveOrdersProvider>
           </ProtectedRoute>
-          <Toaster position="top-right" richColors closeButton />
+          <Toaster position="top-right" richColors closeButton
+            offset={isPos ? { top: '10.75rem' } : undefined}
+            mobileOffset={isPos ? { top: '11.5rem' } : undefined} />
         </NotificationProvider>
       </AuthProvider>
     </BrandProvider>
