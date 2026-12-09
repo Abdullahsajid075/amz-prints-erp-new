@@ -155,12 +155,15 @@ jobs:
           report(f"Window {start.isoformat()} to {end.isoformat()}.")
           if not payload["result"]:
               report("No gateway events were returned.")
+          traffic = []
           for row in payload["result"]:
               label = row.get("category")
               if label not in allowed:
                   continue
               values = [int(row.get(key) or 0) for key in ("requests", "errors", "size_reported", "header_bytes")]
-              report(f"{label} | requests {values[0]} | errors {values[1]} | size headers {values[2]} | header bytes {values[3]}")
+              traffic.append(f"{label}: {values[0]} requests, {values[1]} errors, {values[2]} size headers, {values[3]} header bytes")
+          if traffic:
+              report(" / ".join(traffic))
 
           samples = {
               "Products": "select * from public.products order by created_at desc limit 1000",
@@ -182,10 +185,9 @@ jobs:
           try:
               with urlopen(size_request, timeout=30) as response:
                   sizes = json.load(response)
-              for sample in sizes:
-                  label = sample.get("name")
-                  if label in samples:
-                      report(f"{label} | full-list sample {int(sample['rows'])} rows | uncompressed JSON {int(sample['json_bytes'])} bytes")
+              summary = [f"{item['name']}: {int(item['rows'])} rows, {int(item['json_bytes'])} uncompressed JSON bytes"
+                         for item in sizes if item.get("name") in samples]
+              report("Full-list estimates: " + " / ".join(summary))
           except (HTTPError, URLError, ValueError, TypeError, KeyError, AttributeError):
               report("Database did not return the aggregate list sizes.")
           PY
