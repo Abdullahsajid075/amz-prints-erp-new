@@ -161,6 +161,33 @@ jobs:
                   continue
               values = [int(row.get(key) or 0) for key in ("requests", "errors", "size_reported", "header_bytes")]
               report(f"{label} | requests {values[0]} | errors {values[1]} | size headers {values[2]} | header bytes {values[3]}")
+
+          samples = {
+              "Products": "select * from public.products order by created_at desc limit 1000",
+              "Settings": "select key, value from public.settings limit 1000",
+              "Invoices": "select * from public.invoices order by created_at desc limit 1000",
+              "Purchases": "select * from public.purchases order by created_at desc limit 1000",
+              "Orders": "select * from public.orders order by created_at desc limit 1000",
+              "Users": "select id, username, email, name, role, status, permissions from public.users limit 1000",
+          }
+          size_query = " UNION ALL ".join(
+              f"SELECT '{label}' AS name, count(*) AS rows, "
+              f"coalesce(sum(octet_length(row_to_json(sample)::text)), 0) AS json_bytes "
+              f"FROM ({query}) AS sample"
+              for label, query in samples.items()
+          )
+          size_request = Request(f"https://api.supabase.com/v1/projects/{project}/database/query",
+                                 data=json.dumps({"query": size_query, "read_only": True}).encode(),
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+          try:
+              with urlopen(size_request, timeout=30) as response:
+                  sizes = json.load(response)
+              for sample in sizes:
+                  label = sample.get("name")
+                  if label in samples:
+                      report(f"{label} | full-list sample {int(sample['rows'])} rows | uncompressed JSON {int(sample['json_bytes'])} bytes")
+          except (HTTPError, URLError, ValueError, TypeError, KeyError, AttributeError):
+              report("Database did not return the aggregate list sizes.")
           PY
       - name: Check Hostinger deployment settings
         if: inputs.operation == 'hostinger-check'
