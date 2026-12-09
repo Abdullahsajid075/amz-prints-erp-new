@@ -11,8 +11,7 @@ function escapeHtml(value) {
 }
 
 /**
- * Colour 80mm POS-printer slip for a booked order.
- * Tracking + website/verify QRs. No rates, totals, or payment.
+ * 80mm thermal slip for a booked order, with optional advance payment details.
  */
 export async function printOrderBookSlip(order = {}, { company = {}, includePayment = false } = {}) {
   const website = slipWebsiteUrl(company);
@@ -57,51 +56,43 @@ export async function printOrderBookSlip(order = {}, { company = {}, includePaym
         font-family: Arial, Helvetica, sans-serif;
         width: 72mm;
         margin: 0 auto;
-        color: #0b1b33;
+        color: #111;
         font-size: 13px;
         background: #fff;
       }
-      .hero {
-        background: #ff6d00;
-        color: #fff;
-        text-align: center;
-        padding: 8px 6px 7px;
-        border-radius: 6px 6px 0 0;
-      }
-      .hero h1 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: 0.02em; color: #fff; }
-      .hero p { margin: 3px 0 0; font-size: 10px; font-weight: 700; color: #fff; }
+      .hero { text-align: center; border-top: 2px solid #111; padding: 9px 0 8px; }
+      .hero h1 { margin: 0; font-size: 16px; font-weight: 800; }
+      .hero p { margin: 3px 0 0; font-size: 10px; overflow-wrap: anywhere; }
       .banner {
-        background: #0747a3;
-        color: #fff;
         text-align: center;
+        border-top: 1px solid #111;
+        border-bottom: 1px solid #111;
         font-weight: 800;
-        letter-spacing: 0.16em;
-        font-size: 13px;
-        padding: 7px 4px;
+        letter-spacing: 0.12em;
+        font-size: 11px;
+        padding: 5px 0;
       }
-      .pad { padding: 8px 4px 4px; }
-      .track {
-        text-align: center;
-        border: 2px solid #ff6d00;
-        border-radius: 6px;
-        padding: 6px 4px;
-        margin: 6px 0;
-        background: #fff7f0;
-      }
-      .track .lbl { font-size: 9px; font-weight: 800; letter-spacing: 0.12em; color: #ff6d00; text-transform: uppercase; }
-      .track .val { font-size: 16px; font-weight: 800; color: #0747a3; margin-top: 2px; word-break: break-all; }
-      .meta { font-size: 12px; font-weight: 700; margin: 3px 0; color: #0b1b33; }
-      .meta span { color: #0747a3; }
-      table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-      th { text-align: left; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #0747a3; border-bottom: 2px solid #ff6d00; padding: 3px 0; }
-      td { padding: 4px 0; font-size: 12px; font-weight: 700; border-bottom: 1px dashed #ffd0b0; }
-      .r { text-align: right; }
-      .extra { font-size: 10px; font-weight: 600; color: #0747a3; }
+      .track { text-align: center; border: 1px solid #111; padding: 6px 4px; margin: 8px 0; }
+      .track .lbl { font-size: 9px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; }
+      .track .val { font: 800 19px/1.2 monospace; margin-top: 2px; overflow-wrap: anywhere; }
+      .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; margin: 3px 0; }
+      .meta strong { font-weight: 700; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+      table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+      th { text-align: left; font-size: 10px; text-transform: uppercase; border-block: 1px solid #111; }
+      th, td { padding: 4px 0; }
+      td { font-size: 11px; vertical-align: top; border-bottom: 1px dashed #777; }
+      td:first-child { overflow-wrap: anywhere; max-width: 35mm; }
+      .r { text-align: right; white-space: nowrap; padding-left: 5px; font-variant-numeric: tabular-nums; }
+      .extra { font-size: 10px; margin-top: 2px; }
+      .totals { break-inside: avoid; }
+      .balance { border: 1px solid #111; padding: 5px; font-size: 13px; font-weight: 800; }
       ${SLIP_QR_CSS}
       ${PAY_QR_CSS}
+      .pay-qr-box { width: 100%; border-radius: 0; }
+      .pay-qr-row, .qr-row, .barcode-wrap { break-inside: avoid; }
       .barcode-wrap { text-align: center; margin-top: 8px; }
-      .foot { text-align: center; font-size: 11px; font-weight: 800; color: #0747a3; margin-top: 6px; }
-      .thanks { text-align: center; font-size: 12px; font-weight: 800; color: #ff6d00; margin-top: 8px; }
+      .foot { text-align: center; font-size: 11px; font-weight: 800; color: #111; margin-top: 6px; }
+      .thanks { text-align: center; font-size: 12px; font-weight: 800; color: #111; margin-top: 8px; }
     </style></head><body>
     <div class="hero">
       <h1>${escapeHtml(company.name || 'Amazon Printing Services')}</h1>
@@ -109,29 +100,29 @@ export async function printOrderBookSlip(order = {}, { company = {}, includePaym
       <p>${escapeHtml(company.phone || '')} · ${escapeHtml(website.replace(/^https?:\/\//, ''))}</p>
     </div>
     <div class="banner">${showPay ? 'ORDER + ADVANCE' : 'ORDER BOOKED'}</div>
-    <div class="pad">
+    <main>
       <div class="track">
         <div class="lbl">Tracking number</div>
         <div class="val">${escapeHtml(tracking || '—')}</div>
       </div>
-      <div class="meta">Order: <span>${escapeHtml(code || '—')}</span></div>
-      <div class="meta">Customer: <span>${escapeHtml(order.customerName || 'Walk-in')}</span></div>
-      ${order.customerPhone ? `<div class="meta">Phone: <span>${escapeHtml(order.customerPhone)}</span></div>` : ''}
-      <div class="meta">Booked: <span>${escapeHtml(order.date || new Date().toISOString().slice(0, 10))}</span></div>
-      ${order.deliveryDate ? `<div class="meta">Delivery: <span>${escapeHtml(order.deliveryDate)}</span></div>` : ''}
+      <div class="meta"><span>Order:</span><strong>${escapeHtml(code || '—')}</strong></div>
+      <div class="meta"><span>Customer:</span><strong>${escapeHtml(order.customerName || 'Walk-in')}</strong></div>
+      ${order.customerPhone ? `<div class="meta"><span>Phone:</span><strong>${escapeHtml(order.customerPhone)}</strong></div>` : ''}
+      <div class="meta"><span>Booked:</span><strong>${escapeHtml(order.date || new Date().toISOString().slice(0, 10))}</strong></div>
+      ${order.deliveryDate ? `<div class="meta"><span>Delivery:</span><strong>${escapeHtml(order.deliveryDate)}</strong></div>` : ''}
       <table>
         <thead><tr><th>Item</th><th class="r">Qty</th>${showPay ? '<th class="r">Rate</th><th class="r">Amt</th>' : ''}</tr></thead>
         <tbody>${rows || `<tr><td colspan="${showPay ? 4 : 2}">No items</td></tr>`}</tbody>
       </table>
-      ${showPay ? `<div class="meta">Total: <span>${escapeHtml(total.toFixed(0))}</span></div>
-      <div class="meta">Advance received: <span>${escapeHtml(advance.toFixed(0))}</span></div>
-      <div class="meta">Balance: <span>${escapeHtml(balance.toFixed(0))}</span></div>` : ''}
+      ${showPay ? `<div class="totals"><div class="meta"><span>Total:</span><strong>Rs ${escapeHtml(total.toFixed(0))}</strong></div>
+      <div class="meta"><span>Advance received:</span><strong>Rs ${escapeHtml(advance.toFixed(0))}</strong></div>
+      <div class="meta balance"><span>Balance due</span><strong>Rs ${escapeHtml(balance.toFixed(0))}</strong></div></div>` : ''}
       ${payQrHtml}
       ${qrs.html}
       ${barcodeBlock(tracking || code || 'AMZ', { height: 34 })}
       <div class="thanks">Scan QR to track this order</div>
       <div class="foot">${showPay ? 'Customer copy · Combined order + payment' : 'Customer copy · No payment on this slip'}</div>
-    </div>
+    </main>
     ${printOnLoadScript(700)}
     </body></html>`;
 

@@ -106,22 +106,28 @@ export async function printPosSlip(sale, { company = {}, posCfg } = {}) {
       <style>
         @page { size: 80mm auto; margin: 3mm; }
         * { box-sizing: border-box; color: #000 !important; }
-        body { font-family: Arial, Helvetica, sans-serif; width: 72mm; margin: 0; color: #000; font-size: 13px; }
-        .logo { height:64px; max-width:180px; display:block; margin:0 auto 4px; object-fit:contain; filter: grayscale(1) contrast(1.15); }
+        body { font-family: Arial, Helvetica, sans-serif; width: 72mm; margin: 0 auto; border-top: 2px solid #111; padding-top: 8px; color: #000; font-size: 13px; }
+        .logo { height:40px; max-width:180px; display:block; margin:0 auto 4px; object-fit:contain; filter: grayscale(1) contrast(1.15); }
         h1 { font-size: 16px; margin: 0; text-align: center; font-weight: 800; letter-spacing:0.01em; }
         .tag { text-align: center; font-size: 11px; margin-top: 3px; font-weight: 600; }
         .center { text-align: center; }
-        .title { text-align:center; font-weight:800; letter-spacing:0.14em; font-size:14px;
-          border-top:2px solid #000; border-bottom:2px solid #000; padding:6px 0; margin:8px 0; }
+        .title { text-align:center; font-weight:800; letter-spacing:0.14em; font-size:11px;
+          border-top:1px solid #000; border-bottom:1px solid #000; padding:6px 0; margin:8px 0; }
         table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-        td, th { padding: 3px 0; font-size: 12px; }
-        th { border-bottom: 2px solid #000; text-align:left; font-size: 12px; }
-        .r { text-align: right; }
+        td, th { padding: 4px 0; font-size: 11px; }
+        td { border-bottom: 1px dashed #777; vertical-align: top; }
+        td:first-child { overflow-wrap: anywhere; max-width: 31mm; }
+        th { border-block: 1px solid #000; text-align:left; font-size: 10px; text-transform: uppercase; }
+        .r { text-align: right; padding-left: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
         hr { border: none; border-top: 1.5px dashed #000; margin: 8px 0; }
         .total { font-size: 16px; font-weight: 800; display:flex; justify-content:space-between; }
-        .meta { font-size: 12px; font-weight: 600; margin: 2px 0; }
+        .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; margin: 3px 0; }
+        .meta strong { text-align: right; min-width: 0; overflow-wrap: anywhere; }
+        .sale-total { border: 1px solid #111; padding: 5px; margin: 4px 0; break-inside: avoid; }
         ${SLIP_QR_CSS}
         ${PAY_QR_CSS}
+        .pay-qr-box { width: 100%; border-radius: 0; }
+        .pay-qr-row, .qr-row, .barcode-wrap { break-inside: avoid; }
         .svc-grid { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
         .svc-card { border:1.5px solid #000; border-radius:4px; padding:4px 5px; font-size:10px; font-weight:800; width:calc(50% - 3px); box-sizing:border-box; }
         .powered { text-align:center; font-size:10px; font-weight:800; letter-spacing:0.04em; margin-top:10px; }
@@ -132,23 +138,21 @@ export async function printPosSlip(sale, { company = {}, posCfg } = {}) {
       <div class="tag">${escapeHtml(company.address || 'King Road, Mandi Bahauddin')}</div>
       <div class="center" style="font-size:11px;margin-top:3px;font-weight:700">${escapeHtml(company.phone || '')} · ${escapeHtml(website.replace(/^https?:\/\//, ''))}</div>
       <div class="title">POS RECEIPT</div>
-      <div class="meta">Sale: <strong>${escapeHtml(code)}</strong></div>
-      <div class="meta">Customer: ${escapeHtml(sale.customerName || 'Walk-in')}</div>
-      <div class="meta">Phone: ${escapeHtml(sale.customerPhone || '—')}</div>
-      <div class="meta">Pay: ${escapeHtml(sale.paymentMethod || 'Cash')}</div>
-      <div class="meta">Cashier: ${escapeHtml(parsePosCashier(sale) || sale.cashier || sale.soldBy || 'Cashier')}</div>
-      <div class="meta">Date: ${escapeHtml(sale.date || new Date().toLocaleString())}</div>
-      <hr />
+      <div class="meta"><span>Sale</span><strong>${escapeHtml(code)}</strong></div>
+      <div class="meta"><span>Customer</span><strong>${escapeHtml(sale.customerName || 'Walk-in')}</strong></div>
+      <div class="meta"><span>Phone</span><strong>${escapeHtml(sale.customerPhone || '—')}</strong></div>
+      <div class="meta"><span>Pay</span><strong>${escapeHtml(sale.paymentMethod || 'Cash')}</strong></div>
+      <div class="meta"><span>Cashier</span><strong>${escapeHtml(parsePosCashier(sale) || sale.cashier || sale.soldBy || 'Cashier')}</strong></div>
+      <div class="meta"><span>Date</span><strong>${escapeHtml(sale.date || new Date().toLocaleString())}</strong></div>
       <table>
         <thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amt</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <hr />
       ${Number(sale.subtotal) > 0 && Number(sale.discount) > 0
         ? `<div class="total" style="font-size:13px;font-weight:700"><span>SUBTOTAL</span><span>${formatCurrency(sale.subtotal)}</span></div>
            <div class="total" style="font-size:13px;font-weight:700"><span>DISCOUNT</span><span>-${formatCurrency(sale.discount)}</span></div>`
         : ''}
-      <div class="total"><span>TOTAL</span><span>${formatCurrency(sale.totalAmount)}</span></div>
+      <div class="total sale-total"><span>TOTAL</span><span>${formatCurrency(sale.totalAmount)}</span></div>
       <div class="total" style="font-size:13px;margin-top:3px"><span>RECEIVED</span><span>${formatCurrency(sale.receivedAmount != null ? sale.receivedAmount : sale.totalAmount)}</span></div>
       <div class="total" style="font-size:13px;margin-top:3px"><span>CHANGE</span><span>${formatCurrency(sale.changeBack != null ? sale.changeBack : 0)}</span></div>
       ${payQrHtml}
