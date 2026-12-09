@@ -72,7 +72,7 @@ jobs:
               )},
           }
           cases = ", ".join(f"path = '{path}', '{label}'" for path, label in endpoints.items())
-          sql = f"""
+          clickhouse_sql = f"""
           SELECT multiIf(
                    {cases},
                    startsWith(path, '/rest/v1/'), 'Other database',
@@ -96,27 +96,61 @@ jobs:
           )
           GROUP BY category ORDER BY requests DESC
           """
+          legacy_cases = " ".join(f"WHEN path = '{path}' THEN '{label}'" for path, label in endpoints.items())
+          legacy_sql = f"""
+          SELECT CASE {legacy_cases}
+                   WHEN STARTS_WITH(path, '/rest/v1/') THEN 'Other database'
+                   WHEN STARTS_WITH(path, '/storage/v1/') THEN 'Storage'
+                   WHEN STARTS_WITH(path, '/auth/v1/') THEN 'Auth'
+                   WHEN STARTS_WITH(path, '/realtime/v1/') THEN 'Realtime'
+                   ELSE 'Other'
+                 END AS category,
+                 COUNT(*) AS requests,
+                 COUNTIF(status >= 400) AS errors,
+                 COUNTIF(content_length > 0) AS size_reported,
+                 SUM(content_length) AS header_bytes
+          FROM (
+            SELECT req.path AS path, resp.status_code AS status,
+                   SAFE_CAST(JSON_VALUE(TO_JSON_STRING(resp), '$.headers[0].content_length') AS INT64) AS content_length
+            FROM edge_logs AS events
+            CROSS JOIN UNNEST(events.metadata) AS event
+            CROSS JOIN UNNEST(event.request) AS req
+            CROSS JOIN UNNEST(event.response) AS resp
+          )
+          GROUP BY category ORDER BY requests DESC
+          """
           allowed = set(endpoints.values()) | {"Other database", "Storage", "Auth", "Realtime", "Other"}
 
           def report(message):
               print(f"::notice title=Supabase gateway traffic::{message}")
 
           end = datetime.now(timezone.utc).replace(microsecond=0)
-          start = end - timedelta(hours=24)
-          params = urlencode({"sql": sql, "iso_timestamp_start": start.isoformat(), "iso_timestamp_end": end.isoformat()})
-          request = Request(f"https://api.supabase.com/v1/projects/{project}/analytics/endpoints/logs?{params}",
-                            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
-          try:
-              with urlopen(request, timeout=40) as response:
-                  payload = json.load(response)
-          except HTTPError as error:
-              report(f"Logs API returned HTTP {error.code}.")
-              raise SystemExit(1)
-          except (URLError, ValueError):
-              report("Logs API did not return a readable response.")
-              raise SystemExit(1)
-          if payload.get("error") or not isinstance(payload.get("result"), list):
-              report("Logs API returned a query error.")
+          start = end - timedelta(hours=23, minutes=59)
+          time_range = {f"iso_timestamp_{name}": value.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+                        for name, value in (("start", start), ("end", end))}
+
+          for endpoint, sql, dialect in (("logs", legacy_sql, "legacy"),
+                                         ("logs", clickhouse_sql, "ClickHouse"),
+                                         ("logs.all", legacy_sql, "legacy")):
+              params = urlencode({"sql": sql, **time_range})
+              request = Request(f"https://api.supabase.com/v1/projects/{project}/analytics/endpoints/{endpoint}?{params}",
+                                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
+              try:
+                  with urlopen(request, timeout=40) as response:
+                      payload = json.load(response)
+              except HTTPError as error:
+                  body = error.read(4000).decode(errors="replace").lower()
+                  hints = ", ".join(hint for hint in ("timestamp", "syntax", "permission", "logflare", "invalid", "query", "unexpected")
+                                    if hint in body)
+                  report(f"The {endpoint} endpoint returned HTTP {error.code} for {dialect}. Details: {hints or 'unavailable'}.")
+                  continue
+              except (URLError, ValueError):
+                  report(f"The {endpoint} endpoint did not return a readable response.")
+                  continue
+              if not payload.get("error") and isinstance(payload.get("result"), list):
+                  break
+              report(f"The {endpoint} endpoint returned a {dialect} query error.")
+          else:
               raise SystemExit(1)
           report(f"Window {start.isoformat()} to {end.isoformat()}.")
           if not payload["result"]:
