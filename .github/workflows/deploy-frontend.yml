@@ -29,6 +29,7 @@ on:
           - check-pos-mobile
           - check-dashboard-finance
           - check-dashboard-cleanup
+          - check-egress-requests
 
 permissions:
   contents: read
@@ -42,6 +43,91 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Summarize Supabase gateway traffic
+        if: inputs.operation == 'check-egress-requests'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ inputs.project_ref }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from datetime import datetime, timedelta, timezone
+          from urllib.error import HTTPError, URLError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          token = os.environ["SUPABASE_ACCESS_TOKEN"].strip()
+          project = os.environ["SUPABASE_PROJECT_REF"].strip()
+          if not token or not re.fullmatch("[a-z0-9]{20}", project):
+              raise SystemExit("A token and a valid Supabase project reference are required.")
+
+          endpoints = {
+              "/rest/v1/rpc/erp_order_feed": "Order feed",
+              **{f"/rest/v1/{table}": table.capitalize() for table in (
+                  "settings", "orders", "invoices", "payments", "expenses",
+                  "purchases", "products", "customers", "sessions", "users", "tasks",
+              )},
+          }
+          cases = ", ".join(f"path = '{path}', '{label}'" for path, label in endpoints.items())
+          sql = f"""
+          SELECT multiIf(
+                   {cases},
+                   startsWith(path, '/rest/v1/'), 'Other database',
+                   startsWith(path, '/storage/v1/'), 'Storage',
+                   startsWith(path, '/auth/v1/'), 'Auth',
+                   startsWith(path, '/realtime/v1/'), 'Realtime',
+                   'Other'
+                 ) AS category,
+                 count() AS requests,
+                 countIf(status >= 400) AS errors,
+                 countIf(content_length > 0) AS size_reported,
+                 sum(content_length) AS header_bytes
+          FROM (
+            SELECT log_attributes['request.path'] AS path,
+                   toInt32OrZero(log_attributes['response.status_code']) AS status,
+                   greatest(
+                     toUInt64OrZero(log_attributes['response.headers.content_length']),
+                     toUInt64OrZero(log_attributes['response.headers.content-length'])
+                   ) AS content_length
+            FROM logs WHERE source = 'edge_logs'
+          )
+          GROUP BY category ORDER BY requests DESC
+          """
+          allowed = set(endpoints.values()) | {"Other database", "Storage", "Auth", "Realtime", "Other"}
+
+          def report(message):
+              print(f"::notice title=Supabase gateway traffic::{message}")
+
+          end = datetime.now(timezone.utc).replace(microsecond=0)
+          start = end - timedelta(hours=24)
+          params = urlencode({"sql": sql, "iso_timestamp_start": start.isoformat(), "iso_timestamp_end": end.isoformat()})
+          request = Request(f"https://api.supabase.com/v1/projects/{project}/analytics/endpoints/logs?{params}",
+                            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
+          try:
+              with urlopen(request, timeout=40) as response:
+                  payload = json.load(response)
+          except HTTPError as error:
+              report(f"Logs API returned HTTP {error.code}.")
+              raise SystemExit(1)
+          except (URLError, ValueError):
+              report("Logs API did not return a readable response.")
+              raise SystemExit(1)
+          if payload.get("error") or not isinstance(payload.get("result"), list):
+              report("Logs API returned a query error.")
+              raise SystemExit(1)
+          report(f"Window {start.isoformat()} to {end.isoformat()}.")
+          if not payload["result"]:
+              report("No gateway events were returned.")
+          for row in payload["result"]:
+              label = row.get("category")
+              if label not in allowed:
+                  continue
+              values = [int(row.get(key) or 0) for key in ("requests", "errors", "size_reported", "header_bytes")]
+              report(f"{label} | requests {values[0]} | errors {values[1]} | size headers {values[2]} | header bytes {values[3]}")
+          PY
       - name: Check Hostinger deployment settings
         if: inputs.operation == 'hostinger-check'
         shell: bash
