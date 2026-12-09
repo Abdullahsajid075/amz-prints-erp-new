@@ -908,7 +908,7 @@ const POS = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <Button type="button" variant="ghost" size="sm" className="h-11 shrink-0 gap-1 px-1.5 text-white hover:bg-white/15 hover:text-white lg:h-8"
-              onClick={() => navigate('/overview')} data-testid="pos-back" aria-label="Back to Overview">
+              onClick={() => navigate('/overview')} data-testid="pos-back" aria-label="Back to Dashboard">
               <ArrowLeft className="h-4 w-4" /> <span className="hidden sm:inline">Back</span>
             </Button>
             <div>
