@@ -30,6 +30,15 @@ on:
           - check-dashboard-finance
           - check-dashboard-cleanup
           - check-egress-requests
+          - check-customer-ledger
+      customer_match:
+        description: Match digest of the customer reference and name
+        required: false
+        type: string
+      ledger_output_key:
+        description: Base64 public key for the private ledger report
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -43,6 +52,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        if: inputs.operation == 'check-customer-ledger'
+      - name: Check the selected customer ledger
+        if: inputs.operation == 'check-customer-ledger'
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ inputs.project_ref }}
+          CUSTOMER_MATCH: ${{ inputs.customer_match }}
+          LEDGER_OUTPUT_KEY: ${{ inputs.ledger_output_key }}
+        run: python3 .github/scripts/customer-ledger.py
       - name: Summarize Supabase gateway traffic
         if: inputs.operation == 'check-egress-requests'
         env:
