@@ -12,9 +12,9 @@ import { useOrderSync } from '@/hooks/useOrderSync';
 import { useLiveOrderData } from '@/context/LiveOrdersContext';
 import FinanceSummary from '@/components/shared/FinanceSummary';
 import InventoryModeTag from '@/components/modules/dashboard/InventoryModeTag';
-import { formatCurrency, formatDate, getStatusColor } from '@/utils/helpers';
+import { formatCurrency, getStatusColor } from '@/utils/helpers';
 import {
-  ShoppingCart, CheckCircle, Users, Calendar, Activity, FileText, FileSpreadsheet, RefreshCw,
+  ShoppingCart, CheckCircle, Users, Activity, FileText, FileSpreadsheet,
   ArrowRight, Plus, Store, AlertTriangle, Search,
   Palette, Printer, PackageCheck, Sparkles, Calculator, ListTodo, Megaphone
 } from 'lucide-react';
@@ -43,30 +43,6 @@ function greetingForHour(h) {
   if (h < 12) return 'Good morning';
   if (h < 17) return 'Good afternoon';
   return 'Good evening';
-}
-
-function ymd(d) {
-  const x = d instanceof Date ? d : new Date(d);
-  if (Number.isNaN(x.getTime())) return '';
-  const y = x.getFullYear();
-  const m = String(x.getMonth() + 1).padStart(2, '0');
-  const day = String(x.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-/** Inclusive yyyy-MM-dd filter (same semantics as GAS). */
-function datePresets() {
-  const today = new Date();
-  const to = ymd(today);
-  const weekStart = new Date(today);
-  weekStart.setDate(today.getDate() - 6);
-  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-  return {
-    today: { from: to, to },
-    week: { from: ymd(weekStart), to },
-    month: { from: ymd(monthStart), to },
-    all: { from: '', to: '' },
-  };
 }
 
 const MetricTile = ({ label, value, sub, icon: Icon, tint, onClick, testId }) => (
@@ -125,7 +101,6 @@ const Overview = () => {
     navigate(path);
   }, [canAccessModule, navigate]);
 
-  const [dateRange, setDateRange] = useState({ from: '', to: '' });
   const [loading, setLoading] = useState(true);
   const [jumpQuery, setJumpQuery] = useState('');
   const [stats, setStats] = useState({
@@ -137,25 +112,17 @@ const Overview = () => {
   });
   const [recentOrders, setRecentOrders] = useState([]);
   const [attention, setAttention] = useState([]);
-  const [recentExpenses, setRecentExpenses] = useState([]);
   const [chartData, setChartData] = useState({ monthlySales: [], orderStatus: [] });
-  const [financeRefresh, setFinanceRefresh] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [taskSummary, setTaskSummary] = useState(null);
 
   const overviewRequest = useRef(0);
-  const fetchOverviewDataWith = useCallback(async (range, background = false) => {
+  const fetchOverviewData = useCallback(async (background = false) => {
     const request = ++overviewRequest.current;
-    const from = range?.from || '';
-    const to = range?.to || '';
     if (!background) {
       setLoading(true);
       setLoadError('');
     }
-    const params = {};
-    if (from) params.from = from;
-    if (to) params.to = to;
-
     const applyBundle = (bundle) => {
       if (request !== overviewRequest.current || !bundle?.stats) return false;
       setLoadError('');
@@ -163,17 +130,16 @@ const Overview = () => {
       if (bundle.charts) setChartData(bundle.charts);
       setRecentOrders(Array.isArray(bundle.recentOrders) ? bundle.recentOrders : []);
       setAttention(Array.isArray(bundle.attention) ? bundle.attention : []);
-      setRecentExpenses(Array.isArray(bundle.recentExpenses) ? bundle.recentExpenses : []);
       return true;
     };
 
     let bootErr = null;
     let bootBundle = null;
     try {
-      const boot = await dashboardAPI.bootstrap(params);
+      const boot = await dashboardAPI.bootstrap();
       const data = boot.data?.stats ? boot.data : (boot.data?.data || boot.data || {});
       if (data?.stats) bootBundle = data;
-      else if (data && data.totalOrders != null) bootBundle = { stats: data, charts: data.charts, recentOrders: data.recentOrders, attention: data.attention, recentExpenses: data.recentExpenses };
+      else if (data && data.totalOrders != null) bootBundle = { stats: data, charts: data.charts, recentOrders: data.recentOrders, attention: data.attention };
     } catch (error) {
       bootErr = error;
       console.error('Overview bootstrap failed', error);
@@ -205,8 +171,6 @@ const Overview = () => {
           payments: asApiList(payRes),
           customers: asApiList(custRes),
           purchases: asApiList(purchRes),
-          from,
-          to,
         });
         if (request !== overviewRequest.current) return;
         const liveHasData = !dashboardLooksEmpty(live.stats, live.recentOrders);
@@ -224,18 +188,16 @@ const Overview = () => {
         const msg = fallbackErr?.response?.data?.message
           || fallbackErr?.message
           || bootErr?.response?.data?.message
-          || 'Dashboard could not load. Try Refresh.';
+          || 'Dashboard could not load.';
         setLoadError(msg);
         toast.error(msg);
       }
     } finally {
-      setLoading(false);
+      if (request === overviewRequest.current) setLoading(false);
     }
   }, []);
 
-  const fetchOverviewData = useCallback(() => {
-    return fetchOverviewDataWith(dateRange);
-  }, [dateRange, fetchOverviewDataWith]);
+  const retryOverview = useCallback(() => fetchOverviewData(), [fetchOverviewData]);
 
   const { enabled: liveOrdersEnabled, revision, error: orderSyncError } = useLiveOrderData();
   const lastOverviewRevision = useRef(undefined);
@@ -245,12 +207,12 @@ const Overview = () => {
     if (next === lastOverviewRevision.current) return;
     const background = lastOverviewRevision.current !== undefined;
     lastOverviewRevision.current = next;
-    fetchOverviewDataWith(dateRange, background);
-  }, [liveOrdersEnabled, revision, orderSyncError, dateRange, fetchOverviewDataWith]);
+    fetchOverviewData(background);
+  }, [liveOrdersEnabled, revision, orderSyncError, fetchOverviewData]);
 
   useOrderSync(
-    (_, initial) => fetchOverviewDataWith(dateRange, !initial),
-    { enabled: !liveOrdersEnabled, revisionOnly: true, onError: fetchOverviewData }
+    (_, initial) => fetchOverviewData(!initial),
+    { enabled: !liveOrdersEnabled, revisionOnly: true, onError: retryOverview }
   );
 
   useEffect(() => {
@@ -330,7 +292,6 @@ const Overview = () => {
   };
 
   const canSeeOrders = canAccessModule('orders');
-  const canSeeAccounts = canAccessModule('accounts');
 
   const documentTiles = [
     { key: 'quotations', testId: 'stat-total-quotations', label: 'Quotations', value: stats.totalQuotations || 0, icon: FileText, tint: '#493b31', module: 'quotations' },
@@ -351,7 +312,7 @@ const Overview = () => {
           data-testid="dashboard-load-error"
         >
           <p className="text-sm text-amber-900">{loadError}</p>
-          <Button type="button" size="sm" onClick={fetchOverviewData} disabled={loading}>
+          <Button type="button" size="sm" onClick={retryOverview} disabled={loading}>
             Retry
           </Button>
         </div>
@@ -372,105 +333,31 @@ const Overview = () => {
             </div>
 
             {canSeeOrders && (
-              <div className="flex flex-col gap-2 sm:items-stretch">
-                <form onSubmit={handleJump} className="flex gap-2">
-                  <div className="relative flex-1 min-w-0">
-                    <Search
-                      className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 pointer-events-none"
-                      style={{ color: brand }}
-                      strokeWidth={2.5}
-                    />
-                    <Input
-                      value={jumpQuery}
-                      onChange={(e) => setJumpQuery(e.target.value)}
-                      placeholder="Find order / tracking / customer"
-                      className="pl-9 h-10 w-full bg-white border-0 text-ink placeholder:text-slate-400 shadow-sm rounded-xl"
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    className="h-10 shrink-0 bg-[var(--erp-orange-highlight)] text-[#241208] font-bold shadow-sm rounded-xl"
-                  >
-                    Go
-                  </Button>
-                </form>
-
-                <div className="flex flex-wrap items-end gap-2">
-                  <div className="flex flex-wrap items-end gap-2 rounded-xl bg-white/95 p-1.5 shadow-sm" role="group" aria-label="Activity dates">
-                    <div className="flex flex-wrap gap-1 px-1 pb-0.5">
-                      {[
-                        { key: 'today', label: 'Today' },
-                        { key: 'week', label: '7 days' },
-                        { key: 'month', label: 'Month' },
-                        { key: 'all', label: 'All' },
-                      ].map((p) => (
-                        <Button
-                          key={p.key}
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-[11px] px-2 rounded-lg text-ink"
-                          disabled={loading}
-                          onClick={() => {
-                            const next = datePresets()[p.key];
-                            setDateRange(next);
-                            fetchOverviewDataWith(next);
-                          }}
-                        >
-                          {p.label}
-                        </Button>
-                      ))}
-                    </div>
-                    <label className="flex flex-col gap-0.5 px-1">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 px-1">From</span>
-                      <Input
-                        type="date"
-                        value={dateRange.from}
-                        onChange={(e) => setDateRange({ ...dateRange, from: e.target.value })}
-                        className="h-9 w-[130px] sm:w-[148px] border-slate-200 bg-white text-ink [color-scheme:light] rounded-lg"
-                        data-testid="date-from-input"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-0.5 px-1">
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 px-1">To</span>
-                      <Input
-                        type="date"
-                        value={dateRange.to}
-                        onChange={(e) => setDateRange({ ...dateRange, to: e.target.value })}
-                        className="h-9 w-[130px] sm:w-[148px] border-slate-200 bg-white text-ink [color-scheme:light] rounded-lg"
-                        data-testid="date-to-input"
-                      />
-                    </label>
-                    <Button
-                      onClick={fetchOverviewData}
-                      className="h-9 mb-0.5 shrink-0 text-white rounded-lg"
-                      style={{ backgroundColor: brand }}
-                      data-testid="apply-filter-button"
-                      disabled={loading}
-                    >
-                      <Calendar className="h-4 w-4 mr-1.5 text-white" strokeWidth={2.5} />
-                      Apply
-                    </Button>
-                  </div>
-                  <Button
-                    onClick={() => {
-                      setFinanceRefresh((previous) => previous + 1);
-                      fetchOverviewData();
-                    }}
-                    className="h-10 w-10 shrink-0 bg-white hover:bg-white/90 shadow-sm rounded-xl"
+              <form onSubmit={handleJump} className="flex gap-2 xl:w-96">
+                <div className="relative flex-1 min-w-0">
+                  <Search
+                    className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 pointer-events-none"
                     style={{ color: brand }}
-                    aria-label="Refresh dashboard"
-                    disabled={loading}
-                    title="Refresh"
-                  >
-                    <RefreshCw className={`h-5 w-5 ${loading ? 'animate-spin' : ''}`} strokeWidth={2.5} />
-                  </Button>
+                    strokeWidth={2.5}
+                  />
+                  <Input
+                    value={jumpQuery}
+                    onChange={(e) => setJumpQuery(e.target.value)}
+                    placeholder="Find order / tracking / customer"
+                    className="pl-9 h-10 w-full bg-white border-0 text-ink placeholder:text-slate-400 shadow-sm rounded-xl"
+                  />
                 </div>
-              </div>
+                <Button
+                  type="submit"
+                  className="h-10 shrink-0 bg-[var(--erp-orange-highlight)] text-[#241208] font-bold shadow-sm rounded-xl"
+                >
+                  Go
+                </Button>
+              </form>
             )}
           </div>
 
-          <FinanceSummary dark refreshVersion={financeRefresh} />
+          <FinanceSummary dark />
         </div>
       </div>
 
@@ -716,100 +603,6 @@ const Overview = () => {
               </ResponsiveContainer>
             )}
           </Panel>
-        </section>
-      )}
-
-      {/* Recent activity */}
-      {(canSeeOrders || canSeeAccounts) && (
-        <section className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {canSeeOrders && (
-            <Panel
-              className="lg:col-span-2"
-              testId="recent-orders-card"
-              title="Recent orders"
-              subtitle={`${recentOrders.length} latest`}
-              action={
-                <Button variant="ghost" size="sm" className="text-orange-600 h-8" onClick={() => navigate('/orders')}>
-                  View all <ArrowRight className="h-3.5 w-3.5 ml-1" />
-                </Button>
-              }
-            >
-              {recentOrders.length === 0 ? (
-                <div className="text-center py-8 text-gray-500 text-sm">No recent orders found.</div>
-              ) : (
-                <div className="overflow-x-auto -mx-5">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b border-gray-100">
-                        <th className="text-left py-2 px-5 text-[11px] uppercase tracking-wider font-semibold text-gray-500">Order</th>
-                        <th className="text-left py-2 px-3 text-[11px] uppercase tracking-wider font-semibold text-gray-500">Customer</th>
-                        <th className="text-left py-2 px-3 text-[11px] uppercase tracking-wider font-semibold text-gray-500 hidden sm:table-cell">Date</th>
-                        <th className="text-right py-2 px-3 text-[11px] uppercase tracking-wider font-semibold text-gray-500">Amount</th>
-                        <th className="text-right py-2 px-5 text-[11px] uppercase tracking-wider font-semibold text-gray-500">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {recentOrders.map((order) => (
-                        <tr
-                          key={order.id}
-                          className="border-b border-gray-50 hover:bg-orange-50/40 transition-colors cursor-pointer"
-                          data-testid={`order-row-${order.id}`}
-                          onClick={() => navigate(`/orders/${order.id}/edit`)}
-                        >
-                          <td className="py-3 px-5 font-semibold text-sm text-gray-800">{order.orderId}</td>
-                          <td className="py-3 px-3 text-sm text-gray-700 truncate max-w-[160px]">{order.customerName}</td>
-                          <td className="py-3 px-3 text-sm text-gray-500 hidden sm:table-cell">{formatDate(order.date)}</td>
-                          <td className="py-3 px-3 text-right text-sm font-semibold text-orange-600">
-                            {formatCurrency(order.totalAmount ?? order.amount ?? 0)}
-                          </td>
-                          <td className="py-3 px-5 text-right">
-                            <Badge className={`${getStatusColor(order.status)} text-[10px]`}>{order.status}</Badge>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Panel>
-          )}
-
-          {canSeeAccounts && (
-            <Panel
-              testId="recent-expenses-card"
-              title="Recent expenses"
-              subtitle={`${recentExpenses.length} entries`}
-              action={
-                <Button variant="ghost" size="sm" className="text-rose-600 h-8" onClick={() => navigate('/accounts/expenses')}>
-                  View all <ArrowRight className="h-3.5 w-3.5 ml-1" />
-                </Button>
-              }
-            >
-              {recentExpenses.length === 0 ? (
-                <div className="text-center py-8 text-gray-500 text-sm">No expenses in selected range.</div>
-              ) : (
-                <div className="space-y-2">
-                  {recentExpenses.map((exp) => (
-                    <div
-                      key={exp.id}
-                      className="flex items-center justify-between p-2.5 rounded-lg hover:bg-gray-50 transition-colors border border-transparent hover:border-gray-100"
-                      data-testid={`recent-expense-${exp.id}`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium truncate text-gray-800">{exp.description}</p>
-                        <p className="text-[11px] text-gray-500 truncate">
-                          {exp.category} · {formatDate(exp.date)}
-                        </p>
-                      </div>
-                      <p className="ml-3 font-semibold text-rose-600 text-sm whitespace-nowrap">
-                        -{formatCurrency(exp.amount)}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Panel>
-          )}
         </section>
       )}
     </div>
