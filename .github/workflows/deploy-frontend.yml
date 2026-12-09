@@ -28,6 +28,7 @@ on:
           - check-pos-keypad
           - check-pos-mobile
           - check-dashboard-finance
+          - check-dashboard-cleanup
 
 permissions:
   contents: read
@@ -113,7 +114,7 @@ jobs:
               failure(str(error))
           PY
       - name: Compare live ERP routes and frontend asset versions
-        if: inputs.operation == 'check-frontend-release' || inputs.operation == 'check-vendor-release' || inputs.operation == 'check-pos-release' || inputs.operation == 'check-pos-keypad' || inputs.operation == 'check-pos-mobile' || inputs.operation == 'check-dashboard-finance'
+        if: inputs.operation == 'check-frontend-release' || inputs.operation == 'check-vendor-release' || inputs.operation == 'check-pos-release' || inputs.operation == 'check-pos-keypad' || inputs.operation == 'check-pos-mobile' || inputs.operation == 'check-dashboard-finance' || inputs.operation == 'check-dashboard-cleanup'
         shell: bash
         env:
           RELEASE_CHECK: ${{ inputs.operation }}
@@ -173,9 +174,13 @@ jobs:
                               markers += (b"pos-quantity-pad", b"pos-selected-customer", b"pos-back", b"pos-stamp-receipt")
                           if os.environ["RELEASE_CHECK"] == "check-pos-mobile":
                               markers += (b"pos-mobile-dock", b"pos-mobile-actions", b"Cart & checkout")
-                          if os.environ["RELEASE_CHECK"] == "check-dashboard-finance":
+                          removed = (b"erp-home-search",)
+                          if os.environ["RELEASE_CHECK"] in ("check-dashboard-finance", "check-dashboard-cleanup"):
                               markers += (b"finance-summary", b"finance-value-", b"finance-period", b"Accounting period")
-                          asset_status[asset] = code == 200 and all(marker in data for marker in markers) and b"erp-home-search" not in data
+                          if os.environ["RELEASE_CHECK"] == "check-dashboard-cleanup":
+                              markers += (b"Last 7 days financial summary",)
+                              removed += (b"Activity dates", b"Refresh dashboard", b"recent-orders-card", b"recent-expenses-card")
+                          asset_status[asset] = code == 200 and all(marker in data for marker in markers) and not any(marker in data for marker in removed)
                       else:
                           asset_status[asset] = code == 200 and b"--erp-orange-highlight" in data
               matches = asset_status[script_path] and asset_status[sheet_path]
@@ -188,7 +193,7 @@ jobs:
               paths += ("/pos", "/tokens")
           if os.environ["RELEASE_CHECK"] in ("check-pos-keypad", "check-pos-mobile"):
               paths += ("/pos", "/pos/counter")
-          if os.environ["RELEASE_CHECK"] == "check-dashboard-finance":
+          if os.environ["RELEASE_CHECK"] in ("check-dashboard-finance", "check-dashboard-cleanup"):
               paths += ("/dashboard", "/accounts")
           for path in paths:
               try:
