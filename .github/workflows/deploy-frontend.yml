@@ -27,6 +27,7 @@ on:
           - check-pos-release
           - check-pos-keypad
           - check-pos-mobile
+          - check-dashboard-finance
 
 permissions:
   contents: read
@@ -112,7 +113,7 @@ jobs:
               failure(str(error))
           PY
       - name: Compare live ERP routes and frontend asset versions
-        if: inputs.operation == 'check-frontend-release' || inputs.operation == 'check-vendor-release' || inputs.operation == 'check-pos-release' || inputs.operation == 'check-pos-keypad' || inputs.operation == 'check-pos-mobile'
+        if: inputs.operation == 'check-frontend-release' || inputs.operation == 'check-vendor-release' || inputs.operation == 'check-pos-release' || inputs.operation == 'check-pos-keypad' || inputs.operation == 'check-pos-mobile' || inputs.operation == 'check-dashboard-finance'
         shell: bash
         env:
           RELEASE_CHECK: ${{ inputs.operation }}
@@ -172,6 +173,8 @@ jobs:
                               markers += (b"pos-quantity-pad", b"pos-selected-customer", b"pos-back", b"pos-stamp-receipt")
                           if os.environ["RELEASE_CHECK"] == "check-pos-mobile":
                               markers += (b"pos-mobile-dock", b"pos-mobile-actions", b"Cart & checkout")
+                          if os.environ["RELEASE_CHECK"] == "check-dashboard-finance":
+                              markers += (b"finance-summary", b"finance-value-", b"finance-period", b"Accounting period")
                           asset_status[asset] = code == 200 and all(marker in data for marker in markers) and b"erp-home-search" not in data
                       else:
                           asset_status[asset] = code == 200 and b"--erp-orange-highlight" in data
@@ -185,6 +188,8 @@ jobs:
               paths += ("/pos", "/tokens")
           if os.environ["RELEASE_CHECK"] in ("check-pos-keypad", "check-pos-mobile"):
               paths += ("/pos", "/pos/counter")
+          if os.environ["RELEASE_CHECK"] == "check-dashboard-finance":
+              paths += ("/dashboard", "/accounts")
           for path in paths:
               try:
                   matches, report = check(path)
