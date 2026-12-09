@@ -84,9 +84,17 @@ jobs:
                  count() AS requests,
                  countIf(status >= 400) AS errors,
                  countIf(content_length > 0) AS size_reported,
-                 sum(content_length) AS header_bytes
+                 sum(content_length) AS header_bytes,
+                 countIf(request_url != '') AS urls_reported,
+                 countIf(method = 'GET' AND status BETWEEN 200 AND 299
+                   AND match(request_url, '(?i)[?&]select=(%2a|[*])(&|$)')
+                   AND match(request_url, '(?i)[?&]order=created_at[.]desc(&|$)')
+                   AND NOT match(request_url, '(?i)(=eq[.]|[?&](limit|offset)=)')
+                 ) AS standard_full_reads
           FROM (
             SELECT log_attributes['request.path'] AS path,
+                   log_attributes['request.method'] AS method,
+                   log_attributes['request.url'] AS request_url,
                    toInt32OrZero(log_attributes['response.status_code']) AS status,
                    greatest(
                      toUInt64OrZero(log_attributes['response.headers.content_length']),
@@ -160,8 +168,12 @@ jobs:
               label = row.get("category")
               if label not in allowed:
                   continue
-              values = [int(row.get(key) or 0) for key in ("requests", "errors", "size_reported", "header_bytes")]
-              traffic.append(f"{label}: {values[0]} requests, {values[1]} errors, {values[2]} size headers, {values[3]} header bytes")
+              values = {key: int(row.get(key) or 0) for key in
+                        ("requests", "errors", "size_reported", "header_bytes", "urls_reported", "standard_full_reads")}
+              traffic.append(f"{label}: {values['requests']} requests, {values['errors']} errors, "
+                             f"{values['size_reported']} size headers, {values['header_bytes']} header bytes")
+              if label in ("Products", "Invoices", "Orders") and values["urls_reported"]:
+                  report(f"{label} | {values['urls_reported']} recorded URLs | {values['standard_full_reads']} successful standard list reads")
           if traffic:
               report(" / ".join(traffic))
 
