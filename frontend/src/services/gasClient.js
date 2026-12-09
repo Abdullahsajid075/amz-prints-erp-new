@@ -1,3 +1,4 @@
+import { notifyDataChanged } from '@/utils/crossTabSync';
 import { tokenStorage } from './tokenStorage';
 
 const GAS_API_BASE_URL = process.env.REACT_APP_GAS_API_URL || '';
@@ -207,6 +208,9 @@ export async function gasRequest(method, path, options = {}) {
     cacheSet(cacheKey, result);
   } else if (!cacheKey) {
     getCache.clear();
+    if (/^\/(orders|invoices|payments|expenses|purchases|customers|vendors|pos-register)(\/|$)/.test(apiPath)) {
+      notifyDataChanged('accounting');
+    }
   }
 
   return result;

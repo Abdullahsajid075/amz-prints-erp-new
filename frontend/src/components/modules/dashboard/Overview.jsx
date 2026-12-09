@@ -8,8 +8,7 @@ import { toast } from 'sonner';
 import { asApiList, buildDashboardFromLists, dashboardLooksEmpty } from '@/utils/dashboardFromLists';
 import { useAuth, getUserDisplayName } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
-import { useOrderSync } from '@/hooks/useOrderSync';
-import { useLiveOrderData } from '@/context/LiveOrdersContext';
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import FinanceSummary from '@/components/shared/FinanceSummary';
 import InventoryModeTag from '@/components/modules/dashboard/InventoryModeTag';
 import { formatCurrency, getStatusColor } from '@/utils/helpers';
@@ -197,23 +196,7 @@ const Overview = () => {
     }
   }, []);
 
-  const retryOverview = useCallback(() => fetchOverviewData(), [fetchOverviewData]);
-
-  const { enabled: liveOrdersEnabled, revision, error: orderSyncError } = useLiveOrderData();
-  const lastOverviewRevision = useRef(undefined);
-  useEffect(() => {
-    if (!liveOrdersEnabled || (revision === undefined && !orderSyncError)) return;
-    const next = revision ?? null;
-    if (next === lastOverviewRevision.current) return;
-    const background = lastOverviewRevision.current !== undefined;
-    lastOverviewRevision.current = next;
-    fetchOverviewData(background);
-  }, [liveOrdersEnabled, revision, orderSyncError, fetchOverviewData]);
-
-  useOrderSync(
-    (_, initial) => fetchOverviewData(!initial),
-    { enabled: !liveOrdersEnabled, revisionOnly: true, onError: retryOverview }
-  );
+  const retryOverview = useLiveRefresh('accounting', fetchOverviewData);
 
   useEffect(() => {
     if (!canAccessModule('tasks')) {

@@ -323,7 +323,7 @@ async function ensureWalkIn() {
  */
 async function getDashboardRawData() {
   const [orders, related] = await Promise.all([
-    cachedRead('dashboard:orders', () => dbSelectSafe('orders', LEAN_ORDER_COLS), 20000),
+    cachedRead('dashboard:orders', () => dbSelectSafe('orders', LEAN_ORDER_COLS), 5000),
     cachedRead('dashboard:related', async () => {
       const [customers, expenses, purchases, invoices, payments] = await Promise.all([
         dbSelectSafe('customers', 'id,phone,name,credit_balance'),
@@ -333,7 +333,7 @@ async function getDashboardRawData() {
         dbSelectSafe('payments', LEAN_PAYMENT_COLS),
       ]);
       return { customers, expenses, purchases, invoices, payments };
-    }, 20000),
+    }, 5000),
   ]);
   return { orders, ...related };
 }

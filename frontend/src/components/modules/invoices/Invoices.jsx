@@ -1,5 +1,6 @@
+import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { preparePaymentChime } from '@/utils/paymentSound';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -35,7 +36,7 @@ const Invoices = () => {
   const navigate = useNavigate();
   const { company } = useBrand();
   const [invoices, setInvoices] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState({ field: 'date', dir: 'desc' });
   const [paymentInvoice, setPaymentInvoice] = useState(null);
@@ -45,24 +46,21 @@ const Invoices = () => {
   const [combineIds, setCombineIds] = useState([]);
   const [combineBusy, setCombineBusy] = useState(false);
 
-  const fetchInvoices = useCallback(async () => {
-    setLoading(true);
+  const loadInvoices = useCallback(async (background) => {
+    if (!background) setLoading(true);
     try {
       const response = await invoicesAPI.getAll();
       const list = Array.isArray(response.data) ? response.data : [];
       setInvoices(list);
     } catch (error) {
       console.error('Error fetching invoices:', error);
-      toast.error(error?.response?.data?.message || 'Failed to load invoices');
-      setInvoices([]);
+      if (!background) toast.error(error?.response?.data?.message || 'Failed to load invoices');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchInvoices();
-  }, [fetchInvoices]);
+  const fetchInvoices = useLiveRefresh('accounting', loadInvoices);
 
   const filtered = (Array.isArray(invoices) ? invoices : []).filter(inv =>
     !search ||
