@@ -550,6 +550,32 @@ const InvoiceForm = () => {
     return 'Unpaid';
   };
 
+  const clearPreviousBalance = async () => {
+    if (!isEdit || saving || previousBalance <= 0) return;
+    if (!window.confirm(`Remove the ${formatCurrency(previousBalance)} previous balance from this invoice?`)) return;
+    setSaving(true);
+    try {
+      const { data: saved } = await invoicesAPI.getById(invoiceId);
+      if (Number(saved?.previousBalance) !== previousBalance) {
+        toast.error('The previous balance has changed. Reload this invoice and try again.');
+        return;
+      }
+      const paid = Number(saved.paidAmount) || 0;
+      const remaining = Number(saved.totalAmount) - paid;
+      const status = remaining <= 0 ? 'Paid' : paid > 0 ? 'Partial' : 'Unpaid';
+      const { data: updated } = await invoicesAPI.update(invoiceId, { previousBalance: 0, status });
+      if (updated?.previousBalance == null || Number(updated.previousBalance) !== 0) {
+        throw new Error('The server did not confirm the balance correction.');
+      }
+      setFormData((current) => ({ ...current, previousBalance: 0 }));
+      toast.success('Previous balance cleared from the invoice');
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error?.message || 'Could not clear previous balance');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     if (!requireCustomer(formData)) return;
@@ -1049,6 +1075,11 @@ const InvoiceForm = () => {
                     <span className="text-yellow-800">Previous Balance</span>
                     <span className="font-semibold text-yellow-800">{formatCurrency(previousBalance)}</span>
                   </div>
+                )}
+                {isEdit && previousBalance > 0 && (
+                  <Button type="button" size="sm" variant="outline" disabled={saving} onClick={clearPreviousBalance}>
+                    Clear Previous Balance
+                  </Button>
                 )}
                 <div className="flex justify-between py-2 my-1 rounded px-2" style={{ backgroundColor: accent }}>
                   <span className="font-bold text-white uppercase text-sm">Grand Total</span>
