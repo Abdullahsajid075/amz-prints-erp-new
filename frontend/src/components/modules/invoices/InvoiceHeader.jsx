@@ -12,8 +12,12 @@ export default function InvoiceHeader({ invoice, company, linkedOrders, balance 
       <div className="invoice-header-inner">
         <div className="invoice-heading">
           <div className="brand-wrap">
-            <div className="emblem">
-              <strong>{title[0].toUpperCase()}</strong>
+            <div className={`emblem ${company.logo ? 'emblem-company-logo' : ''}`}>
+              {company.logo ? (
+                <img src={company.logo} alt={`${title} logo`} className="invoice-company-icon" />
+              ) : (
+                <strong>{title[0].toUpperCase()}</strong>
+              )}
             </div>
             <div>
               <h1>{title}</h1>

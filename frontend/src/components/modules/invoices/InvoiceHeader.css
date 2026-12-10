@@ -51,6 +51,19 @@
     border-bottom: 3px solid var(--brand);
   }
 
+  .emblem-company-logo {
+    background: #fff;
+    border-bottom: 0;
+    border-radius: 0;
+  }
+
+  .invoice-company-icon {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
   h1, h2, p {
     margin: 0;
   }
