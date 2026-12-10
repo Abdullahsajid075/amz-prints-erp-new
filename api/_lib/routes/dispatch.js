@@ -3454,6 +3454,34 @@ async function dispatch(req, res) {
         const next = await addOrderOntoInvoice(invoice, order);
         return send(res, mapInvoice(next));
       }
+      if (invAction === 'delete-checked' && method === 'POST') {
+        if (!isAdminRole(user)) return sendError(res, 'Only an administrator can delete invoices.', 403);
+        const { data: invoice, error } = await supabase.from('invoices').select('*').eq('id', iid).maybeSingle();
+        if (error) throw error;
+        if (!invoice) return sendError(res, 'Invoice not found.', 404);
+        if (num(invoice.paid) || asArray(invoice.payment_history).length || isCancelledStatus(invoice.status)) {
+          return sendError(res, 'This invoice has payment history or is cancelled. Review the ledger before deleting.', 409);
+        }
+        const refs = [invoice.id, invoice.invoice_no].filter(Boolean);
+        const { data: payments, error: paymentError } = await supabase.from('payments').select('id').in('ref_id', refs).limit(1);
+        if (paymentError) throw paymentError;
+        if (payments.length) return sendError(res, 'This invoice still has a linked payment.', 409);
+        const orders = await Promise.all(collectOrderIds({}, invoice).map(loadOrderByRef));
+        if (orders.some((order) => !order || isCancelledStatus(order.status) || String(order.customer_id || '') !== String(invoice.customer_id || ''))) {
+          return sendError(res, 'Linked orders could not be verified.', 409);
+        }
+        const uniqueOrders = [...new Map(orders.map((order) => [order.id, order])).values()];
+        const retainedDue = uniqueOrders.reduce((sum, order) => sum + num(order.balance_amount ?? Math.max(0, num(order.total_amount) - num(order.advance_payment))), 0);
+        if (Math.round(retainedDue * 100) !== Math.round(invoiceRemaining(invoice) * 100)) {
+          return sendError(res, 'Deleting this invoice would change the customer balance. Correct the invoice first.', 409);
+        }
+        const { data: deleted, error: deleteError } = await supabase.from('invoices').delete()
+          .eq('id', iid).eq('paid', invoice.paid).eq('total', invoice.total)
+          .eq('previous_balance', invoice.previous_balance).eq('status', invoice.status).select('id').maybeSingle();
+        if (deleteError) throw deleteError;
+        if (!deleted) return sendError(res, 'The invoice changed. Reload and try again.', 409);
+        return send(res, { success: true });
+      }
       if (invAction === 'payment' && method === 'POST') {
         const result = await recordInvoicePayment(decodeURIComponent(iid), body, user);
         return send(res, result);

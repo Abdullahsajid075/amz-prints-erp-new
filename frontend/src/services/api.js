@@ -111,6 +111,7 @@ export const invoicesAPI = {
   update: (id, data) => gasRequest('PUT', `/invoices/${id}`, withToken({ data })),
   pay: (id, data) => gasRequest('POST', `/invoices/${id}/payment`, withToken({ data })),
   delete: (id) => gasRequest('DELETE', `/invoices/${id}`, withToken()),
+  deleteChecked: (id) => syncing('orders')(gasRequest('POST', `/invoices/${id}/delete-checked`, withToken({ data: {} }))),
   addOrder: async (id, data = {}) => {
     try {
       return await gasRequest('POST', `/invoices/${id}/add-order`, withToken({ data }));

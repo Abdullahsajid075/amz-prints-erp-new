@@ -576,6 +576,22 @@ const InvoiceForm = () => {
     }
   };
 
+  const deleteInvoice = async () => {
+    if (!isEdit || saving) return;
+    if (!window.confirm(`Permanently delete invoice ${formData.invoiceNumber}? The server will check the customer balance before deleting.`)) return;
+    setSaving(true);
+    try {
+      const { data } = await invoicesAPI.deleteChecked(invoiceId);
+      if (!data?.success) throw new Error('The server did not confirm the deletion.');
+      toast.success('Invoice deleted');
+      navigate('/invoices', { replace: true });
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error?.message || 'Could not delete invoice');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     if (!requireCustomer(formData)) return;
@@ -1075,6 +1091,11 @@ const InvoiceForm = () => {
                     <span className="text-yellow-800">Previous Balance</span>
                     <span className="font-semibold text-yellow-800">{formatCurrency(previousBalance)}</span>
                   </div>
+                )}
+                {isEdit && (
+                  <Button type="button" size="sm" variant="destructive" disabled={saving} onClick={deleteInvoice}>
+                    Delete Invoice
+                  </Button>
                 )}
                 {isEdit && previousBalance > 0 && (
                   <Button type="button" size="sm" variant="outline" disabled={saving} onClick={clearPreviousBalance}>

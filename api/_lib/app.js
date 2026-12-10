@@ -32,7 +32,7 @@ function sendHealth(_req, res) {
     ok: true,
     backend: 'supabase',
     service: 'amz-erp-api',
-    features: ['vendor-account-payments', 'vendor-payment-whatsapp', 'pos-queue-retired', 'product-media-links-8'],
+    features: ['vendor-account-payments', 'vendor-payment-whatsapp', 'pos-queue-retired', 'product-media-links-8', 'checked-invoice-delete'],
   });
 }
 
