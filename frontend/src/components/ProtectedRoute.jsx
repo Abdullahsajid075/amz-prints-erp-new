@@ -36,9 +36,8 @@ const ProtectedRoute = ({ children, requireVendors = false, module, path }) => {
 
   if (loading) {
     return (
-      <div className="erp-app-loader" role="status">
+      <div className="erp-app-loader" role="status" aria-label="Loading ERP">
         <img src="/amz-erp-icon.png" width={64} height={64} alt="" />
-        <span>Loading ERP…</span>
       </div>
     );
   }
