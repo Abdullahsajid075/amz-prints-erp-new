@@ -312,54 +312,6 @@
     margin-top: 3px;
   }
 
-  /* Single 1in x 1in Verify QR Block */
-  .verify-block {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: #FFFFFF;
-    break-inside: avoid;
-  }
-
-  .qr-1in {
-    width: 1in;
-    height: 1in;
-    min-width: 96px;
-    min-height: 96px;
-    max-width: 96px;
-    max-height: 96px;
-    border: 1.5px solid var(--ink);
-    padding: 4px;
-    background: #FFFFFF;
-    flex-shrink: 0;
-  }
-
-  .qr-1in svg {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
-  .verify-copy strong {
-    display: block;
-    font-size: 10.5px;
-    font-weight: 800;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--ink);
-  }
-
-  .verify-copy span {
-    display: block;
-    font-size: 11px;
-    color: var(--muted);
-    margin-top: 4px;
-    line-height: 1.45;
-  }
-
   /* Totals & Authorization Column */
   .right-col {
     flex: 1;
@@ -505,7 +457,6 @@
   .item-note, .terms-copy { white-space: pre-line; overflow-wrap: anywhere; }
   .item-note { color: var(--muted); font-size: 11px; }
   .invoice-table-scroll { overflow-x: auto; }
-  .invoice-qr { width: 25.4mm; height: 25.4mm; object-fit: contain; }
 
   @media screen and (max-width: 640px) {
     .sheet-body { padding: 0 16px 20px; }

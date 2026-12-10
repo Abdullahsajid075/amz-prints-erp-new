@@ -1,7 +1,7 @@
 import InvoiceRedesign from './InvoiceRedesign';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { QRCodeSVG } from 'qrcode.react';
+import InvoiceScanStrip from './InvoiceScanStrip';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { invoicesAPI } from '@/services/api';
@@ -9,7 +9,6 @@ import { notifyOrderEvent, openBlankWhatsAppTab } from '@/services/notifications
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
 import { formatCurrency, formatDate, invoiceOrderIds, invoiceLineItems } from '@/utils/helpers';
 import { documentFileName, printIsolatedNode } from '@/utils/printHelpers';
-import { paymentQrUrl, paymentQrAccountName, shouldShowPaymentQr } from '@/utils/paymentQr';
 import { useBrand } from '@/context/BrandContext';
 import { ERP_LEGAL_NAME } from '@/utils/erpApps';
 import { ArrowLeft, Printer, Copy, Download, CheckCircle2, Edit } from 'lucide-react';
@@ -249,7 +248,7 @@ const InvoiceView = ({ isPublic = false }) => {
         <InvoiceRedesign
           invoice={invoice} company={company} items={items} linkedOrders={linkedOrders}
           balance={balance} terms={terms} showStamp={showStamp} showSignature={showSignature}
-          showQR={showQR} verifyUrl={verifyUrl}
+          showQR={showQR} verifyUrl={verifyUrl} websiteUrl={websiteUrl}
         />
       ) : (
       <div
@@ -309,7 +308,7 @@ const InvoiceView = ({ isPublic = false }) => {
           </div>
         </div>
 
-        <div className={`${headerPad} inv-section grid grid-cols-1 md:grid-cols-2 gap-4 border-b border-gray-200`}>
+        <div className="invoice-customer-card inv-section">
           <div>
             <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: accent }}>Bill To</p>
             <p className="inv-customer font-bold text-base leading-snug" style={{ color: brandBlue }}>{invoice.customerName}</p>
@@ -462,50 +461,8 @@ const InvoiceView = ({ isPublic = false }) => {
           </div>
         )}
 
-        {shouldShowPaymentQr(balance, company) && (
-          <div className={`px-8 pb-5 inv-section inv-pay-block border-t ${template === 'minimal' ? 'border-gray-300' : 'border-orange-100'} pt-4 text-center`}>
-            <p className="text-xs uppercase tracking-wider font-bold mb-3 text-black">
-              Scan to Pay
-            </p>
-            <div className="inline-flex flex-col items-center gap-2">
-              <div className="bg-white p-1.5 border-2 border-black">
-                <img src={paymentQrUrl(company)} alt="Scan to pay" className="h-[132px] w-[132px] object-contain" />
-              </div>
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-black">{paymentQrAccountName(company)}</p>
-            </div>
-            <p className="text-xs text-black max-w-sm mx-auto mt-3 font-semibold">
-              Pending balance: {formatCurrency(balance)} — scan to pay via Raast.
-            </p>
-          </div>
-        )}
-
-        {showQR && (
-          <div className={`px-8 pb-5 inv-section inv-verify-block border-t ${template === 'minimal' ? 'border-gray-300' : 'border-orange-100'} pt-4 text-center`}>
-            <p className="text-xs uppercase tracking-wider font-bold mb-3 text-black">
-              Scan to verify
-            </p>
-            <div className="flex flex-wrap items-start justify-center gap-8">
-              <div className="inline-flex flex-col items-center gap-2">
-                <div className="bg-white p-1.5 border-2 border-black">
-                  <QRCodeSVG value={websiteUrl} size={132} level="M" fgColor="#000000" includeMargin />
-                </div>
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-black">Website</p>
-              </div>
-              <div className="inline-flex flex-col items-center gap-2">
-                <div className="bg-white p-1.5 border-2 border-black">
-                  <QRCodeSVG value={verifyUrl} size={132} level="M" fgColor="#000000" includeMargin />
-                </div>
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-black">Scan to verify</p>
-                <p className="inv-verify-code text-lg font-extrabold tracking-[0.12em] text-black">
-                  {invoice.shareToken}
-                </p>
-              </div>
-            </div>
-            <p className="text-xs text-black max-w-sm mx-auto mt-3 font-semibold">
-              Scan the verify QR to confirm this invoice online.
-            </p>
-          </div>
-        )}
+        <InvoiceScanStrip invoice={invoice} company={company} balance={balance} showQR={showQR}
+          verifyUrl={verifyUrl} websiteUrl={websiteUrl} linkedOrders={linkedOrders} />
 
         <div className="p-2.5 text-center border-t border-gray-100 invoice-print-footer" style={{ background: template === 'minimal' ? '#F5F7FB' : orangeBlue }}>
           <p className={`text-[10px] ${template === 'minimal' ? 'text-gray-500' : 'text-white'}`}>

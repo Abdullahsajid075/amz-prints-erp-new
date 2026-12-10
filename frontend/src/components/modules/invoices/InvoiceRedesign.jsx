@@ -1,12 +1,11 @@
 import React from 'react';
-import { QRCodeSVG } from 'qrcode.react';
+import InvoiceScanStrip from './InvoiceScanStrip';
 import { formatCurrency, formatDate } from '@/utils/helpers';
-import { paymentQrUrl, paymentQrAccountName, shouldShowPaymentQr } from '@/utils/paymentQr';
 import { ERP_LEGAL_NAME } from '@/utils/erpApps';
 import './InvoiceRedesign.css';
 
 export default function InvoiceRedesign({
-  invoice, company, items, linkedOrders, balance, terms, showStamp, showSignature, showQR, verifyUrl,
+  invoice, company, items, linkedOrders, balance, terms, showStamp, showSignature, showQR, verifyUrl, websiteUrl,
 }) {
   const paid = /^paid$/i.test(String(invoice.status || '')) && balance <= 0;
   const title = company.name || ERP_LEGAL_NAME;
@@ -70,18 +69,6 @@ export default function InvoiceRedesign({
               <p className="terms-copy">{terms}</p>
               {invoice.notes && <p className="terms-copy">{invoice.notes}</p>}
             </div>
-            {showQR && invoice.shareToken && (
-              <div className="verify-block">
-                <div className="qr-1in"><QRCodeSVG value={verifyUrl} size={96} level="M" marginSize={4} /></div>
-                <div className="verify-copy"><strong>Scan to verify</strong><span>Verify invoice {invoice.invoiceNumber} online.</span></div>
-              </div>
-            )}
-            {shouldShowPaymentQr(balance, company) && (
-              <div className="verify-block">
-                <img className="invoice-qr" src={paymentQrUrl(company)} alt="Scan to pay" />
-                <div className="verify-copy"><strong>Scan to pay</strong><span>{paymentQrAccountName(company)}</span></div>
-              </div>
-            )}
           </div>
           <div className="right-col">
             <div className="totals">
@@ -105,6 +92,8 @@ export default function InvoiceRedesign({
             )}
           </div>
         </section>
+        <InvoiceScanStrip invoice={invoice} company={company} balance={balance} showQR={showQR}
+          verifyUrl={verifyUrl} websiteUrl={websiteUrl} linkedOrders={linkedOrders} />
       </div>
       <footer>{[ERP_LEGAL_NAME, company.phone, company.website, 'Thank you for your business'].filter(Boolean).join(' · ')}</footer>
     </article>
