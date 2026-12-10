@@ -58,6 +58,7 @@ const emptyInvoice = {
   previousBalance: 0,
   paidAmount: 0,
   orderAdvances: {},
+  orderBalances: {},
   status: 'Unpaid',
   notes: 'Thank you for your business!',
 };
@@ -333,13 +334,13 @@ const InvoiceForm = () => {
   }, [formData.customerId, formData.customerPhone, formData.orderId, formData.orderIds, invoiceId]);
 
   const selectCustomer = async (next) => {
-    let prev = formData.previousBalance || 0;
+    let prev = isEdit ? formData.previousBalance || 0 : 0;
     let credit = 0;
     if (next.customerId) {
       try {
         const led = await customersAPI.getLedger(next.customerId);
-        prev = led.data?.outstanding || 0;
         credit = Number(led.data?.creditBalance || led.data?.customer?.creditBalance || 0);
+        if (!isEdit) prev = Number(led.data?.outstanding || 0) + credit;
       } catch {
         prev = 0;
         credit = 0;
@@ -353,7 +354,7 @@ const InvoiceForm = () => {
         ...f,
         ...next,
         previousBalance: prev,
-        ...(changed && !isEdit ? { items: [emptyItem()], orderIds: [], orderId: '', paidAmount: 0, orderAdvances: {} } : {}),
+        ...(changed && !isEdit ? { items: [emptyItem()], orderIds: [], orderId: '', paidAmount: 0, orderAdvances: {}, orderBalances: {} } : {}),
       };
     });
   };
@@ -418,6 +419,7 @@ const InvoiceForm = () => {
         return prev;
       }
       const advance = Math.max(0, Number(order.advancePayment || 0));
+      const openBalance = Math.max(0, Number(order.balanceAmount ?? (Number(order.totalAmount || 0) - advance)));
       added = true;
       const items = isPlaceholderItems(prev.items) ? newLines : [...prev.items, ...newLines];
       const orderIds = [...(prev.orderIds || []).filter(Boolean).map(String), oid];
@@ -428,6 +430,7 @@ const InvoiceForm = () => {
         orderId: prev.orderId || oid,
         paidAmount: Number(prev.paidAmount || 0) + advance,
         orderAdvances: { ...(prev.orderAdvances || {}), [oid]: advance },
+        orderBalances: { ...(prev.orderBalances || {}), [oid]: openBalance },
       };
     });
     if (emptyLines) toast.error(`Order ${oid} has no line items`);
@@ -443,6 +446,8 @@ const InvoiceForm = () => {
       const taken = Number((prev.orderAdvances || {})[key] || 0);
       const nextAdvances = { ...(prev.orderAdvances || {}) };
       delete nextAdvances[key];
+      const nextBalances = { ...(prev.orderBalances || {}) };
+      delete nextBalances[key];
       return {
         ...prev,
         orderIds,
@@ -450,6 +455,7 @@ const InvoiceForm = () => {
         items: items.length ? items : [emptyItem()],
         paidAmount: Math.max(0, Number(prev.paidAmount || 0) - taken),
         orderAdvances: nextAdvances,
+        orderBalances: nextBalances,
       };
     });
   };
@@ -529,7 +535,11 @@ const InvoiceForm = () => {
   }, 0);
   const tax = (subtotal * (formData.taxRate || 0)) / 100;
   const total = subtotal + tax - (formData.discount || 0);
-  const grandTotal = total + (formData.previousBalance || 0);
+  const linkedOrderBalance = Object.values(formData.orderBalances || {}).reduce((sum, amount) => sum + amount, 0);
+  const previousBalance = isEdit
+    ? Number(formData.previousBalance || 0)
+    : Math.max(0, Number(formData.previousBalance || 0) - linkedOrderBalance - customerCredit);
+  const grandTotal = total + previousBalance;
   const creditUse = isEdit ? 0 : Math.max(0, Number(applyCredit) || 0);
   const orderAdvanceTotal = Object.values(formData.orderAdvances || {}).reduce((s, n) => s + (Number(n) || 0), 0);
   const balance = grandTotal - (formData.paidAmount || 0) - creditUse;
@@ -574,7 +584,7 @@ const InvoiceForm = () => {
         taxRate: Number(formData.taxRate) || 0,
         tax,
         discount: Number(formData.discount) || 0,
-        previousBalance: Number(formData.previousBalance) || 0,
+        previousBalance,
         paidAmount: Number(formData.paidAmount) || 0,
         applyCredit: isEdit ? 0 : Math.max(0, Number(applyCredit) || 0),
         notes: formData.notes || '',
@@ -776,11 +786,11 @@ const InvoiceForm = () => {
                 onCustomersChange={(c) => setCustomers((prev) => [c, ...prev.filter((x) => x.id !== c.id)])}
                 onChange={selectCustomer}
               />
-              {formData.customerId && Number(formData.previousBalance) > 0.009 && (
+              {formData.customerId && previousBalance > 0.009 && (
                 <div className="p-3 rounded-lg bg-yellow-50 border border-yellow-200">
                   <p className="text-sm font-bold text-amber-900">This customer has an outstanding balance.</p>
                   <p className="text-sm text-yellow-800 mt-0.5">
-                    Pending amount: <span className="font-semibold">{formatCurrency(formData.previousBalance)}</span>
+                    Pending amount: <span className="font-semibold">{formatCurrency(previousBalance)}</span>
                   </p>
                 </div>
               )}
@@ -1034,10 +1044,10 @@ const InvoiceForm = () => {
                 <div className="flex justify-between text-sm"><span className="text-gray-600">Subtotal</span><span className="font-semibold">{formatCurrency(subtotal)}</span></div>
                 <div className="flex justify-between text-sm"><span className="text-gray-600">Tax ({formData.taxRate}%)</span><span className="font-semibold">{formatCurrency(tax)}</span></div>
                 <div className="flex justify-between text-sm"><span className="text-gray-600">Discount</span><span className="font-semibold text-red-600">-{formatCurrency(formData.discount || 0)}</span></div>
-                {(formData.previousBalance || 0) !== 0 && (
+                {previousBalance !== 0 && (
                   <div className="flex justify-between text-sm bg-yellow-50 px-2 rounded">
                     <span className="text-yellow-800">Previous Balance</span>
-                    <span className="font-semibold text-yellow-800">{formatCurrency(formData.previousBalance)}</span>
+                    <span className="font-semibold text-yellow-800">{formatCurrency(previousBalance)}</span>
                   </div>
                 )}
                 <div className="flex justify-between py-2 my-1 rounded px-2" style={{ backgroundColor: accent }}>
