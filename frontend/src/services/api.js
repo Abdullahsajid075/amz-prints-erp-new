@@ -1,7 +1,7 @@
 import { gasRequest, withToken } from './gasClient';
 import { tokenStorage } from './tokenStorage';
 import { tasksAPI, broadcastsAPI } from './opsFallback';
-import { appendOrderToInvoicePayload, mergeInvoicePayload } from '@/utils/invoiceOrders';
+import { appendOrderToInvoicePayload } from '@/utils/invoiceOrders';
 import { notifyDataChanged } from '@/utils/crossTabSync';
 
 export { tasksAPI, broadcastsAPI };
@@ -110,8 +110,7 @@ export const invoicesAPI = {
   create: (data) => gasRequest('POST', '/invoices', withToken({ data })),
   update: (id, data) => gasRequest('PUT', `/invoices/${id}`, withToken({ data })),
   pay: (id, data) => gasRequest('POST', `/invoices/${id}/payment`, withToken({ data })),
-  delete: (id) => gasRequest('DELETE', `/invoices/${id}`, withToken()),
-  deleteChecked: (id) => syncing('orders')(gasRequest('POST', `/invoices/${id}/delete-checked`, withToken({ data: {} }))),
+  deleteChecked: (id, adminPassword) => syncing('orders')(gasRequest('POST', `/invoices/${id}/delete-checked`, withToken({ data: { adminPassword } }))),
   addOrder: async (id, data = {}) => {
     try {
       return await gasRequest('POST', `/invoices/${id}/add-order`, withToken({ data }));
@@ -125,27 +124,7 @@ export const invoicesAPI = {
       return gasRequest('PUT', `/invoices/${id}`, withToken({ data: payload }));
     }
   },
-  combine: async (data = {}) => {
-    try {
-      return await gasRequest('POST', '/invoices/combine', withToken({ data }));
-    } catch (err) {
-      if (!isMissingRoute(err)) throw err;
-      const ids = Array.isArray(data.invoiceIds) ? data.invoiceIds : [];
-      if (ids.length < 2) throw err;
-      const loaded = [];
-      for (const iid of ids) {
-        const res = await gasRequest('GET', `/invoices/${iid}`, withToken());
-        if (res.data) loaded.push(res.data);
-      }
-      const target = loaded[0];
-      const payload = mergeInvoicePayload(target, loaded.slice(1));
-      const saved = await gasRequest('PUT', `/invoices/${target.id}`, withToken({ data: payload }));
-      for (const extra of loaded.slice(1)) {
-        try { await gasRequest('DELETE', `/invoices/${extra.id}`, withToken()); } catch { /* keep going */ }
-      }
-      return saved;
-    }
-  },
+  combine: (data = {}) => gasRequest('POST', '/invoices/combine', withToken({ data })),
 };
 
 export const expensesAPI = {

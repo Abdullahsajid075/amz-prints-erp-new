@@ -1,3 +1,4 @@
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useCallback, useMemo } from 'react';
@@ -17,7 +18,7 @@ import { useBrand } from '@/context/BrandContext';
 import { formatCurrency, formatDate, invoiceOrderIds, invoiceBalanceDue, invoicePendingScore } from '@/utils/helpers';
 import { sortBy, pinFirst } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
-import { Plus, Search, Eye, Edit, FileText, Copy as CopyIcon, Wallet, Combine } from 'lucide-react';
+import { Plus, Search, Eye, Edit, FileText, Copy as CopyIcon, Wallet, Combine, MoreHorizontal, Trash2 } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import { toast } from 'sonner';
@@ -35,6 +36,10 @@ const invoiceBalance = invoiceBalanceDue;
 const Invoices = () => {
   const navigate = useNavigate();
   const { company } = useBrand();
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [deletingInvoice, setDeletingInvoice] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -61,6 +66,42 @@ const Invoices = () => {
   }, []);
 
   const fetchInvoices = useLiveRefresh('accounting', loadInvoices, 15000);
+
+  async function deleteInvoice(event) {
+    event.preventDefault();
+    if (!deleteTarget || !adminPassword.trim() || deletingInvoice) return;
+    setDeletingInvoice(true);
+    setDeleteError('');
+    try {
+      const { data } = await invoicesAPI.deleteChecked(deleteTarget.id, adminPassword);
+      if (!data?.success) throw new Error('Server did not confirm deletion.');
+      setInvoices((current) => current.filter((invoice) => invoice.id !== deleteTarget.id));
+      setCombineIds((current) => current.filter((id) => id !== deleteTarget.id));
+      setDeleteTarget(null);
+      toast.success('Invoice deleted');
+      fetchInvoices();
+    } catch (error) {
+      setDeleteError(error?.response?.data?.message || error.message || 'Could not delete invoice');
+    } finally {
+      setAdminPassword('');
+      setDeletingInvoice(false);
+    }
+  }
+
+  const invoiceMenu = (invoice) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label={`Actions for ${invoice.invoiceNumber}`}>
+          <MoreHorizontal className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem className="text-red-600" onSelect={() => { setDeleteError(''); setAdminPassword(''); setDeleteTarget(invoice); }}>
+          <Trash2 className="mr-2 h-4 w-4" />Delete Invoice
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   const filtered = (Array.isArray(invoices) ? invoices : []).filter(inv =>
     !search ||
@@ -417,7 +458,10 @@ const Invoices = () => {
                       )}
                       </div>
                     </label>
-                    <Badge className={`${getStatusBadge(invoice.status)} text-[9px] shrink-0`}>{invoice.status}</Badge>
+                    <div className="flex items-center gap-1">
+                      <Badge className={`${getStatusBadge(invoice.status)} text-[9px] shrink-0`}>{invoice.status}</Badge>
+                      {invoiceMenu(invoice)}
+                    </div>
                   </div>
 
                   <div className="pb-2 mb-2 border-b border-gray-100">
@@ -501,7 +545,7 @@ const Invoices = () => {
                       <td className="py-2.5 px-3 font-semibold">{invoice.invoiceNumber}</td>
                       <td className="py-2.5 px-3 truncate max-w-[180px]">{invoice.customerName}</td>
                       <td className="py-2.5 px-3 text-right">{formatCurrency(invoice.totalAmount)}</td>
-                      <td className="py-2.5 px-3"><Badge className={getStatusBadge(invoice.status)}>{invoice.status}</Badge></td>
+                      <td className="py-2.5 px-3"><div className="flex items-center gap-1"><Badge className={getStatusBadge(invoice.status)}>{invoice.status}</Badge>{invoiceMenu(invoice)}</div></td>
                       <td className="py-2.5 px-3 text-right">
                         <Button size="sm" variant="ghost" onClick={() => navigate(`/invoices/${invoice.id}`)}>View</Button>
                       </td>
@@ -513,6 +557,29 @@ const Invoices = () => {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={!!deleteTarget} onOpenChange={(open) => {
+        if (!open && !deletingInvoice) { setDeleteTarget(null); setAdminPassword(''); }
+      }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete {deleteTarget?.invoiceNumber}</DialogTitle>
+            <DialogDescription>Sign in as an admin and confirm your password to permanently delete this invoice.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={deleteInvoice} className="space-y-4">
+            <div>
+              <Label htmlFor="delete-invoice-password">Admin password</Label>
+              <Input id="delete-invoice-password" type="password" autoComplete="current-password" value={adminPassword}
+                onChange={(event) => setAdminPassword(event.target.value)} required maxLength={256} disabled={deletingInvoice} />
+            </div>
+            {deleteError && <p role="alert" className="text-sm text-red-700">{deleteError}</p>}
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={deletingInvoice} onClick={() => { setDeleteTarget(null); setAdminPassword(''); }}>Cancel</Button>
+              <Button type="submit" variant="destructive" disabled={deletingInvoice || !adminPassword.trim()}>{deletingInvoice ? 'Deleting…' : 'Delete Invoice'}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!paymentInvoice} onOpenChange={(open) => { if (!open && !paymentSaving) setPaymentInvoice(null); }}>
         <DialogContent className="max-w-md">

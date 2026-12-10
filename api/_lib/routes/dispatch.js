@@ -1,5 +1,6 @@
+const { createHash, timingSafeEqual } = require('node:crypto');
 const { supabase } = require('../db');
-const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache } = require('../lib/auth');
+const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache, isActiveUser } = require('../lib/auth');
 const { loadOrderSync } = require('../lib/orderSync');
 const { id, today, nowTime, dateKey, num, truthy, send, sendError } = require('../lib/util');
 const { websiteCatalogSyncScript } = require('../lib/websiteCatalogSync');
@@ -3456,6 +3457,17 @@ async function dispatch(req, res) {
       }
       if (invAction === 'delete-checked' && method === 'POST') {
         if (!isAdminRole(user)) return sendError(res, 'Only an administrator can delete invoices.', 403);
+        const password = typeof body.adminPassword === 'string' ? body.adminPassword.trim() : '';
+        if (!password || password.length > 256) return sendError(res, 'Enter your admin password.', 400);
+        const { data: admin, error: adminError } = await supabase.from('users')
+          .select('role,status,password').eq('id', user.id).maybeSingle();
+        if (adminError) throw adminError;
+        const digest = (value) => createHash('sha256').update(value).digest();
+        const stored = String(admin?.password || '').trim();
+        if (!admin || !isActiveUser(admin) || !isAdminRole(admin) || !stored
+          || !timingSafeEqual(digest(stored), digest(password))) {
+          return sendError(res, 'Admin password is incorrect.', 403);
+        }
         const { data: invoice, error } = await supabase.from('invoices').select('*').eq('id', iid).maybeSingle();
         if (error) throw error;
         if (!invoice) return sendError(res, 'Invoice not found.', 404);
@@ -3520,8 +3532,7 @@ async function dispatch(req, res) {
         return send(res, mapInvoice(data));
       }
       if (method === 'DELETE') {
-        await supabase.from('invoices').delete().eq('id', iid);
-        return send(res, { success: true });
+        return sendError(res, 'Delete invoices from the invoice menu using your admin password.', 405);
       }
     }
 
