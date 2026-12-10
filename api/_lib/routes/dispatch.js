@@ -2969,9 +2969,6 @@ async function dispatch(req, res) {
 
     if (path === '/payments' || path.startsWith('/payments/')) {
       const ledgerId = path.split('/')[2] || body.id;
-      if (method !== 'GET' && /^pos_refund_/i.test(String(ledgerId || ''))) {
-        return sendError(res, 'A POS return refund is linked to its return and cannot be edited here.', 409);
-      }
       if (method !== 'GET' && /^vpay_/i.test(String(ledgerId || ''))) {
         return sendError(res, 'Vendor account payments are locked because they settle purchase orders', 409);
       }
@@ -3147,43 +3144,6 @@ async function dispatch(req, res) {
     }
 
     async function handleOrderByRow(existing, action, method, body, res) {
-      if (action === 'pos-returns' && (method === 'GET' || method === 'POST')) {
-        if (!isAdminRole(user)) return sendError(res, 'Only an administrator can process POS returns.', 403);
-        if (String(existing.doc_type).toLowerCase() !== 'pos') return sendError(res, 'POS sale not found.', 404);
-        if (method === 'GET') {
-          const { data, error } = await supabase.from('pos_returns').select('quantities,original_total').eq('order_id', existing.id);
-          if (error) throw error;
-          const returned = {};
-          for (const entry of data) {
-            for (const [line, qty] of Object.entries(entry.quantities)) returned[line] = (returned[line] || 0) + num(qty);
-          }
-          const { data: cash, error: cashError } = await supabase.from('payments').select('type,amount')
-            .eq('ref_id', posReceiptRef(existing.order_id || existing.id)).in('category', ['POS Sale', 'POS Return Refund']);
-          if (cashError) throw cashError;
-          const received = cash.reduce((sum, row) => sum + (row.type === 'outflow' ? -1 : 1) * num(row.amount), 0);
-          return send(res, {
-            sale: mapOrder(existing),
-            returned,
-            originalTotal: data[0]?.original_total ?? existing.total_amount,
-            retained: Math.min(num(existing.advance_payment), Math.max(0, received)),
-          });
-        }
-        if (await findInvoiceHoldingOrder(existing)) return sendError(res, 'Return this sale through its linked invoice.', 409);
-        const policy = await loadInventoryPolicy();
-        const { data, error } = await supabase.rpc('erp_return_pos_items', {
-          p_order: existing.id,
-          p_request: body.requestId,
-          p_quantities: body.quantities,
-          p_refund: body.refund === true,
-          p_expected_refund: body.expectedRefund ?? 0,
-          p_track: policy.track,
-          p_ref: posReceiptRef(existing.order_id || existing.id),
-          p_date: today(),
-        });
-        if (error) throw error;
-        return send(res, data);
-      }
-
       if (action === 'clear-deleted-pos-payment' && method === 'POST') {
         if (!isAdminRole(user)) return sendError(res, 'Only an administrator can correct POS payments.', 403);
         if (String(existing.doc_type).toLowerCase() !== 'pos' || isCancelledStatus(existing.status)) {
@@ -3297,9 +3257,6 @@ async function dispatch(req, res) {
         return send(res, invPayResult);
       }
       if (method === 'GET') return send(res, await withInvoiceMeta(mapOrder(existing)));
-      if ((method === 'PUT' || method === 'DELETE') && ['Returned', 'Partially Returned'].includes(existing.status)) {
-        return sendError(res, 'This POS sale has a return record and cannot be edited or deleted.', 409);
-      }
       if (method === 'PUT') {
         const row = orderFromBody(body, existing);
         row.id = existing.id;
