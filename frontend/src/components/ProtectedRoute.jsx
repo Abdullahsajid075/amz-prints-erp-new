@@ -36,11 +36,9 @@ const ProtectedRoute = ({ children, requireVendors = false, module, path }) => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: '#F5F7FB' }}>
-        <div className="text-center">
-          <div className="w-16 h-16 border-4 border-t-transparent rounded-full animate-spin mx-auto" style={{ borderColor: '#c84208', borderTopColor: 'transparent' }}></div>
-          <p className="mt-4 text-gray-600 font-medium">Loading...</p>
-        </div>
+      <div className="erp-app-loader" role="status">
+        <img src="/amz-erp-icon.png" width={64} height={64} alt="" />
+        <span>Loading ERP…</span>
       </div>
     );
   }

@@ -6,11 +6,17 @@
         <meta name="theme-color" content="#F26522" />
         <meta name="description" content="AMAZON ERP — AMZ Prints" />
         <title>AMAZON ERP</title>
-        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+        <link rel="icon" href="/amz-erp-icon.png" type="image/png" />
+        <link rel="stylesheet" href="/app-loader.css" />
     </head>
     <body>
         <noscript>You need to enable JavaScript to run this app.</noscript>
-        <div id="root"></div>
+        <div id="root">
+            <div class="erp-app-loader" role="status">
+                <img src="/amz-erp-icon.png" width="64" height="64" alt="" />
+                <span>Loading ERP…</span>
+            </div>
+        </div>
         <script type="module" src="/src/main.jsx"></script>
     </body>
 </html>

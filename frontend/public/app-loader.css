@@ -1,0 +1,25 @@
+.erp-app-loader {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  background: #f5f7fb;
+  color: #414b5c;
+  font: 600 14px/1.4 system-ui, sans-serif;
+}
+
+.erp-app-loader img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  animation: erp-app-loader-pulse 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes erp-app-loader-pulse {
+  to { opacity: .65; transform: scale(.92); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .erp-app-loader img { animation: none; }
+}
