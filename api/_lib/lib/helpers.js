@@ -88,7 +88,7 @@ function parseImages(images, fallback = '') {
     ...asArray(images),
     fallback,
   ]);
-  return list.slice(0, 5);
+  return list.slice(0, 8);
 }
 
 /** Real website photo: data-URL or http(s), not a letter placeholder. */
