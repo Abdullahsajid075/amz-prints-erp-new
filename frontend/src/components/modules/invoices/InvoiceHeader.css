@@ -202,8 +202,8 @@
     display: inline-block;
     margin-top: 5px;
     padding: 4px 11px;
-    border-radius: 4px;
-    border: 1px solid var(--brand);
+    border-radius: 999px;
+    border: 1px solid #ffc1b1;
     color: var(--brand);
     background: rgba(234, 56, 21, 0.06);
     font-size: 10.5px;
@@ -230,5 +230,61 @@
   @media print {
     & { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .invoice-heading, .customer-card { break-inside: avoid; }
+  }
+}
+
+/* Shared invoice body styling for the reference layout. */
+.invoice-container .invoice-reference-table thead tr {
+  background: #0d0d0f;
+  color: #fff;
+  border-bottom: 2px solid #ec3713;
+}
+
+.invoice-container .invoice-reference-table th {
+  color: inherit;
+  padding-block: 10px;
+}
+
+.invoice-container .invoice-reference-table td {
+  padding-block: 11px;
+  border-bottom: 1px solid #dedfe2;
+  background: #fff;
+}
+
+.invoice-container .invoice-reference-table th:nth-last-child(-n+3),
+.invoice-container .invoice-reference-table td:nth-last-child(-n+3),
+.invoice-container .invoice-reference-totals strong,
+.invoice-container .invoice-reference-totals .inv-total {
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-container .invoice-reference-terms,
+.invoice-container .invoice-reference-totals {
+  border: 1px solid #dedfe2;
+  border-radius: 8px;
+  padding: 13px 15px;
+  break-inside: avoid;
+}
+
+.invoice-container .invoice-reference-terms { background: #f5f5f6; }
+.invoice-container .invoice-reference-totals { background: #fff; }
+
+.invoice-container .invoice-reference-grand {
+  background: linear-gradient(105deg, #ec3713, #0d0d0f);
+  border-radius: 6px;
+  padding: 9px 12px;
+  color: #fff;
+  font: 800 13px/1.5 'JetBrains Mono', Consolas, monospace;
+  text-transform: uppercase;
+}
+
+.invoice-container .invoice-reference-due > :first-child { color: #ec3713 !important; }
+
+@media print {
+  .invoice-container .invoice-reference-table,
+  .invoice-container .invoice-reference-grand {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 }

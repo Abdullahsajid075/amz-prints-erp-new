@@ -18,7 +18,7 @@ export default function InvoiceRedesign({
       <InvoiceHeader invoice={invoice} company={company} linkedOrders={linkedOrders} balance={balance} />
       <div className="sheet-body">
         <div className="invoice-table-scroll">
-          <table aria-label="Invoice items">
+          <table className="invoice-reference-table" aria-label="Invoice items">
             <thead><tr><th scope="col">#</th><th scope="col">Description</th><th scope="col" className="amount">Qty</th><th scope="col" className="amount">Rate</th><th scope="col" className="amount">Amount</th></tr></thead>
             <tbody>{items.map((item, index) => (
               <tr key={index}>
@@ -33,7 +33,7 @@ export default function InvoiceRedesign({
         </div>
         <section className="summary" aria-label="Invoice summary">
           <div className="left-col">
-            <div className="terms">
+            <div className="terms invoice-reference-terms">
               <p className="label">Terms &amp; Conditions</p>
               <p className="terms-copy">{terms}</p>
               {invoice.notes && <p className="terms-copy">{invoice.notes}</p>}
@@ -42,14 +42,14 @@ export default function InvoiceRedesign({
               showQR={showQR} websiteUrl={websiteUrl} />
           </div>
           <div className="right-col">
-            <div className="totals">
+            <div className="totals invoice-reference-totals">
               {row('Subtotal', invoice.subtotal ?? invoice.totalAmount)}
               {Number(invoice.tax) > 0 && row(`Tax (${invoice.taxRate || 0}%)`, invoice.tax)}
               {Number(invoice.discount) > 0 && row('Discount', -Number(invoice.discount))}
-              {Number(invoice.previousBalance || 0) !== 0 && row('Previous Balance', invoice.previousBalance)}
-              {row('Grand Total', Number(invoice.totalAmount || 0) + Number(invoice.previousBalance || 0), 'grand')}
+              {Number(invoice.previousBalance || 0) !== 0 && row('Previous Balance', invoice.previousBalance, 'previous')}
+              {row('Grand Total', Number(invoice.totalAmount || 0) + Number(invoice.previousBalance || 0), 'grand invoice-reference-grand')}
               {row('Paid Amount', invoice.paidAmount || 0)}
-              {row('Balance Due', balance, `due ${paid ? 'is-settled' : ''}`)}
+              {row('Balance Due', balance, `due invoice-reference-due ${paid ? 'is-settled' : ''}`)}
             </div>
             {(paid || showStamp || showSignature) && (
               <div className="auth-zone">

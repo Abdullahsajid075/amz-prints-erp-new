@@ -27,7 +27,6 @@ const InvoiceView = ({ isPublic = false }) => {
   const accent = primary || '#c84208';
   const brandBlue = '#24211e';
   const orangeBlue = `linear-gradient(90deg, ${accent} 0%, ${brandBlue} 100%)`;
-  const blueOrange = `linear-gradient(90deg, ${brandBlue} 0%, ${accent} 100%)`;
   const showQR = brand?.invoice?.showQR !== false;
   const showStamp = brand?.invoice?.showStamp !== false;
   const showSignature = brand?.invoice?.showSignature !== false;
@@ -172,10 +171,6 @@ const InvoiceView = ({ isPublic = false }) => {
   const printFitClass = fitOnePage ? ' invoice-fit-one-page' : ' invoice-multi-page';
 
   const headerPad = template === 'minimal' ? 'p-6' : 'p-8';
-  const tableHeadStyle = template === 'minimal'
-    ? { backgroundColor: '#fff', color: brandBlue }
-    : { background: blueOrange, color: '#fff' };
-  const tableHeadClass = template === 'minimal' ? 'border-b-2 border-gray-800' : '';
   const brandTitle = company.name || ERP_LEGAL_NAME;
 
   return (
@@ -247,9 +242,9 @@ const InvoiceView = ({ isPublic = false }) => {
         <InvoiceHeader invoice={invoice} company={company} linkedOrders={linkedOrders} balance={balance} />
 
         <div className={headerPad + ' inv-section'}>
-          <table className="w-full inv-table">
+          <table className="w-full inv-table invoice-reference-table">
             <thead>
-              <tr style={tableHeadStyle} className={tableHeadClass}>
+              <tr>
                 <th className="text-left p-2 text-[10px] uppercase tracking-wider font-semibold">#</th>
                 <th className="text-left p-2 text-[10px] uppercase tracking-wider font-semibold">Description</th>
                 <th className="text-right p-2 text-[10px] uppercase tracking-wider font-semibold">Qty</th>
@@ -289,7 +284,7 @@ const InvoiceView = ({ isPublic = false }) => {
                 <p className="text-xs text-gray-600">{invoice.notes}</p>
               </div>
             )}
-            <div className={`p-3 ${template === 'minimal' ? 'border border-gray-300' : 'bg-gray-50 rounded-md border border-gray-200'}`}>
+            <div className={`invoice-reference-terms p-3 ${template === 'minimal' ? 'border border-gray-300' : 'bg-gray-50 rounded-md border border-gray-200'}`}>
               <p className="text-[10px] uppercase tracking-wider font-bold mb-1" style={{ color: brandBlue }}>Terms & Conditions</p>
               <p className="text-[11px] text-gray-600 leading-relaxed whitespace-pre-line">{terms}</p>
             </div>
@@ -297,7 +292,7 @@ const InvoiceView = ({ isPublic = false }) => {
               showQR={showQR} websiteUrl={websiteUrl} />
           </div>
 
-          <div className="inv-totals-box space-y-1.5">
+          <div className="inv-totals-box invoice-reference-totals space-y-1.5">
             <div className="flex justify-between py-1 border-b border-gray-100">
               <span className="text-xs text-gray-600">Subtotal</span>
               <span className="text-xs font-semibold">{formatCurrency(invoice.subtotal || invoice.totalAmount)}</span>
@@ -325,15 +320,15 @@ const InvoiceView = ({ isPublic = false }) => {
                 <span>Advance adjustment recorded on ledger</span>
               </div>
             )}
-            <div className={`inv-total-row flex justify-between py-2 px-2.5 ${template === 'modern' ? 'rounded-full' : 'rounded-md'}`} style={{ background: orangeBlue }}>
+            <div className="inv-total-row invoice-reference-grand flex justify-between">
               <span className="text-sm font-bold text-white uppercase">Grand Total</span>
               <span className="inv-total text-lg font-bold text-white">{formatCurrency((invoice.totalAmount || 0) + (invoice.previousBalance || 0))}</span>
             </div>
             <div className="flex justify-between py-1">
               <span className="text-xs text-gray-600">Paid Amount</span>
-              <span className="text-xs font-semibold text-green-700">{formatCurrency(invoice.paidAmount || 0)}</span>
+              <span className="text-xs font-semibold">{formatCurrency(invoice.paidAmount || 0)}</span>
             </div>
-            <div className="inv-balance-row flex justify-between py-2 border-t-2 mt-1" style={{ borderColor: brandBlue }}>
+            <div className="inv-balance-row invoice-reference-due flex justify-between py-2 border-t-2 mt-1" style={{ borderColor: brandBlue }}>
               <span className="text-sm font-bold" style={{ color: brandBlue }}>Balance Due</span>
               <span className="inv-total text-lg font-bold" style={{ color: balance > 0 ? '#EF4444' : '#10B981' }}>
                 {formatCurrency(balance)}
