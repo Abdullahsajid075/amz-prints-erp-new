@@ -1,6 +1,6 @@
 import React from 'react';
 import InvoiceHeader from './InvoiceHeader';
-import InvoiceScanStrip from './InvoiceScanStrip';
+import InvoiceScanStrip, { InvoicePaymentCard } from './InvoiceScanStrip';
 import { formatCurrency } from '@/utils/helpers';
 import { ERP_LEGAL_NAME } from '@/utils/erpApps';
 import './InvoiceRedesign.css';
@@ -38,6 +38,8 @@ export default function InvoiceRedesign({
               <p className="terms-copy">{terms}</p>
               {invoice.notes && <p className="terms-copy">{invoice.notes}</p>}
             </div>
+            <InvoicePaymentCard invoice={invoice} company={company} balance={balance}
+              showQR={showQR} websiteUrl={websiteUrl} />
           </div>
           <div className="right-col">
             <div className="totals">
@@ -61,8 +63,7 @@ export default function InvoiceRedesign({
             )}
           </div>
         </section>
-        <InvoiceScanStrip invoice={invoice} company={company} balance={balance} showQR={showQR}
-          verifyUrl={verifyUrl} websiteUrl={websiteUrl} linkedOrders={linkedOrders} />
+        <InvoiceScanStrip invoice={invoice} showQR={showQR} verifyUrl={verifyUrl} linkedOrders={linkedOrders} />
       </div>
       <footer>{[ERP_LEGAL_NAME, company.phone, company.website, 'Thank you for your business'].filter(Boolean).join(' · ')}</footer>
     </article>

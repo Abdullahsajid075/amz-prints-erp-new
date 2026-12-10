@@ -42,7 +42,12 @@
   object-fit: contain;
 }
 
-.invoice-scan-verify { margin-left: auto; }
+.invoice-payment-card-slot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+  break-inside: avoid;
+}
 
 .invoice-scan-code {
   font: 700 10px/1.35 ui-monospace, Consolas, monospace;

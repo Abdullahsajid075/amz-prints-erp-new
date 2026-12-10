@@ -2,7 +2,7 @@ import InvoiceHeader from './InvoiceHeader';
 import InvoiceRedesign from './InvoiceRedesign';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import InvoiceScanStrip from './InvoiceScanStrip';
+import InvoiceScanStrip, { InvoicePaymentCard } from './InvoiceScanStrip';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { invoicesAPI } from '@/services/api';
@@ -293,6 +293,8 @@ const InvoiceView = ({ isPublic = false }) => {
               <p className="text-[10px] uppercase tracking-wider font-bold mb-1" style={{ color: brandBlue }}>Terms & Conditions</p>
               <p className="text-[11px] text-gray-600 leading-relaxed whitespace-pre-line">{terms}</p>
             </div>
+            <InvoicePaymentCard invoice={invoice} company={company} balance={balance}
+              showQR={showQR} websiteUrl={websiteUrl} />
           </div>
 
           <div className="inv-totals-box space-y-1.5">
@@ -376,8 +378,7 @@ const InvoiceView = ({ isPublic = false }) => {
           </div>
         )}
 
-        <InvoiceScanStrip invoice={invoice} company={company} balance={balance} showQR={showQR}
-          verifyUrl={verifyUrl} websiteUrl={websiteUrl} linkedOrders={linkedOrders} />
+        <InvoiceScanStrip invoice={invoice} showQR={showQR} verifyUrl={verifyUrl} linkedOrders={linkedOrders} />
 
         <div className="p-2.5 text-center border-t border-gray-100 invoice-print-footer" style={{ background: template === 'minimal' ? '#F5F7FB' : orangeBlue }}>
           <p className={`text-[10px] ${template === 'minimal' ? 'text-gray-500' : 'text-white'}`}>
