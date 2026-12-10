@@ -1,3 +1,4 @@
+import InvoiceHeader from './InvoiceHeader';
 import InvoiceRedesign from './InvoiceRedesign';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -7,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { invoicesAPI } from '@/services/api';
 import { notifyOrderEvent, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
-import { formatCurrency, formatDate, invoiceOrderIds, invoiceLineItems } from '@/utils/helpers';
+import { formatCurrency, invoiceOrderIds, invoiceLineItems } from '@/utils/helpers';
 import { documentFileName, printIsolatedNode } from '@/utils/printHelpers';
 import { useBrand } from '@/context/BrandContext';
 import { ERP_LEGAL_NAME } from '@/utils/erpApps';
@@ -177,23 +178,6 @@ const InvoiceView = ({ isPublic = false }) => {
   const tableHeadClass = template === 'minimal' ? 'border-b-2 border-gray-800' : '';
   const brandTitle = company.name || ERP_LEGAL_NAME;
 
-  const LogoBlock = () => (
-    company?.logo ? (
-      <img
-        src={company.logo}
-        alt="logo"
-        className="inv-logo h-12 w-auto max-w-[120px] object-contain"
-      />
-    ) : (
-      <div
-        className={`inv-logo ${template === 'modern' ? 'w-11 h-11 rounded-full' : 'w-11 h-11 rounded-xl'} flex items-center justify-center shrink-0`}
-        style={{ backgroundColor: accent }}
-      >
-        <span className="text-white text-lg font-bold">{(company.name || 'A').charAt(0)}</span>
-      </div>
-    )
-  );
-
   return (
     <div className={isPublic ? 'min-h-screen bg-gray-100 py-6' : 'space-y-4'}>
       {!isPublic && (
@@ -260,76 +244,7 @@ const InvoiceView = ({ isPublic = false }) => {
         data-fit-one-page={fitOnePage ? '1' : '0'}
         style={template === 'bold' ? { borderColor: accent } : undefined}
       >
-        {template !== 'minimal' && (
-          <div className="h-1.5 inv-accent-bar" style={{ background: `linear-gradient(90deg, ${accent} 0%, ${brandBlue} 50%, ${accent} 100%)` }} />
-        )}
-
-        <div className={`${headerPad} inv-section flex justify-between items-start gap-4 ${template === 'minimal' ? 'border-b border-gray-300' : 'border-b border-orange-100'}`}>
-          <div className={`flex items-center gap-3 min-w-0 ${template === 'modern' ? 'flex-row-reverse' : ''}`}>
-            <LogoBlock />
-            <div className={`min-w-0 ${template === 'modern' ? 'text-right' : ''}`}>
-              <h1 className="inv-brand-name text-xl font-bold leading-tight truncate" style={{ color: brandBlue }}>
-                {brandTitle}
-              </h1>
-              {brandTitle !== ERP_LEGAL_NAME && (
-                <p className="inv-muted text-[11px] font-semibold mt-0.5" style={{ color: accent }}>
-                  {ERP_LEGAL_NAME}
-                </p>
-              )}
-              <p className="inv-muted text-xs text-gray-600 mt-0.5">{company.tagline || 'Professional Printing & Advertising Services'}</p>
-              <div className="inv-muted text-[11px] text-gray-500 mt-1.5 space-y-0.5 leading-snug">
-                {company.address && <p>{company.address}</p>}
-                {(company.phone || company.email) && (
-                  <p>{[company.phone, company.email].filter(Boolean).join(' · ')}</p>
-                )}
-                {company.website && <p>{company.website}</p>}
-              </div>
-            </div>
-          </div>
-          <div className="text-right shrink-0">
-            <div
-              className={`inline-block px-3 py-1.5 ${template === 'modern' ? 'rounded-full' : template === 'minimal' ? '' : 'rounded-md'}`}
-              style={template === 'minimal' ? undefined : { background: orangeBlue }}
-            >
-              <p className={`text-[10px] uppercase tracking-wider ${template === 'minimal' ? 'text-gray-500' : 'text-white/80'}`}>Invoice</p>
-              <p className={`inv-doc-no text-base font-bold leading-tight ${template === 'minimal' ? '' : 'text-white'}`} style={template === 'minimal' ? { color: accent } : undefined}>
-                {invoice.invoiceNumber}
-              </p>
-            </div>
-            <div className="mt-2 space-y-0.5 text-xs">
-              <p><span className="text-gray-500">Date:</span> <span className="font-semibold">{formatDate(invoice.date)}</span></p>
-              {invoice.dueDate && (
-                <p><span className="text-gray-500">Due:</span> <span className="font-semibold">{formatDate(invoice.dueDate)}</span></p>
-              )}
-              {linkedOrders.length > 0 && (
-                <p><span className="text-gray-500">Order:</span> <span className="font-semibold" style={{ color: accent }}>{linkedOrders.join(', ')}</span></p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="invoice-customer-card inv-section">
-          <div>
-            <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: accent }}>Bill To</p>
-            <p className="inv-customer font-bold text-base leading-snug" style={{ color: brandBlue }}>{invoice.customerName}</p>
-            {invoice.customerAddress && <p className="text-xs text-gray-600 mt-0.5">{invoice.customerAddress}</p>}
-            {invoice.customerPhone && <p className="text-xs text-gray-600">{invoice.customerPhone}</p>}
-            {invoice.customerEmail && <p className="text-xs text-gray-600">{invoice.customerEmail}</p>}
-          </div>
-          <div className="text-right">
-            <p className="text-[10px] uppercase tracking-wider font-semibold mb-1" style={{ color: accent }}>Status</p>
-            <Badge
-              className={`text-xs px-2.5 py-0.5 ${
-                invoice.status === 'Paid' ? 'bg-green-100 text-green-800' :
-                invoice.status === 'Partial' ? 'bg-yellow-100 text-yellow-800' :
-                /cancel/i.test(String(invoice.status || '')) ? 'bg-slate-200 text-slate-700' :
-                'bg-red-100 text-red-800'
-              }`}
-            >
-              {invoice.status}
-            </Badge>
-          </div>
-        </div>
+        <InvoiceHeader invoice={invoice} company={company} linkedOrders={linkedOrders} balance={balance} />
 
         <div className={headerPad + ' inv-section'}>
           <table className="w-full inv-table">

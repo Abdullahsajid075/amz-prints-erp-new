@@ -64,18 +64,3 @@
   display: block;
   max-width: 100%;
 }
-
-.invoice-customer-card {
-  margin: 16px 24px;
-  padding: 13px 16px;
-  border: 1px solid #e4e4e7;
-  border-left: 4px solid #ea3815;
-  border-radius: 7px;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  break-inside: avoid;
-}
-
-.invoice-customer-card [data-slot="badge"] { text-transform: uppercase; }
