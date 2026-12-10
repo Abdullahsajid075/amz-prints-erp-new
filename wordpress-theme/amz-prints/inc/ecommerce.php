@@ -32,7 +32,18 @@ function amz_prints_product_image_src( $src ) {
  * @param array $product Product row.
  * @return string[]
  */
-function amz_prints_product_gallery( $product ) {
+function amz_prints_product_media_kind( $src ) {
+	$parts = wp_parse_url( $src );
+	if ( preg_match( '/\.(mp4|webm|ogg|ogv|mov|m4v)$/i', $parts['path'] ?? '' ) ) {
+		return 'video';
+	}
+	if ( preg_match( '/^(www\.)?(youtube\.com|youtu\.be|vimeo\.com|drive\.google\.com)$/i', $parts['host'] ?? '' ) ) {
+		return 'link';
+	}
+	return 'image';
+}
+
+function amz_prints_product_gallery( $product, $include_video = false ) {
 	$out = array();
 	$push = static function ( $src ) use ( &$out ) {
 		$src = amz_prints_product_image_src( $src );
@@ -49,7 +60,9 @@ function amz_prints_product_gallery( $product ) {
 		array_unshift( $out, amz_prints_product_image_src( $product['image'] ) );
 		$out = array_values( array_filter( array_unique( $out ) ) );
 	}
-	return $out;
+	return $include_video ? $out : array_values( array_filter( $out, static function ( $src ) {
+		return 'image' === amz_prints_product_media_kind( $src );
+	} ) );
 }
 
 /**

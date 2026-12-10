@@ -15,9 +15,9 @@ import { sortBy } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import { clearGasCache } from '@/services/gasClient';
-import { compressGalleryImageFile, productImageSrc, productImagesList, fitImagesForSheets, MAX_PRODUCT_IMAGES } from '@/utils/productImage';
+import { productImageSrc, productImagesList, productMediaKind, MAX_PRODUCT_IMAGES } from '@/utils/productImage';
 import {
-  Plus, Search, Edit, Trash2, Package, X, Save, Wrench, ImagePlus, Boxes, Globe, RefreshCw, EyeOff,
+  Plus, Search, Edit, Trash2, Package, X, Save, Wrench, Boxes, Globe, RefreshCw, EyeOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DEFAULT_PRODUCT_CATEGORIES, DEFAULT_PRODUCT_MATERIALS, mergeInventorySettings } from '@/utils/moduleSettings';
@@ -62,6 +62,7 @@ const emptyProduct = {
   trackInventory: true,
   image: '',
   images: [],
+  mediaLinks: [],
   active: true,
   showOnWebsite: true,
   showOnTop: false,
@@ -89,7 +90,6 @@ const Products = () => {
   const [editingProduct, setEditingProduct] = useState(null);
   const [formData, setFormData] = useState(emptyProduct);
   const [saving, setSaving] = useState(false);
-  const [imageBusy, setImageBusy] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [catalogOptions, setCatalogOptions] = useState({
     categories: PRODUCT_CATEGORIES,
@@ -191,6 +191,7 @@ const Products = () => {
       fullDescription: product.fullDescription || '',
       stock: Number(product.stock ?? 0) || 0,
       trackInventory: tracksInventory(product),
+      mediaLinks: productImagesList(product).filter((src) => /^https?:\/\//i.test(src)),
       images: productImagesList(product),
       image: productImageSrc(product),
       showOnWebsite: isCatalogReady(product) && product.showOnWebsite !== false,
@@ -198,44 +199,6 @@ const Products = () => {
       variations,
     });
     setDialogOpen(true);
-  };
-
-  const onPickImages = async (ev) => {
-    const files = Array.from(ev.target.files || []);
-    ev.target.value = '';
-    if (!files.length) return;
-    const room = MAX_PRODUCT_IMAGES - (formData.images?.length || 0);
-    if (room <= 0) {
-      toast.error(`Max ${MAX_PRODUCT_IMAGES} photos`);
-      return;
-    }
-    const batch = files.slice(0, room);
-    setImageBusy(true);
-    try {
-      const added = [];
-      for (const file of batch) {
-        // Gallery budget keeps multiple photos under Sheets cell limit
-        const dataUrl = await compressGalleryImageFile(file);
-        added.push(dataUrl);
-      }
-      setFormData((prev) => {
-        const merged = [...(prev.images || []), ...added];
-        const images = merged.slice(0, MAX_PRODUCT_IMAGES);
-        return { ...prev, images, image: images[0] || '' };
-      });
-      toast.success(added.length > 1 ? `${added.length} photos ready (original resolution)` : 'Photo ready (original resolution)');
-    } catch (err) {
-      toast.error(err.message || 'Photo failed — try a smaller file');
-    } finally {
-      setImageBusy(false);
-    }
-  };
-
-  const removeImageAt = (idx) => {
-    setFormData((prev) => {
-      const images = (prev.images || []).filter((_, i) => i !== idx);
-      return { ...prev, images, image: images[0] || '' };
-    });
   };
 
   const handleSave = async (e) => {
@@ -262,11 +225,29 @@ const Products = () => {
         }))
         .filter((v) => v.name || v.size || v.color || v.sku);
       const salePrice = Number(formData.salePrice) > 0 ? Number(formData.salePrice) : 0;
-      const images = fitImagesForSheets(formData.images || []);
+      const links = [...new Set((formData.mediaLinks || []).map((link) => link.trim()).filter(Boolean))];
+      const validLink = (link) => {
+        try {
+          const url = new URL(link);
+          return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && link.length <= 4096;
+        } catch {
+          return false;
+        }
+      };
+      if (links.some((link) => !validLink(link))) {
+        toast.error('Enter valid HTTP or HTTPS media links.');
+        return;
+      }
+      const previous = productImagesList(editingProduct);
+      const previousLinks = previous.filter(validLink);
+      const replaceMedia = JSON.stringify(links) !== JSON.stringify(previousLinks);
+      const replacing = replaceMedia && links.length > 0 && previous.some((src) => /^data:image\//i.test(src));
+      if (replacing && !window.confirm('Replace this product’s uploaded images with the saved media links? The previous uploads will be permanently removed from the ERP product.')) return;
+      const images = replaceMedia ? links : previous;
       const ready = isCatalogReady({ ...formData, images });
       const showOnWebsite = ready && formData.showOnWebsite !== false;
       if (!ready) {
-        toast.message('Hidden from website — an HD photo and description are both required');
+        toast.message('Hidden from website — media and description are both required');
       } else if (!showOnWebsite) {
         toast.message('Hidden from website — Show on website is Off');
       }
@@ -287,6 +268,7 @@ const Products = () => {
             stock: 0,
             trackInventory: false,
             images,
+            replaceMedia,
             active: formData.active !== false,
             status: formData.active === false ? 'Inactive' : 'Active',
             showOnWebsite,
@@ -311,6 +293,7 @@ const Products = () => {
               : (editingProduct ? Math.max(0, Math.floor(Number(editingProduct.stock) || 0)) : 0),
             trackInventory: formData.trackInventory !== false,
             images,
+            replaceMedia,
             active: formData.active !== false,
             status: formData.active === false ? 'Inactive' : 'Active',
             showOnWebsite,
@@ -320,12 +303,7 @@ const Products = () => {
       const save = (body) => (editingProduct
         ? productsAPI.update(editingProduct.id, body)
         : productsAPI.create(body));
-      try {
-        await save(payload);
-      } catch (first) {
-        const httpImages = images.filter((u) => /^https?:\/\//i.test(String(u)));
-        await save({ ...payload, images: httpImages });
-      }
+      await save(payload);
       toast.success(editingProduct
         ? (service ? 'Service updated' : 'Product updated')
         : (service ? 'Service created' : 'Product created'));
@@ -509,7 +487,7 @@ const Products = () => {
                 const service = isServiceItem(product);
                 const tracking = tracksInventory(product);
                 const imgs = productImagesList(product);
-                const img = imgs[0] || '';
+                const img = productImageSrc(product);
                 return (
                   <div
                     key={product.id}
@@ -517,7 +495,11 @@ const Products = () => {
                     data-testid={`product-card-${product.id}`}
                   >
                     <div className="aspect-square w-full bg-gray-50 overflow-hidden relative">
-                      {img ? (
+                      {!img && imgs[0] && productMediaKind(imgs[0]) === 'video' ? (
+                        <video src={imgs[0]} controls preload="none" className="absolute inset-0 w-full h-full object-contain" />
+                      ) : !img && imgs[0] ? (
+                        <a href={imgs[0]} target="_blank" rel="noopener noreferrer" className="absolute inset-0 grid place-items-center underline">Open media</a>
+                      ) : img ? (
                         <img src={img} alt="" className="absolute inset-0 w-full h-full object-cover" referrerPolicy="no-referrer" />
                       ) : (
                         <div className="absolute inset-0 flex items-center justify-center">
@@ -642,42 +624,31 @@ const Products = () => {
 
           <form onSubmit={handleSave} className="space-y-3 mt-2">
             <div className="space-y-2">
-              <Label>Catalog photos (up to {MAX_PRODUCT_IMAGES})</Label>
-              <div className="flex flex-wrap gap-2">
-                {(formData.images || []).map((src, idx) => (
-                  <div key={`${idx}_${src.slice(-12)}`} className="relative w-20 h-20 rounded-lg border bg-gray-50 overflow-hidden group">
-                    <img src={src} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                    {idx === 0 && (
-                      <span className="absolute bottom-0 inset-x-0 bg-black/55 text-white text-[9px] text-center py-0.5">Main</span>
-                    )}
-                    <button
-                      type="button"
-                      className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-red-600 text-white text-xs leading-none opacity-90 hover:opacity-100"
-                      onClick={() => removeImageAt(idx)}
-                      title="Remove"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-                {(formData.images?.length || 0) < MAX_PRODUCT_IMAGES && (
-                  <label className="w-20 h-20 rounded-lg border border-dashed border-gray-300 bg-gray-50 flex flex-col items-center justify-center cursor-pointer hover:border-orange-400 text-gray-400">
-                    <ImagePlus className="h-5 w-5" />
-                    <span className="text-[9px] mt-0.5">Add</span>
-                    <Input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      onChange={onPickImages}
-                      disabled={imageBusy}
-                      className="hidden"
-                    />
-                  </label>
-                )}
-              </div>
-              <p className="text-[11px] text-gray-500">
-                {imageBusy ? 'Processing…' : 'Up to 5 photos. HD copies go to the website gallery when Show on website is on.'}
-              </p>
+              <Label>Product media links</Label>
+              <p className="text-xs text-gray-600">Add up to 8 public image or video links. Saving a link replaces previously uploaded photos.</p>
+              {Array.from({ length: MAX_PRODUCT_IMAGES }, (_, index) => (
+                <Input
+                  key={index}
+                  aria-label={`Media link ${index + 1}`}
+                  type="url"
+                  placeholder={`Media link ${index + 1}`}
+                  value={formData.mediaLinks?.[index] || ''}
+                  onChange={(event) => {
+                    const links = [...(formData.mediaLinks || [])];
+                    links[index] = event.target.value;
+                    setFormData((previous) => ({ ...previous, mediaLinks: links }));
+                  }}
+                />
+              ))}
+              {productImagesList(editingProduct).map((src, index) =>
+                productMediaKind(src) === 'video' ? (
+                  <video key={src} controls preload="none" src={src} className="max-h-40" />
+                ) : productMediaKind(src) === 'link' ? (
+                  <a key={src} href={src} target="_blank" rel="noopener noreferrer" className="block underline">Open media {index + 1}</a>
+                ) : (
+                  <img key={src} src={src} alt={`Product media ${index + 1}`} className="inline-block w-20 h-20 object-cover" referrerPolicy="no-referrer" />
+                )
+              )}
             </div>
 
             <div>
@@ -705,14 +676,14 @@ const Products = () => {
               <div>
                 <Label htmlFor="show-on-website" className="text-sm font-semibold">Show on website</Label>
                 <p className="text-[11px] text-gray-500 mt-0.5">
-                  Off = hidden from the website. On only works with an HD photo and description. Incomplete items stay hidden.
+                  Off = hidden from the website. On only works with media and description. Incomplete items stay hidden.
                 </p>
               </div>
               <Switch
                 id="show-on-website"
-                checked={isCatalogReady(formData) && formData.showOnWebsite !== false}
+                checked={isCatalogReady({ ...formData, images: formData.mediaLinks?.some(Boolean) ? formData.mediaLinks : formData.images }) && formData.showOnWebsite !== false}
                 onCheckedChange={(v) => {
-                  if (v && !isCatalogReady(formData)) {
+                  if (v && !isCatalogReady({ ...formData, images: formData.mediaLinks?.some(Boolean) ? formData.mediaLinks : formData.images })) {
                     toast.error('Add an HD image and description first');
                     setFormData({ ...formData, showOnWebsite: false, showOnTop: false });
                     return;
@@ -1083,7 +1054,7 @@ const Products = () => {
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
                 <X className="h-4 w-4 mr-1" />Cancel
               </Button>
-              <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving || imageBusy}>
+              <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving}>
                 <Save className="h-4 w-4 mr-1" />
                 {saving ? 'Saving…' : 'Save'}
               </Button>

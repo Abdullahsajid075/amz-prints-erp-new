@@ -117,12 +117,23 @@ export function compressImageFile(file, opts = {}) {
 }
 
 /** Safe src for catalog thumbnails (Drive + data URLs). */
-export function productImageSrc(product) {
-  const list = productImagesList(product);
-  return list[0] || '';
+export function productMediaKind(src) {
+  try {
+    const url = new URL(src);
+    if (/\.(mp4|webm|ogg|ogv|mov|m4v)$/i.test(url.pathname)) return 'video';
+    if (/^(www\.)?(youtube\.com|youtu\.be|vimeo\.com|drive\.google\.com)$/i.test(url.hostname)) return 'link';
+  } catch {
+    // Existing embedded product photos are still supported.
+  }
+  return 'image';
 }
 
-export const MAX_PRODUCT_IMAGES = 5;
+export function productImageSrc(product) {
+  const list = productImagesList(product);
+  return list.find((src) => productMediaKind(src) === 'image') || '';
+}
+
+export const MAX_PRODUCT_IMAGES = 8;
 
 /** Normalize product.images / image / photo → unique non-empty list (max 5). */
 export function productImagesList(product) {

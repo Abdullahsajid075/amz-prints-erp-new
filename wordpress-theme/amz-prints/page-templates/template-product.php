@@ -14,9 +14,13 @@ $product    = $product_id && function_exists( 'amz_prints_erp_get_product' )
 $images     = $product && function_exists( 'amz_prints_product_gallery' )
 	? amz_prints_product_gallery( $product )
 	: ( $product ? array_filter( array( $product['image'] ?? '' ) ) : array() );
+$media = $product && function_exists( 'amz_prints_product_gallery' )
+	? amz_prints_product_gallery( $product, true )
+	: $images;
+$videos = array_values( array_diff( $media, $images ) );
 if ( $product && function_exists( 'amz_prints_is_real_product_photo' ) ) {
 	$images = array_values( array_filter( $images, 'amz_prints_is_real_product_photo' ) );
-	if ( empty( $images ) ) {
+	if ( empty( $images ) && empty( $videos ) ) {
 		$product = null;
 	}
 }
@@ -55,7 +59,7 @@ if ( $product && function_exists( 'amz_prints_is_real_product_photo' ) ) {
 						referrerpolicy="no-referrer"
 						<?php echo $primary ? '' : 'hidden'; ?>
 					>
-					<?php if ( ! $primary ) : ?>
+					<?php if ( ! $primary && empty( $videos ) ) : ?>
 						<div class="product-card__placeholder" aria-hidden="true">
 							<span class="product-card__letter"><?php echo esc_html( mb_substr( $product['name'], 0, 1 ) ); ?></span>
 						</div>
@@ -69,6 +73,12 @@ if ( $product && function_exists( 'amz_prints_is_real_product_photo' ) ) {
 							<?php endforeach; ?>
 						</div>
 					<?php endif; ?>
+					<?php foreach ( $videos as $media_url ) : ?>
+						<?php if ( 'video' === amz_prints_product_media_kind( $media_url ) ) : ?>
+							<video controls preload="none" playsinline style="width:100%" src="<?php echo esc_url( $media_url ); ?>"></video>
+						<?php endif; ?>
+						<p><a href="<?php echo esc_url( $media_url ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Open media', 'amz-prints' ); ?></a></p>
+					<?php endforeach; ?>
 				</div>
 				<div class="product-detail__body">
 					<p class="page-hero__brand"><?php echo esc_html( $product['category'] ?: $product['productType'] ); ?></p>
