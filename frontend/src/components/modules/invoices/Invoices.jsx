@@ -60,7 +60,7 @@ const Invoices = () => {
     }
   }, []);
 
-  const fetchInvoices = useLiveRefresh('accounting', loadInvoices);
+  const fetchInvoices = useLiveRefresh('accounting', loadInvoices, 15000);
 
   const filtered = (Array.isArray(invoices) ? invoices : []).filter(inv =>
     !search ||

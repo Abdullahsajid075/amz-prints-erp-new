@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { onDataChanged } from '@/utils/crossTabSync';
 
-const REFRESH_MS = 5000;
-
-export function useLiveRefresh(topic, load) {
+export function useLiveRefresh(topic, load, intervalMs) {
   const refresh = useRef(null);
 
   useEffect(() => {
@@ -30,7 +28,7 @@ export function useLiveRefresh(topic, load) {
           queued = false;
           void run();
         } else if (!stopped && !document.hidden) {
-          timer = window.setTimeout(run, REFRESH_MS);
+          timer = window.setTimeout(run, intervalMs);
         }
       }
     }
@@ -53,7 +51,7 @@ export function useLiveRefresh(topic, load) {
       window.removeEventListener('online', wake);
       refresh.current = null;
     };
-  }, [topic, load]);
+  }, [topic, load, intervalMs]);
 
   return useCallback(() => refresh.current?.(), []);
 }

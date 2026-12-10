@@ -196,7 +196,7 @@ const Overview = () => {
     }
   }, []);
 
-  const retryOverview = useLiveRefresh('accounting', fetchOverviewData);
+  const retryOverview = useLiveRefresh('accounting', fetchOverviewData, 30000);
 
   useEffect(() => {
     if (!canAccessModule('tasks')) {
