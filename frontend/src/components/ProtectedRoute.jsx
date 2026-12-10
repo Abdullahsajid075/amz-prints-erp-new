@@ -1,3 +1,4 @@
+import AppLoader from '@/components/shared/AppLoader';
 import React, { useEffect, useRef } from 'react';
 import { Navigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -35,11 +36,7 @@ const ProtectedRoute = ({ children, requireVendors = false, module, path }) => {
   }, [denied, module, path, requireVendors]);
 
   if (loading) {
-    return (
-      <div className="erp-app-loader" role="status" aria-label="Loading ERP">
-        <img src="/amz-erp-icon.png" width={64} height={64} alt="" />
-      </div>
-    );
+    return <AppLoader />;
   }
 
   if (!isAuthenticated) {

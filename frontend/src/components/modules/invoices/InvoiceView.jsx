@@ -1,3 +1,4 @@
+import AppLoader from '@/components/shared/AppLoader';
 import InvoiceHeader from './InvoiceHeader';
 import InvoiceRedesign from './InvoiceRedesign';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -144,7 +145,7 @@ const InvoiceView = ({ isPublic = false }) => {
   };
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-gray-50">Loading invoice...</div>;
+    return <AppLoader label="Loading invoice" />;
   }
 
   if (!invoice) {

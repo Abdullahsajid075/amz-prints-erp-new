@@ -1,3 +1,4 @@
+import AppLoader from '@/components/shared/AppLoader';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { preparePaymentChime } from '@/utils/paymentSound';
@@ -410,7 +411,7 @@ const Invoices = () => {
         </CardHeader>
         <CardContent>
           {loading ? (
-            <div className="text-center py-8 text-gray-500">Loading invoices...</div>
+            <AppLoader compact label="Loading invoices" />
           ) : sorted.length === 0 ? (
             <div className="text-center py-12">
               <FileText className="h-12 w-12 mx-auto text-gray-300 mb-3" />

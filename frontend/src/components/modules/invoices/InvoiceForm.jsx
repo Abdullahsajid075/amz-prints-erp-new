@@ -1,3 +1,4 @@
+import AppLoader from '@/components/shared/AppLoader';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -756,7 +757,7 @@ const InvoiceForm = () => {
   };
 
   if (pageLoading || (isEdit && !loaded)) {
-    return <div className="py-16 text-center text-gray-500">Loading invoice…</div>;
+    return <AppLoader compact label="Loading invoice editor" />;
   }
 
   return (

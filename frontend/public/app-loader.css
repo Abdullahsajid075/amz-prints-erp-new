@@ -23,3 +23,14 @@
 @media (prefers-reduced-motion: reduce) {
   .erp-app-loader img { animation: none; }
 }
+
+.erp-app-loader-compact {
+  min-height: 0;
+  padding: 32px 0;
+  background: transparent;
+}
+
+.erp-app-loader-compact img {
+  width: 44px;
+  height: 44px;
+}
