@@ -38,8 +38,7 @@ export default function InvoiceRedesign({
               <p className="terms-copy">{terms}</p>
               {invoice.notes && <p className="terms-copy">{invoice.notes}</p>}
             </div>
-            <InvoicePaymentCard invoice={invoice} company={company} balance={balance}
-              showQR={showQR} websiteUrl={websiteUrl} />
+            <InvoicePaymentCard invoice={invoice} company={company} balance={balance} />
           </div>
           <div className="right-col">
             <div className="totals invoice-reference-totals">
@@ -63,7 +62,8 @@ export default function InvoiceRedesign({
             )}
           </div>
         </section>
-        <InvoiceScanStrip invoice={invoice} showQR={showQR} verifyUrl={verifyUrl} linkedOrders={linkedOrders} />
+        <InvoiceScanStrip invoice={invoice} balance={balance} showQR={showQR} verifyUrl={verifyUrl}
+          websiteUrl={websiteUrl} linkedOrders={linkedOrders} />
       </div>
       <footer>{[ERP_LEGAL_NAME, company.phone, company.website, 'Thank you for your business'].filter(Boolean).join(' · ')}</footer>
     </article>

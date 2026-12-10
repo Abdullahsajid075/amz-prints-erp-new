@@ -4,39 +4,42 @@ import Barcode from '@/components/shared/Barcode';
 import { paymentQrUrl, shouldShowPaymentQr } from '@/utils/paymentQr';
 import './InvoiceScanStrip.css';
 
-export function InvoicePaymentCard({ invoice, company, balance, showQR, websiteUrl }) {
-  const paid = /^paid$/i.test(String(invoice.status || '')) && balance <= 0.009;
+export function InvoicePaymentCard({ invoice, company, balance }) {
   const payable = !/cancel|void/i.test(String(invoice.status || '')) && shouldShowPaymentQr(balance, company);
-  const website = showQR && paid && Boolean(websiteUrl);
-  if (!payable && !website) return null;
+  if (!payable) return null;
 
   return (
     <div className="invoice-payment-card-slot">
       <div className="invoice-scan-card">
-        <strong>{payable ? 'Scan to Pay' : 'Website'}</strong>
-        {payable ? (
-          <img src={paymentQrUrl(company)} alt="Payment QR code" />
-        ) : (
-          <QRCodeSVG value={websiteUrl} title="Website QR code" size={96} level="M" marginSize={4} />
-        )}
+        <strong className="invoice-scan-tag invoice-scan-tag-pay">Scan to Pay</strong>
+        <img src={paymentQrUrl(company)} alt="Payment QR code" />
       </div>
     </div>
   );
 }
 
-export default function InvoiceScanStrip({ invoice, showQR, verifyUrl, linkedOrders }) {
+export default function InvoiceScanStrip({ invoice, balance, showQR, verifyUrl, websiteUrl, linkedOrders }) {
   const verify = showQR && Boolean(invoice.shareToken);
+  const website = showQR && Boolean(websiteUrl) && balance <= 0.009 && /^paid$/i.test(String(invoice.status || ''));
   const invoiceNumber = invoice.invoiceNumber || invoice.invoiceNo;
 
   return (
     <section className="invoice-scan-strip" aria-label="Invoice codes">
-      {verify && (
+      {(verify || website) && (
         <div className="invoice-scan-cards">
-          <div className="invoice-scan-card">
-            <strong>Scan to Verify</strong>
-            <QRCodeSVG value={verifyUrl} title="Invoice verification QR code" size={96} level="M" marginSize={4} />
-            {linkedOrders.length > 0 && <span className="invoice-scan-code">{linkedOrders.join(' · ')}</span>}
-          </div>
+          {verify && (
+            <div className="invoice-scan-card">
+              <strong className="invoice-scan-tag invoice-scan-tag-verify">Scan to Verify</strong>
+              <QRCodeSVG value={verifyUrl} title="Invoice verification QR code" size={96} level="M" marginSize={4} />
+              {linkedOrders.length > 0 && <span className="invoice-scan-code">{linkedOrders.join(' · ')}</span>}
+            </div>
+          )}
+          {website && (
+            <div className="invoice-scan-card">
+              <strong className="invoice-scan-tag invoice-scan-tag-web">Website</strong>
+              <QRCodeSVG value={websiteUrl} title="Website QR code" size={96} level="M" marginSize={4} />
+            </div>
+          )}
         </div>
       )}
       {invoiceNumber && (

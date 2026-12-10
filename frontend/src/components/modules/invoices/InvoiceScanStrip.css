@@ -69,3 +69,16 @@
   display: block;
   max-width: 100%;
 }
+
+.invoice-scan-tag {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 3px 7px;
+  line-height: 1.15;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.invoice-scan-tag-verify { color: #1754a3; background: #eef5ff; }
+.invoice-scan-tag-web { color: #166534; background: #edf9f0; }
+.invoice-scan-tag-pay { color: #a63810; background: #fff2e8; }
