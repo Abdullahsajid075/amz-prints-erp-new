@@ -1,3 +1,4 @@
+import InvoiceRedesign from './InvoiceRedesign';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
@@ -244,6 +245,13 @@ const InvoiceView = ({ isPublic = false }) => {
         </div>
       )}
 
+      {template === 'bold' ? (
+        <InvoiceRedesign
+          invoice={invoice} company={company} items={items} linkedOrders={linkedOrders}
+          balance={balance} terms={terms} showStamp={showStamp} showSignature={showSignature}
+          showQR={showQR} verifyUrl={verifyUrl}
+        />
+      ) : (
       <div
         className={`${shellClass}${printFitClass}`}
         id="printable-invoice"
@@ -508,6 +516,7 @@ const InvoiceView = ({ isPublic = false }) => {
           </p>
         </div>
       </div>
+      )}
     </div>
   );
 };

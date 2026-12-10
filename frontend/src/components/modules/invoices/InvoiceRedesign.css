@@ -1,0 +1,525 @@
+/* Scope the invoice design to its printable document. */
+.invoice-redesign {
+
+    --brand: #EA3815;
+    --brand-dark: #C22A0C;
+    --ink: #0B0B0D;
+    --muted: #52525B;
+    --line: #E4E4E7;
+    --tint: #F7F7F8;
+    --paper: #FFFFFF;
+    --bg: #E5E7EB;
+    --paid: #15803D;
+    --paid-bg: #ECFDF5;
+    font-family: 'Inter', Arial, sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+  & {
+    max-width: 210mm;
+    min-height: 0;
+    margin: 0 auto;
+    background: var(--paper);
+    box-shadow: 0 20px 45px -12px rgba(11, 11, 13, 0.18), 0 4px 14px -4px rgba(11, 11, 13, 0.08);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .top-stripe {
+    height: 4px;
+    width: 100%;
+    background: linear-gradient(90deg, var(--ink) 0%, var(--ink) 62%, var(--brand) 62%, var(--brand) 100%);
+  }
+
+  .sheet-body {
+    padding: 0 32px 24px;
+  }
+
+  /* Header Section */
+  .invoice-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 24px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .brand-wrap {
+    padding-top: 22px;
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+  }
+
+  .emblem {
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+    background: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border-bottom: 3px solid var(--brand);
+  }
+
+  h1, h2, p {
+    margin: 0;
+  }
+
+  h1 {
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    line-height: 1.15;
+  }
+
+  .company-sub {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--brand);
+    margin-top: 3px;
+  }
+
+  .tagline {
+    font-size: 11.5px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+
+  .contact-line {
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+    font-size: 11px;
+    color: #3F3F46;
+    line-height: 1.5;
+  }
+
+  .mono {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Flush Top-Right Invoice Banner & Meta */
+  .meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  .number {
+    background: var(--brand);
+    color: #fff;
+    padding: 14px 20px;
+    min-width: 176px;
+    box-shadow: 0 8px 18px -6px rgba(234, 56, 21, 0.42);
+  }
+
+  .number .label {
+    display: block;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+
+  .number strong {
+    display: block;
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid rgba(255, 255, 255, 0.3);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .meta-details {
+    margin-top: 10px;
+    background: var(--tint);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 12px;
+    min-width: 176px;
+    font-size: 11px;
+    line-height: 1.65;
+  }
+
+  .meta-details p {
+    display: flex;
+    justify-content: space-between;
+    gap: 14px;
+    color: var(--muted);
+  }
+
+  .meta-details strong {
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  /* Separated Bill To Card */
+  .customer-card {
+    margin: 16px 0 18px;
+    padding: 13px 16px;
+    background: #FFFFFF;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--brand);
+    border-radius: 7px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .label {
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    font-size: 10px;
+    font-weight: 800;
+  }
+
+  .accent {
+    color: var(--brand);
+  }
+
+  .customer-card h2 {
+    font-size: 15.5px;
+    font-weight: 800;
+    color: var(--ink);
+    margin: 4px 0 3px;
+  }
+
+  address {
+    font-style: normal;
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--muted);
+  }
+
+  .status-box {
+    text-align: right;
+  }
+
+  .badge {
+    display: inline-block;
+    margin-top: 5px;
+    padding: 4px 11px;
+    border-radius: 4px;
+    border: 1px solid var(--brand);
+    color: var(--brand);
+    background: rgba(234, 56, 21, 0.06);
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .badge.is-paid {
+    border-color: var(--paid);
+    color: var(--paid);
+    background: var(--paid-bg);
+  }
+
+  /* Line Items Table */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    margin: 0 0 22px;
+  }
+
+  thead tr {
+    background: var(--ink);
+    border-bottom: 2.5px solid var(--brand);
+  }
+
+  th {
+    padding: 10px 10px;
+    color: #FFFFFF;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    text-align: left;
+  }
+
+  td {
+    padding: 12px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  tbody tr:nth-child(odd) {
+    background: var(--tint);
+  }
+
+  .item-title {
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .amount {
+    text-align: right;
+    white-space: nowrap;
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Lower Summary & Totals Grid */
+  .summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 22px;
+  }
+
+  .left-col {
+    flex: 1.25;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .terms {
+    background: var(--tint);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 13px 15px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: #3F3F46;
+    break-inside: avoid;
+  }
+
+  .terms ol {
+    padding-left: 16px;
+    margin: 6px 0 0;
+  }
+
+  .terms li + li {
+    margin-top: 3px;
+  }
+
+  /* Single 1in x 1in Verify QR Block */
+  .verify-block {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #FFFFFF;
+    break-inside: avoid;
+  }
+
+  .qr-1in {
+    width: 1in;
+    height: 1in;
+    min-width: 96px;
+    min-height: 96px;
+    max-width: 96px;
+    max-height: 96px;
+    border: 1.5px solid var(--ink);
+    padding: 4px;
+    background: #FFFFFF;
+    flex-shrink: 0;
+  }
+
+  .qr-1in svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .verify-copy strong {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink);
+  }
+
+  .verify-copy span {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+    line-height: 1.45;
+  }
+
+  /* Totals & Authorization Column */
+  .right-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .totals {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 13px 15px;
+    background: #FFFFFF;
+    break-inside: avoid;
+  }
+
+  .line {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 0;
+    font-size: 12.5px;
+    color: #3F3F46;
+  }
+
+  .line strong {
+    font-family: 'JetBrains Mono', monospace;
+    color: var(--ink);
+  }
+
+  .previous {
+    background: #FFFBEB;
+    color: #92400E;
+    padding: 6px 8px;
+    border-radius: 4px;
+  }
+
+  .grand {
+    margin: 6px 0;
+    padding: 10px 12px;
+    background: linear-gradient(105deg, var(--brand) 0%, var(--ink) 100%);
+    color: #FFFFFF;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+
+  .grand strong {
+    color: #FFFFFF;
+    font-size: 14px;
+  }
+
+  .due {
+    margin-top: 4px;
+    padding-top: 9px;
+    border-top: 1.5px solid var(--ink);
+    font-weight: 700;
+    color: var(--brand);
+  }
+
+  .due strong {
+    color: var(--brand);
+    font-size: 14px;
+  }
+
+  .due.is-settled,
+  .due.is-settled strong {
+    color: var(--paid);
+  }
+
+  /* Authorization, Seal & Dynamic Tilted Green PAID Rubber Stamp */
+  .auth-zone {
+    position: relative;
+    min-height: 112px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 14px;
+    break-inside: avoid;
+  }
+
+  .paid-stamp {
+    position: absolute;
+    top: -4px;
+    left: 6px;
+    transform: rotate(-8deg);
+    pointer-events: none;
+    user-select: none;
+    z-index: 5;
+  }
+
+  .paid-stamp.hidden {
+    display: none;
+  }
+
+  .sig-box {
+    margin-left: auto;
+    text-align: right;
+    min-width: 155px;
+  }
+
+  .sig-line {
+    border-top: 1.5px solid var(--ink);
+    padding-top: 5px;
+    margin-top: 4px;
+  }
+
+  .sig-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .sig-role {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* Dark Executive Footer */
+  footer {
+    background: var(--ink);
+    color: #E4E4E7;
+    border-top: 2.5px solid var(--brand);
+    padding: 10px 32px;
+    text-align: center;
+    font-size: 11px;
+    letter-spacing: 0.03em;
+  }
+
+  footer .sep {
+    color: var(--brand);
+    margin: 0 8px;
+  }
+
+
+  .invoice-logo { width: 100%; height: 100%; object-fit: contain; }
+  .invoice-stamp { max-width: 92px; max-height: 92px; object-fit: contain; }
+  .invoice-signature { max-width: 145px; max-height: 55px; object-fit: contain; margin-left: auto; }
+  .item-note, .terms-copy { white-space: pre-line; overflow-wrap: anywhere; }
+  .item-note { color: var(--muted); font-size: 11px; }
+  .invoice-table-scroll { overflow-x: auto; }
+  .invoice-qr { width: 25.4mm; height: 25.4mm; object-fit: contain; }
+
+  @media screen and (max-width: 640px) {
+    .sheet-body { padding: 0 16px 20px; }
+    .invoice-heading, .customer-card { flex-direction: column; gap: 14px; }
+    .summary { flex-direction: column; }
+    .left-col, .right-col { width: 100%; }
+    .meta, .status-box { align-items: flex-start; text-align: left; width: 100%; }
+    .number, .meta-details { width: 100%; }
+  }
+
+  @media print {
+    & { print-color-adjust: exact; box-shadow: none; min-height: 0; }
+    .invoice-table-scroll { overflow: visible; }
+    tr { break-inside: avoid; }
+    thead { display: table-header-group; }
+  }
+}
