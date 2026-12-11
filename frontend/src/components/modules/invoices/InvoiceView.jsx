@@ -1,6 +1,7 @@
 import AppLoader from '@/components/shared/AppLoader';
 import InvoiceHeader from './InvoiceHeader';
 import InvoiceRedesign from './InvoiceRedesign';
+import InvoiceOrderProgress from '../tracking/InvoiceOrderProgress';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import InvoiceScanStrip, { InvoicePaymentCard } from './InvoiceScanStrip';
@@ -223,6 +224,8 @@ const InvoiceView = ({ isPublic = false }) => {
           </div>
         </div>
       )}
+
+      {isPublic && linkedOrders.length > 0 && <InvoiceOrderProgress orderIds={linkedOrders} />}
 
       {template === 'bold' ? (
         <InvoiceRedesign

@@ -13,7 +13,7 @@ const stageIcons = {
   [ORDER_STATUS.CANCELLED]: X,
 };
 
-export default function OrderProgressTimeline({ order }) {
+export default function OrderProgressTimeline({ order, heading = 'Progress' }) {
   const { status: rawStatus, orderId, kind, cancelled, timeline: supplied } = order;
   const status = cancelled || isCancelledOrderStatus(rawStatus) ? ORDER_STATUS.CANCELLED
     : isPendingStatus(rawStatus) ? ORDER_STATUS.PENDING : normalizeOrderStatus(rawStatus);
@@ -29,7 +29,7 @@ export default function OrderProgressTimeline({ order }) {
 
   return (
     <div className="rounded-2xl border border-orange-100 bg-white shadow-sm p-5 sm:p-6">
-      <h4 className="text-sm font-semibold uppercase tracking-wider text-neutral-900 mb-4">Progress</h4>
+      <h4 className="text-sm font-semibold uppercase tracking-wider text-neutral-900 mb-4">{heading}</h4>
       <ol className="space-y-0">
         {timeline.map((step, i) => {
           const done = step.done;
