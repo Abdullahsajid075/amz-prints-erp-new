@@ -26,6 +26,7 @@ const PublicSlipVerify = () => {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(Boolean(routeCode));
+  const isOrderTracking = data?.kind === 'order' || data?.kind === 'pos';
 
   useEffect(() => {
     let cancelled = false;
@@ -148,19 +149,19 @@ const PublicSlipVerify = () => {
                   <dd className="font-bold">{data.status}</dd>
                 </div>
               ) : null}
-              {data.amount != null && data.amount !== '' ? (
+              {!isOrderTracking && data.amount != null && data.amount !== '' ? (
                 <div>
                   <dt className="text-gray-500 text-xs uppercase font-semibold">Amount</dt>
                   <dd className="font-bold">{formatCurrency(data.amount)}</dd>
                 </div>
               ) : null}
-              {data.totalAmount != null && data.kind !== 'payment' ? (
+              {data.kind === 'invoice' && data.totalAmount != null ? (
                 <div>
                   <dt className="text-gray-500 text-xs uppercase font-semibold">Total</dt>
                   <dd className="font-bold">{formatCurrency(data.totalAmount)}</dd>
                 </div>
               ) : null}
-              {data.method ? (
+              {!isOrderTracking && data.method ? (
                 <div>
                   <dt className="text-gray-500 text-xs uppercase font-semibold">Method</dt>
                   <dd className="font-bold">{data.method}</dd>
@@ -178,7 +179,7 @@ const PublicSlipVerify = () => {
             <p className="text-xs text-gray-500">This document was issued by {companyName}.</p>
           </div>
         )}
-        {!loading && data?.verified && data.status && ['order', 'pos'].includes(data.kind) && (
+        {!loading && data?.verified && data.status && isOrderTracking && (
           <OrderProgressTimeline order={data} />
         )}
       </main>
