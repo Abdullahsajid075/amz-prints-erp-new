@@ -7,24 +7,12 @@ import { trackPublic, trackDeliverPublic } from '@/services/api';
 import { tokenStorage } from '@/services/tokenStorage';
 import { INVOICE_REQUIRED_MESSAGE } from '@/utils/deliveryRules';
 import { getStatusColor } from '@/utils/helpers';
-import { normalizeOrderStatus, ORDER_STATUS } from '@/utils/constants';
+import OrderProgressTimeline from './OrderProgressTimeline';
 import { useBrand } from '@/context/BrandContext';
 import {
-  Search, Package, Check, Clock, ClipboardCheck, Hash, PackageCheck, Pencil, Printer,
-  RefreshCw, User, Truck, X,
+  Search, Package, Hash, RefreshCw, User, Truck,
 } from 'lucide-react';
 import { toast } from 'sonner';
-
-const stageIcons = {
-  [ORDER_STATUS.PENDING]: Clock,
-  [ORDER_STATUS.RECEIVED]: Package,
-  [ORDER_STATUS.DESIGNING]: Pencil,
-  [ORDER_STATUS.PROOF_APPROVAL]: ClipboardCheck,
-  [ORDER_STATUS.PRINTING]: Printer,
-  [ORDER_STATUS.READY]: Truck,
-  [ORDER_STATUS.DELIVERED]: PackageCheck,
-  [ORDER_STATUS.CANCELLED]: X,
-};
 
 /**
  * Public order tracking — no ERP login.
@@ -117,17 +105,6 @@ const PublicOrderTracking = () => {
       setDelivering(false);
     }
   };
-
-  const timeline = useMemo(() => {
-    if (!order) return [];
-    if (order.cancelled) return [{ status: ORDER_STATUS.CANCELLED, current: true }];
-    const steps = Array.isArray(order.timeline) ? order.timeline : [];
-    const status = normalizeOrderStatus(order.status);
-    const active = steps.findIndex((step) => step.current || step.status === status);
-    return active < 0
-      ? [{ status, current: true }]
-      : steps.map((step, index) => ({ ...step, done: index < active, current: index === active }));
-  }, [order]);
 
   const itemNames = useMemo(() => {
     if (!Array.isArray(order?.products)) return [];
@@ -266,40 +243,7 @@ const PublicOrderTracking = () => {
               </div>
             </div>
 
-            {timeline.length > 0 && (
-              <div className="rounded-2xl border border-orange-100 bg-white shadow-sm p-5 sm:p-6">
-                <h4 className="text-sm font-semibold uppercase tracking-wider text-gray-700 mb-4">Progress</h4>
-                <ol className="space-y-0">
-                  {timeline.map((step, i) => {
-                    const done = step.done;
-                    const current = step.current;
-                    const Icon = done ? Check : stageIcons[step.status] || Package;
-                    const color = getStatusColor(step.status);
-                    return (
-                      <li key={step.status} className="flex gap-4" aria-current={current ? 'step' : undefined}>
-                        <div className="flex w-14 shrink-0 flex-col items-center" aria-hidden="true">
-                          <div
-                            className={`relative flex shrink-0 items-center justify-center rounded-full ${
-                              current ? `h-14 w-14 ${color}` : done ? 'h-9 w-9 bg-emerald-600 text-white' : 'h-9 w-9 border border-gray-200 bg-gray-50 text-gray-500'
-                            }`}
-                          >
-                            {current && <span className="pointer-events-none absolute inset-0 rounded-full border-2 border-current opacity-30 motion-safe:animate-ping" />}
-                            <Icon className={current ? 'h-7 w-7' : 'h-4 w-4'} />
-                          </div>
-                          {i < timeline.length - 1 && (
-                            <div className={`w-0.5 flex-1 min-h-[18px] ${done ? 'bg-emerald-300' : 'bg-gray-200'}`} />
-                          )}
-                        </div>
-                        <div className={current ? 'pb-6 pt-1' : 'pb-5 pt-1.5'}>
-                          <p className={current ? `inline-block rounded-md px-2.5 py-1 text-base font-bold ${color}` : `text-sm font-semibold ${done ? 'text-emerald-800' : 'text-gray-500'}`}>{step.status}</p>
-                          {current && <p className="mt-1 text-xs text-gray-600">Current stage</p>}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
-            )}
+            <OrderProgressTimeline order={order} />
 
             <p className="text-center text-xs text-gray-500 pb-8">
               {order.companyNote || 'Keep this link to check status anytime.'}

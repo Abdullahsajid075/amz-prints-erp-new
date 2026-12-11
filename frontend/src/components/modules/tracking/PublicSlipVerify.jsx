@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { verifyPublic } from '@/services/api';
 import { formatCurrency } from '@/utils/helpers';
+import OrderProgressTimeline from './OrderProgressTimeline';
 import { useBrand } from '@/context/BrandContext';
 import { BadgeCheck, BadgeX, Hash, Loader2, Search } from 'lucide-react';
 
@@ -176,6 +177,9 @@ const PublicSlipVerify = () => {
             )}
             <p className="text-xs text-gray-500">This document was issued by {companyName}.</p>
           </div>
+        )}
+        {!loading && data?.verified && data.status && ['order', 'pos'].includes(data.kind) && (
+          <OrderProgressTimeline order={data} />
         )}
       </main>
     </div>
