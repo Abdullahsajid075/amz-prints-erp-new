@@ -106,10 +106,19 @@ Thank you for choosing us!
 
 ${FOOTER}`,
 
-  Ready: `Assalam-o-Alaikum {CustomerName},
-Aap ka order *{OrderNo}* delivery ke liye tayyar hai.
+  Ready: `Dear {CustomerName},
 
-*Baqi payment: {balance_due}*`,
+Your order #{OrderNo} status is now: Ready for Delivery.
+Tracking No: {Tracking Number}
+
+Your Payment:
+Total: {order_total}
+Paid: {order_paid}
+Pending balance: {order_pending}
+
+Amazon Printing Services
+📍 King Road, Mandi Bahauddin
+🌐 amzprints.com`,
 
   Delivered: `Dear *{CustomerName}*,
 
@@ -307,6 +316,9 @@ export function buildTemplateVars(order = {}, company = {}, extras = {}) {
   const amountStr = money(extras.amount != null ? extras.amount : (order.totalAmount ?? paymentAmount));
   const paymentAmountStr = money(paymentAmount);
   const balanceDueStr = money(balanceDue);
+  const orderTotal = Number(order.totalAmount) || 0;
+  const orderPending = Math.max(0, Number(order.balanceAmount ?? (orderTotal - (Number(order.advancePayment) || 0))) || 0);
+  const orderPaid = Math.max(0, orderTotal - orderPending);
 
   return {
     'Customer Name': customerName,
@@ -334,6 +346,9 @@ export function buildTemplateVars(order = {}, company = {}, extras = {}) {
     balance_due: balanceDueStr,
     transaction_number: extras.transaction_number || extras.transactionNumber || extras.reference || '',
     ...extras,
+    order_total: money(orderTotal),
+    order_paid: money(orderPaid),
+    order_pending: money(orderPending),
     // Keep formatted money / track after extras spread
     Amount: amountStr,
     payment_amount: paymentAmountStr,
