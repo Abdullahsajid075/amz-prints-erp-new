@@ -138,14 +138,19 @@ export default function CustomerPicker({
         email: emailTrim,
         address: draft.address.trim(),
       });
-      const c = res.data || {};
+      let c = res.data || {};
+      if (c.id && customerDisplayCode(c) === c.id) {
+        const saved = await customersAPI.getById(c.id).catch(() => null);
+        if (saved?.data) c = { ...c, ...(saved.data.customer || saved.data) };
+      }
       clearGasCache();
       onCustomersChange?.(c);
       applyCustomer(c);
       setOpen(false);
       setDraft({ name: '', phone: '', email: '', address: '' });
       toast.success('Customer added');
-      const welcome = openCustomerWelcomeWhatsApp(c);
+      const welcome = c.id && customerDisplayCode(c) !== c.id
+        ? openCustomerWelcomeWhatsApp(c) : { ok: false };
       if (welcome.ok) {
         toast.message('Welcome WhatsApp opened — tap Send with Customer ID');
       }
