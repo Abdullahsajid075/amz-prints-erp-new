@@ -148,7 +148,7 @@ internal static class OfficeSetup
 
         public ErpWindow()
         {
-            Text = Name;
+            Text = OfficeSetup.Name;
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             StartPosition = FormStartPosition.CenterScreen;
             Size = new Size(1200, 800);
@@ -160,7 +160,7 @@ internal static class OfficeSetup
             await View.EnsureCoreWebView2Async(environment);
             View.CoreWebView2.DocumentTitleChanged += delegate {
                 Text = String.IsNullOrWhiteSpace(View.CoreWebView2.DocumentTitle)
-                    ? Name : Name + " - " + View.CoreWebView2.DocumentTitle;
+                    ? OfficeSetup.Name : OfficeSetup.Name + " - " + View.CoreWebView2.DocumentTitle;
             };
             View.CoreWebView2.NewWindowRequested += async delegate(object sender, CoreWebView2NewWindowRequestedEventArgs args) {
                 var deferral = args.GetDeferral();
@@ -176,7 +176,7 @@ internal static class OfficeSetup
                 {
                     args.Handled = true;
                     if (popup != null) popup.Close();
-                    MessageBox.Show(this, error.Message, Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(this, error.Message, OfficeSetup.Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 finally { deferral.Complete(); }
             };
