@@ -233,8 +233,13 @@ const Customers = () => {
       else {
         const res = await customersAPI.create(payload);
         toast.success('Customer added');
-        const created = res.data || {};
-        const welcome = openCustomerWelcomeWhatsApp(created);
+        let created = res.data || {};
+        if (created.id && customerDisplayCode(created) === created.id) {
+          const saved = await customersAPI.getById(created.id).catch(() => null);
+          if (saved?.data) created = { ...created, ...(saved.data.customer || saved.data) };
+        }
+        const welcome = created.id && customerDisplayCode(created) !== created.id
+          ? openCustomerWelcomeWhatsApp(created) : { ok: false };
         if (welcome.ok) toast.message('Welcome WhatsApp opened — tap Send with Customer ID');
       }
       clearGasCache();
