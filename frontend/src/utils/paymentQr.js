@@ -58,13 +58,16 @@ export const PAY_QR_CSS = `
 `;
 
 /** HTML snippet for the thermal/A5 string-based print builders. Empty string when gated off. */
-export function paymentQrBlockHtml(company = {}, balance, { label = 'Scan to Pay' } = {}) {
-  if (!shouldShowPaymentQr(balance, company)) return '';
+export function paymentQrBlockHtml(company = {}, balance, { label = 'Scan to Pay', jazzCashLogo, showWhenPaid = false } = {}) {
+  if (!(showWhenPaid ? paymentQrEnabled(company) : shouldShowPaymentQr(balance, company))) return '';
   const src = paymentQrUrl(company);
   if (!src) return '';
   return `<div class="pay-qr-row">
     <div class="pay-qr-box">
-      <img src="${src}" alt="Scan to pay" />
+      <div class="pay-qr-images">
+        <img class="pay-qr-code" src="${escapeHtml(src)}" alt="Scan to pay" />
+        ${jazzCashLogo ? `<img class="pay-qr-jazzcash" src="${escapeHtml(jazzCashLogo)}" alt="JazzCash" />` : ''}
+      </div>
       <span class="pay-qr-label">${escapeHtml(label)}</span>
       <span class="pay-qr-name">${escapeHtml(paymentQrAccountName(company))}</span>
     </div>

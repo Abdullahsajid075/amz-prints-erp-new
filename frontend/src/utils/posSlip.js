@@ -4,6 +4,7 @@ import { buildSlipQrs, slipWebsiteUrl, verifyUrlForSlip } from '@/utils/slipQr';
 import { mergePosSettings } from '@/utils/moduleSettings';
 import { parsePosCashier } from '@/utils/posSale';
 import { paymentQrBlockHtml, PAY_QR_CSS } from '@/utils/paymentQr';
+import jazzCashLogo from '@/assets/jazzcash.png?inline';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -99,9 +100,7 @@ export async function printPosSlip(sale, { company = {}, posCfg } = {}) {
     .map((s) => `<div class="svc-card">${escapeHtml(s)}</div>`)
     .join('');
   const qrs = await buildSlipQrs({ company, verifyUrl: invoiceUrl });
-  const paidSoFar = sale.receivedAmount != null ? Number(sale.receivedAmount) : Number(sale.totalAmount || 0);
-  const posBalance = Math.max(0, Number(sale.totalAmount || 0) - paidSoFar);
-  const payQrHtml = paymentQrBlockHtml(company, posBalance);
+  const payQrHtml = paymentQrBlockHtml(company, 0, { jazzCashLogo, showWhenPaid: true });
   const html = `<!DOCTYPE html><html><head><title>${escapeHtml(printTitle)}</title>
       <style>
         @page { size: 80mm auto; margin: 3mm; }
@@ -126,7 +125,10 @@ export async function printPosSlip(sale, { company = {}, posCfg } = {}) {
         .sale-total { border: 1px solid #111; padding: 5px; margin: 4px 0; break-inside: avoid; }
         ${SLIP_QR_CSS}
         ${PAY_QR_CSS}
-        .pay-qr-box { width: 100%; border-radius: 0; }
+        .pay-qr-box { width:100%; border:0; padding:0; }
+        .pay-qr-images { margin-bottom:2mm; }
+        .pay-qr-box .pay-qr-code { display:block; width:100%; height:auto; aspect-ratio:1; margin:0; object-fit:contain; }
+        .pay-qr-box .pay-qr-jazzcash { width:17mm; height:auto; margin:1mm auto 0; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
         .pay-qr-row, .qr-row, .barcode-wrap { break-inside: avoid; }
         .svc-grid { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
         .svc-card { border:1.5px solid #000; border-radius:4px; padding:4px 5px; font-size:10px; font-weight:800; width:calc(50% - 3px); box-sizing:border-box; }
