@@ -309,7 +309,7 @@ const PrintingCostCalculator = () => {
 
   return (
     <div className="space-y-4 pb-10" data-testid="printing-cost-calculator">
-      <div className="rounded-2xl border border-orange-100 bg-white overflow-hidden shadow-sm">
+      <div className="erp-page-banner erp-page-banner--shell overflow-hidden">
         <div className="h-1.5" style={{ backgroundColor: accent }} />
         <div className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3">

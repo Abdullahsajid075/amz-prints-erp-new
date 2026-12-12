@@ -74,7 +74,7 @@ const POSSettings = () => {
 
   return (
     <div className="erp-page space-y-5" data-testid="pos-settings">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="erp-page-banner flex flex-wrap items-center justify-between gap-3">
         <div>
           <Button variant="outline" size="sm" onClick={() => navigate('/pos')}>
             <ArrowLeft className="h-4 w-4 mr-1" />POS

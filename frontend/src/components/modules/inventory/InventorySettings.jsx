@@ -161,7 +161,7 @@ const InventorySettings = () => {
 
   return (
     <div className="erp-page space-y-5" data-testid="inventory-settings">
-      <div className="flex items-center justify-between gap-3">
+      <div className="erp-page-banner flex items-center justify-between gap-3">
         <div>
           <Button variant="outline" size="sm" onClick={() => navigate('/warehouse/inventory')}>
             <ArrowLeft className="h-4 w-4 mr-1" />Inventory

@@ -830,13 +830,18 @@ const OrdersList = () => {
   return (
     <div className="erp-page space-y-5" data-testid="orders-list">
       <PageHeader
-        eyebrow="Sales"
+        eyebrow={loading ? 'Sales' : `Sales · ${allOrders.length} Total Orders`}
         title="Orders"
         subtitle="In-process orders as cards · completed orders in the list below"
         actions={(
-          <Button onClick={() => navigate('/orders/new')} style={{ backgroundColor: '#c84208' }} className="text-white rounded-xl" data-testid="create-order-button">
-            <Plus className="h-4 w-4 mr-2" />Create Order
-          </Button>
+          <>
+            <Button variant="outline" onClick={fetchOrders} className="rounded-xl" data-testid="search-button">
+              <RefreshCw className="h-4 w-4" />Refresh
+            </Button>
+            <Button onClick={() => navigate('/orders/new')} className="rounded-xl" data-testid="create-order-button">
+              <Plus className="h-4 w-4" />Create Order
+            </Button>
+          </>
         )}
       />
 
@@ -860,9 +865,6 @@ const OrdersList = () => {
               <SelectItem value="pending">Pending Payment</SelectItem>
             </SelectContent>
           </Select>
-          <Button onClick={fetchOrders} style={{ backgroundColor: '#c84208' }} className="text-white rounded-xl" data-testid="search-button">
-            <RefreshCw className="h-4 w-4 mr-2" />Refresh orders
-          </Button>
         </div>
         <div className="mt-3 max-w-md">
           <SortBar value={sort} onChange={setSort} options={ORDER_SORT_OPTS} />

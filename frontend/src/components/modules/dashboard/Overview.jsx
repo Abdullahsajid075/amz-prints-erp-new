@@ -301,7 +301,7 @@ const Overview = () => {
         </div>
       )}
       {/* Command hero — ink + brand accent */}
-      <div className="erp-overview-hero">
+      <div className="erp-page-banner erp-page-banner--shell erp-overview-hero">
         <div className="relative p-5 sm:p-6">
           <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-5">
             <div className="min-w-0">

@@ -762,7 +762,7 @@ const InvoiceForm = () => {
 
   return (
     <div className="space-y-3 pb-6" data-testid="invoice-form">
-      <div className="rounded-2xl border border-orange-100 bg-white overflow-hidden shadow-sm">
+      <div className="erp-page-banner erp-page-banner--shell overflow-hidden">
         <div className="h-1.5" style={{ background: `linear-gradient(90deg, ${accent} 0%, #24211e 100%)` }} />
         <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">

@@ -404,7 +404,7 @@ const Settings = () => {
 
   return (
     <div className="space-y-6" data-testid="settings-page">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="erp-page-banner flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold" style={{ color: '#24211e' }}>Settings</h1>
           <p className="text-gray-600 mt-1">Complete system configuration & preferences</p>

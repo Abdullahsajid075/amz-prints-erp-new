@@ -178,7 +178,7 @@ const InvoiceView = ({ isPublic = false }) => {
   return (
     <div className={isPublic ? 'min-h-screen bg-gray-100 py-6' : 'space-y-4'}>
       {!isPublic && (
-        <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+        <div className="erp-page-banner flex flex-wrap items-center justify-between gap-3 no-print">
           <Button variant="outline" onClick={() => navigate('/invoices')} data-testid="back-invoices-button">
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back to Invoices

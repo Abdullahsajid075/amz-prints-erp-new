@@ -143,7 +143,7 @@ const Inventory = () => {
   return (
     <div className="space-y-6" data-testid="inventory-page">
       <div>
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="erp-page-banner flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold" style={{ color: '#24211e' }}>Inventory</h1>
             <p className="text-gray-600 mt-1">

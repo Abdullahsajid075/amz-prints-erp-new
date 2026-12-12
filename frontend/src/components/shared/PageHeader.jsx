@@ -15,14 +15,14 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        'erp-page-header flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3',
+        'erp-page-header erp-page-banner flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4',
         className
       )}
       data-testid={testId}
     >
       <div className="min-w-0">
         {eyebrow ? (
-          <p className="text-[10px] uppercase tracking-[0.14em] font-bold text-slate-400 mb-1">
+          <p className="erp-page-banner-label">
             {eyebrow}
           </p>
         ) : null}

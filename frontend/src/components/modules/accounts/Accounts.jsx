@@ -46,7 +46,7 @@ const Accounts = () => {
 
   return (
     <div className="space-y-6" data-testid="accounts-hub">
-      <div>
+      <div className="erp-page-banner">
         <h1 className="text-3xl font-bold" style={{ color: '#24211e' }}>Accounts</h1>
         <p className="text-gray-600 mt-1">Payments, expenses and POS statements</p>
       </div>

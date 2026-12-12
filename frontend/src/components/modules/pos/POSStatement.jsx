@@ -159,10 +159,7 @@ const POSStatement = () => {
   return (
     <div className="space-y-5" data-testid="pos-statement-page">
       <div
-        className="relative overflow-hidden rounded-3xl text-white p-6 sm:p-8"
-        style={{
-          background: 'radial-gradient(700px 220px at 90% 0%, rgba(244,197,106,0.35), transparent 55%), linear-gradient(135deg,#1a1024 0%,#2a1840 55%,#141022 100%)',
-        }}
+        className="erp-page-banner relative text-white"
       >
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="flex items-start gap-3">

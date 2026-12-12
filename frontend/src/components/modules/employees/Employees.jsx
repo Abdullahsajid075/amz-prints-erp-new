@@ -253,7 +253,7 @@ const Employees = () => {
 
   return (
     <div className="space-y-5" data-testid="employees-page">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="erp-page-banner flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold" style={{ color: '#1F2937' }}>HR · Employees</h1>
           <p className="text-sm text-gray-600 mt-0.5">

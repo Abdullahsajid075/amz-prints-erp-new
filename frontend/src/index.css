@@ -228,10 +228,6 @@ code {
     position: relative;
     overflow: hidden;
     color: #fff9f4;
-    border: 1px solid #302620;
-    border-radius: 16px;
-    background: radial-gradient(ellipse at 78% -60%, #79452c 0%, transparent 65%), linear-gradient(105deg, #1d1815, #2c201a);
-    box-shadow: 0 14px 32px -19px rgb(36 21 14 / 57%);
   }
 
   .erp-survey-launch {
@@ -753,10 +749,52 @@ code {
 }
 
 @layer components {
-  .erp-page-header {
-    padding: .5rem 0 .8rem;
-    border-bottom: 1px solid hsl(var(--border));
+  .erp-page-banner {
+    border: 1px solid #bd3516;
+    border-radius: 16px;
+    padding: clamp(1.1rem, 2.35vw, 1.75rem);
+    color: white;
+    background: linear-gradient(108deg, #a92708 0%, #be320c 57%, #d24423 100%);
+    box-shadow: 0 9px 16px -11px #91341f;
   }
+  .erp-page-banner--shell, .erp-page-banner--compact { padding: 0; }
+  .erp-page-banner--compact { border-radius: 0; }
+  .erp-page-banner-label {
+    display: inline-flex;
+    width: fit-content;
+    margin-bottom: .45rem;
+    padding: .25rem .65rem;
+    border: 1px solid #fff5;
+    border-radius: 999px;
+    background: #fff2;
+    color: white;
+    font-size: .67rem;
+    font-weight: 750;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+  }
+  .erp-page-banner :is(h1, .erp-page-title) {
+    color: white !important;
+    font-weight: 800;
+  }
+  .erp-page-banner:not(.erp-page-banner--compact) h1 {
+    font-size: clamp(1.55rem, 2.8vw, 2.2rem);
+    line-height: 1.12;
+  }
+  .erp-page-banner p { color: #fff4eb !important; }
+  .erp-page-banner :is(button, a).border-input {
+    color: white;
+    background-color: #ffffff20;
+    border-color: #ffffff60;
+  }
+  .erp-page-banner :is(button, a).border-input:hover { background-color: #ffffff34; }
+  .erp-page-banner :is(button, a).bg-primary {
+    background: white !important;
+    color: #a3280b !important;
+    box-shadow: 0 3px 7px #54230d36;
+  }
+  .erp-page-banner :is(button, a).bg-primary:hover { background: #fff3ea !important; }
+  .erp-page-banner :is(input, select) { background: white; color: #24211e; }
   .erp-page-title {
     font-size: clamp(1.85rem, 3.4vw, 2.65rem);
     letter-spacing: -.04em;

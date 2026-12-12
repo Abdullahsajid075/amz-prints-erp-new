@@ -150,11 +150,12 @@ ${printOnLoadScript(700)}
 
   return (
     <div className="space-y-4 max-w-3xl mx-auto" data-testid="delivery-slip">
-      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+      <div className="erp-page-banner flex flex-wrap items-center justify-between gap-3 no-print">
         <Button variant="outline" onClick={() => navigate('/orders')}>
           <ArrowLeft className="h-4 w-4 mr-2" />Back to Orders
         </Button>
-        <div className="flex gap-2">
+        <h1 className="mr-auto">Delivery Ticket</h1>
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={saving} onClick={saveAddress}>
             <Save className="h-4 w-4 mr-2" />{saving ? 'Saving…' : 'Save Address'}
           </Button>

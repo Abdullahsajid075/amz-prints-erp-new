@@ -303,7 +303,7 @@ const Invoices = () => {
 
   return (
     <div className="space-y-6" data-testid="invoices-page">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="erp-page-banner flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold" style={{ color: '#24211e' }}>Invoices</h1>
           <p className="text-gray-600 mt-1">Create, manage & share professional invoices</p>

@@ -907,7 +907,7 @@ const POS = () => {
     <div className="erp-pos flex h-full min-h-0 flex-col bg-background text-ink"
       style={mobile && viewport ? { maxHeight: `calc(${viewport.height}px - var(--erp-topbar-height))` } : undefined}
       data-testid="pos-page">
-      <header className="shrink-0 bg-[#241e1a] text-white" data-testid="pos-toolbar">
+      <header className="erp-page-banner erp-page-banner--compact shrink-0 text-white" data-testid="pos-toolbar">
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div className="flex min-w-0 items-center gap-2">
             <Button type="button" variant="ghost" size="sm" className="h-11 shrink-0 gap-1 px-1.5 text-white hover:bg-white/15 hover:text-white lg:h-8"

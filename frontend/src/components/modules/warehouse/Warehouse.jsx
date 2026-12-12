@@ -33,7 +33,7 @@ const Warehouse = () => {
 
   return (
     <div className="space-y-6" data-testid="warehouse-hub">
-      <div>
+      <div className="erp-page-banner">
         <h1 className="text-3xl font-bold" style={{ color: '#24211e' }}>Warehouse</h1>
         <p className="text-gray-600 mt-1">Products and inventory (Purchases is on the main menu)</p>
       </div>
