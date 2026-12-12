@@ -4,6 +4,7 @@ import { buildSlipQrs, slipWebsiteUrl, verifyUrlForSlip } from '@/utils/slipQr';
 import { mergePosSettings } from '@/utils/moduleSettings';
 import { parsePosCashier } from '@/utils/posSale';
 import { paymentQrBlockHtml, PAY_QR_CSS } from '@/utils/paymentQr';
+import { THERMAL_SLIP_STYLE } from '@/utils/thermalSlipStyle';
 import jazzCashLogo from '@/assets/jazzcash.png?inline';
 
 function escapeHtml(value) {
@@ -64,15 +65,12 @@ export function buildPosWhatsAppReceipt(sale, company = {}) {
 }
 
 /**
- * 80mm POS thermal slip — all black, ~1-inch website + verify QRs,
+ * 80mm POS thermal slip with website and verification QRs,
  * sent to the default printer via hidden iframe + window.print().
  */
 export async function printPosSlip(sale, { company = {}, posCfg } = {}) {
   const cfg = posCfg || mergePosSettings({});
   const website = slipWebsiteUrl(company);
-  const logoHtml = company.logo
-    ? `<img src="${company.logo}" alt="logo" class="logo" />`
-    : '';
   const code = sale.orderId || sale.id || `POS-${Date.now().toString().slice(-6)}`;
   const publicInvoice = String(sale.invoiceUrl || '').includes('/invoice/')
     ? sale.invoiceUrl
@@ -105,45 +103,26 @@ export async function printPosSlip(sale, { company = {}, posCfg } = {}) {
   const payQrHtml = paymentQrBlockHtml(company, balance, { jazzCashLogo });
   const html = `<!DOCTYPE html><html><head><title>${escapeHtml(printTitle)}</title>
       <style>
-        @page { size: 80mm auto; margin: 3mm; }
-        * { box-sizing: border-box; color: #000 !important; }
-        body { font-family: Arial, Helvetica, sans-serif; width: 72mm; margin: 0 auto; border-top: 2px solid #111; padding-top: 8px; color: #000; font-size: 13px; }
-        .logo { height:40px; max-width:180px; display:block; margin:0 auto 4px; object-fit:contain; filter: grayscale(1) contrast(1.15); }
-        h1 { font-size: 16px; margin: 0; text-align: center; font-weight: 800; letter-spacing:0.01em; }
-        .tag { text-align: center; font-size: 11px; margin-top: 3px; font-weight: 600; }
-        .center { text-align: center; }
-        .title { text-align:center; font-weight:800; letter-spacing:0.14em; font-size:11px;
-          border-top:1px solid #000; border-bottom:1px solid #000; padding:6px 0; margin:8px 0; }
-        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-        td, th { padding: 4px 0; font-size: 11px; }
-        td { border-bottom: 1px dashed #777; vertical-align: top; }
-        td:first-child { overflow-wrap: anywhere; max-width: 31mm; }
-        th { border-block: 1px solid #000; text-align:left; font-size: 10px; text-transform: uppercase; }
-        .r { text-align: right; padding-left: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-        hr { border: none; border-top: 1.5px dashed #000; margin: 8px 0; }
-        .total { font-size: 16px; font-weight: 800; display:flex; justify-content:space-between; }
-        .meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; margin: 3px 0; }
-        .meta strong { text-align: right; min-width: 0; overflow-wrap: anywhere; }
-        .sale-total { border: 1px solid #111; padding: 5px; margin: 4px 0; break-inside: avoid; }
         ${SLIP_QR_CSS}
+        ${THERMAL_SLIP_STYLE}
         ${PAY_QR_CSS}
-        .pay-qr-row, .qr-row, .barcode-wrap { break-inside: avoid; }
-        .svc-grid { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
-        .svc-card { border:1.5px solid #000; border-radius:4px; padding:4px 5px; font-size:10px; font-weight:800; width:calc(50% - 3px); box-sizing:border-box; }
-        .powered { text-align:center; font-size:10px; font-weight:800; letter-spacing:0.04em; margin-top:10px; }
-        .barcode-wrap { text-align:center; margin-top:8px; }
       </style></head><body>
-      ${logoHtml}
-      <h1>${escapeHtml(company.name || 'Amazon Printing Services')}</h1>
-      <div class="tag">${escapeHtml(company.address || 'King Road, Mandi Bahauddin')}</div>
-      <div class="center" style="font-size:11px;margin-top:3px;font-weight:700">${escapeHtml(company.phone || '')} · ${escapeHtml(website.replace(/^https?:\/\//, ''))}</div>
-      <div class="title">POS RECEIPT</div>
+      <div class="hero">
+        <img class="brand-mark" src="${escapeHtml(company.logo || '/amz-erp-icon.png')}" alt="" />
+        <h1>${escapeHtml(company.name || 'Amazon Printing Services')}</h1>
+        <p>${escapeHtml(company.address || 'King Road, Mandi Bahauddin')}</p>
+        <p>${escapeHtml(company.phone || '')} · ${escapeHtml(website.replace(/^https?:\/\//, ''))}</p>
+      </div>
+      <div class="banner">POS RECEIPT</div>
+      ${sale.trackingNumber ? `<div class="track"><div class="lbl">Tracking number</div><div class="val">${escapeHtml(sale.trackingNumber)}</div></div>` : ''}
+      <div class="meta-group">
       <div class="meta"><span>Sale</span><strong>${escapeHtml(code)}</strong></div>
       <div class="meta"><span>Customer</span><strong>${escapeHtml(sale.customerName || 'Walk-in')}</strong></div>
       <div class="meta"><span>Phone</span><strong>${escapeHtml(sale.customerPhone || '—')}</strong></div>
       <div class="meta"><span>Pay</span><strong>${escapeHtml(sale.paymentMethod || 'Cash')}</strong></div>
       <div class="meta"><span>Cashier</span><strong>${escapeHtml(parsePosCashier(sale) || sale.cashier || sale.soldBy || 'Cashier')}</strong></div>
       <div class="meta"><span>Date</span><strong>${escapeHtml(sale.date || new Date().toLocaleString())}</strong></div>
+      </div>
       <table>
         <thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amt</th></tr></thead>
         <tbody>${rows}</tbody>
@@ -153,16 +132,15 @@ export async function printPosSlip(sale, { company = {}, posCfg } = {}) {
            <div class="total" style="font-size:13px;font-weight:700"><span>DISCOUNT</span><span>-${formatCurrency(sale.discount)}</span></div>`
         : ''}
       <div class="total sale-total"><span>TOTAL</span><span>${formatCurrency(sale.totalAmount)}</span></div>
-      <div class="total" style="font-size:13px;margin-top:3px"><span>RECEIVED</span><span>${formatCurrency(sale.receivedAmount != null ? sale.receivedAmount : sale.totalAmount)}</span></div>
+      <div class="total received"><span>RECEIVED</span><span>${formatCurrency(sale.receivedAmount != null ? sale.receivedAmount : sale.totalAmount)}</span></div>
       <div class="total" style="font-size:13px;margin-top:3px"><span>CHANGE</span><span>${formatCurrency(sale.changeBack != null ? sale.changeBack : 0)}</span></div>
+      ${balance > 0 ? `<div class="meta balance"><span>Balance due</span><strong>${formatCurrency(balance)}</strong></div>` : ''}
       ${payQrHtml}
       ${qrs.html}
-      <hr />
-      <div style="font-size:11px;font-weight:800;letter-spacing:0.06em">OUR SERVICES</div>
-      <div class="svc-grid">${services}</div>
       ${barcodeBlock(code, { height: 36 })}
-      <div class="center" style="margin-top:8px;font-size:12px;font-weight:700">Thank you for your business!</div>
-      <div class="center" style="font-size:10px;font-weight:700;margin-top:4px">Scan QR to verify this receipt</div>
+      <div class="thanks">Scan QR to verify this receipt</div>
+      <div class="foot">Customer copy · Thank you for your business</div>
+      ${services ? `<div class="svc-grid">${services}</div>` : ''}
       <div class="powered">${escapeHtml(cfg.poweredBy || 'Powered By Amazon ERP')}</div>
       ${printOnLoadScript(700)}
       </body></html>`;
