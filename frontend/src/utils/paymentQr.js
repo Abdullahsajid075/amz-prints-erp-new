@@ -55,15 +55,19 @@ export const PAY_QR_CSS = `
   .pay-qr-box img { width:25.4mm; height:25.4mm; display:block; margin:0 auto 3px; }
   .pay-qr-box .pay-qr-label { font-size:11px; font-weight:800; display:block; letter-spacing:0.05em; text-transform:uppercase; color:#000; }
   .pay-qr-box .pay-qr-name { font-size:9px; font-weight:700; display:block; margin-top:1px; color:#000; }
+  .pay-qr-box.pay-qr-full-width { width:100%; border:0; padding:0; }
+  .pay-qr-full-width .pay-qr-images { margin-bottom:2mm; }
+  .pay-qr-full-width img.pay-qr-code { width:100%; height:auto; aspect-ratio:1; margin:0; object-fit:contain; }
+  .pay-qr-full-width img.pay-qr-jazzcash { width:17mm; height:auto; margin:1mm auto 0; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
 `;
 
 /** HTML snippet for the thermal/A5 string-based print builders. Empty string when gated off. */
-export function paymentQrBlockHtml(company = {}, balance, { label = 'Scan to Pay', jazzCashLogo, showWhenPaid = false } = {}) {
-  if (!(showWhenPaid ? paymentQrEnabled(company) : shouldShowPaymentQr(balance, company))) return '';
+export function paymentQrBlockHtml(company = {}, balance, { label = 'Scan to Pay', jazzCashLogo } = {}) {
+  if (!shouldShowPaymentQr(balance, company)) return '';
   const src = paymentQrUrl(company);
   if (!src) return '';
   return `<div class="pay-qr-row">
-    <div class="pay-qr-box">
+    <div class="pay-qr-box${jazzCashLogo ? ' pay-qr-full-width' : ''}">
       <div class="pay-qr-images">
         <img class="pay-qr-code" src="${escapeHtml(src)}" alt="Scan to pay" />
         ${jazzCashLogo ? `<img class="pay-qr-jazzcash" src="${escapeHtml(jazzCashLogo)}" alt="JazzCash" />` : ''}

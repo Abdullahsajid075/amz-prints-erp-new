@@ -1,6 +1,7 @@
 import { barcodeBlock, printHtml, printOnLoadScript, documentFileName, SLIP_QR_CSS } from '@/utils/printHelpers';
 import { buildSlipQrs, slipWebsiteUrl, verifyUrlForSlip } from '@/utils/slipQr';
 import { paymentQrBlockHtml, PAY_QR_CSS } from '@/utils/paymentQr';
+import jazzCashLogo from '@/assets/jazzcash.png?inline';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -35,7 +36,7 @@ export async function printOrderBookSlip(order = {}, { company = {}, includePaym
   const advance = Number(order.advancePayment || 0);
   const balance = Math.max(0, Number(order.balanceAmount != null ? order.balanceAmount : (total - advance)));
   const showPay = includePayment || advance > 0;
-  const payQrHtml = showPay ? paymentQrBlockHtml(company, balance) : '';
+  const payQrHtml = paymentQrBlockHtml(company, balance, { jazzCashLogo });
   const rows = products
     .map((p) => {
       const extra = [p.variationName, p.size, p.material].filter(Boolean).join(' · ');
@@ -121,7 +122,7 @@ export async function printOrderBookSlip(order = {}, { company = {}, includePaym
       ${qrs.html}
       ${barcodeBlock(tracking || code || 'AMZ', { height: 34 })}
       <div class="thanks">Scan QR to track this order</div>
-      <div class="foot">${showPay ? 'Customer copy · Combined order + payment' : 'Customer copy · No payment on this slip'}</div>
+      <div class="foot">${showPay ? 'Customer copy · Combined order + payment' : 'Customer copy'}</div>
     </main>
     ${printOnLoadScript(700)}
     </body></html>`;
