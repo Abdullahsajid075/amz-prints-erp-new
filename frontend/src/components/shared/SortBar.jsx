@@ -8,19 +8,19 @@ import { SORT_DIR_OPTIONS } from '@/utils/sortBy';
  * @param {(next: { field: string, dir: 'asc'|'desc' }) => void} onChange
  * @param {{ value: string, label: string }[]} options
  */
-export default function SortBar({ value, onChange, options = [], className = '' }) {
+export default function SortBar({ value, onChange, options = [], className = '', inline = false }) {
   const field = value?.field || options[0]?.value || '';
   const dir = value?.dir === 'asc' ? 'asc' : 'desc';
 
   return (
-    <div className={`flex flex-wrap items-end gap-2 ${className}`}>
-      <div className="min-w-[140px] flex-1">
+    <div className={`flex gap-2 ${inline ? 'flex-wrap items-center' : 'flex-wrap items-end'} ${className}`}>
+      <div className={inline ? 'flex min-w-0 flex-1 items-center gap-2' : 'min-w-[140px] flex-1'}>
         <label className="text-[10px] uppercase tracking-wide text-gray-500 font-semibold px-0.5">Sort by</label>
         <Select
           value={field}
           onValueChange={(f) => onChange?.({ field: f, dir })}
         >
-          <SelectTrigger className="h-9 text-sm" data-testid="sort-by-select">
+          <SelectTrigger className={inline ? 'h-10 min-w-[108px] flex-1 rounded-xl text-sm' : 'h-9 text-sm'} aria-label="Sort by" data-testid="sort-by-select">
             <SelectValue placeholder="Sort by" />
           </SelectTrigger>
           <SelectContent>
@@ -30,13 +30,13 @@ export default function SortBar({ value, onChange, options = [], className = '' 
           </SelectContent>
         </Select>
       </div>
-      <div className="w-[110px]">
-        <label className="text-[10px] uppercase tracking-wide text-gray-500 font-semibold px-0.5">Order</label>
+      <div className={inline ? 'w-[86px]' : 'w-[110px]'}>
+        {!inline && <label className="text-[10px] uppercase tracking-wide text-gray-500 font-semibold px-0.5">Order</label>}
         <Select
           value={dir}
           onValueChange={(d) => onChange?.({ field, dir: d })}
         >
-          <SelectTrigger className="h-9 text-sm" data-testid="sort-dir-select">
+          <SelectTrigger className={inline ? 'h-10 rounded-xl text-sm' : 'h-9 text-sm'} aria-label="Sort direction" data-testid="sort-dir-select">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

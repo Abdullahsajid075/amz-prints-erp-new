@@ -845,30 +845,26 @@ const OrdersList = () => {
         )}
       />
 
-      <div className="erp-panel p-4">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <div className="md:col-span-2 relative">
-            <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
-            <Input placeholder="Search by order ID or customer..." value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} className="pl-10 rounded-xl" data-testid="search-input" />
-          </div>
-          <Select value={filters.status || 'all'} onValueChange={(v) => setFilters({ ...filters, status: v === 'all' ? undefined : v })}>
-            <SelectTrigger className="rounded-xl" data-testid="status-filter"><SelectValue placeholder="All Status" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Status</SelectItem>
-              {ORDER_STATUS_OPTIONS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={filters.payment || 'all'} onValueChange={(v) => setFilters({ ...filters, payment: v === 'all' ? undefined : v })}>
-            <SelectTrigger className="rounded-xl" data-testid="payment-filter"><SelectValue placeholder="All Payments" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Payments</SelectItem>
-              <SelectItem value="pending">Pending Payment</SelectItem>
-            </SelectContent>
-          </Select>
+      <div className="erp-panel flex flex-wrap items-center gap-2.5 p-3.5" data-testid="orders-filter-toolbar">
+        <div className="relative min-w-0 basis-full flex-1 md:basis-56">
+          <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+          <Input placeholder="Search by order ID or customer..." value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} className="h-10 rounded-xl pl-10" data-testid="search-input" />
         </div>
-        <div className="mt-3 max-w-md">
-          <SortBar value={sort} onChange={setSort} options={ORDER_SORT_OPTS} />
-        </div>
+        <Select value={filters.status || 'all'} onValueChange={(v) => setFilters({ ...filters, status: v === 'all' ? undefined : v })}>
+          <SelectTrigger className="h-10 w-auto min-w-[132px] flex-1 rounded-xl md:flex-none xl:min-w-[160px]" aria-label="Filter by status" data-testid="status-filter"><SelectValue placeholder="All Status" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Status</SelectItem>
+            {ORDER_STATUS_OPTIONS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Select value={filters.payment || 'all'} onValueChange={(v) => setFilters({ ...filters, payment: v === 'all' ? undefined : v })}>
+          <SelectTrigger className="h-10 w-auto min-w-[132px] flex-1 rounded-xl md:flex-none xl:min-w-[160px]" aria-label="Filter by payment" data-testid="payment-filter"><SelectValue placeholder="All Payments" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Payments</SelectItem>
+            <SelectItem value="pending">Pending Payment</SelectItem>
+          </SelectContent>
+        </Select>
+        <SortBar value={sort} onChange={setSort} options={ORDER_SORT_OPTS} inline className="basis-full sm:basis-auto md:ml-0.5 md:border-l md:border-border md:pl-3" />
       </div>
 
       {/* In-progress orders as cards */}
