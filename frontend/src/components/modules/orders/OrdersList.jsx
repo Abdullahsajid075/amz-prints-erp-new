@@ -390,7 +390,8 @@ const OrdersList = () => {
 
   const handleWhatsApp = async (order) => {
     try {
-      const full = order.customerPhone ? order : (await ordersAPI.getById(order.id)).data;
+      const ready = normalizeOrderStatus(order.status) === ORDER_STATUS.READY;
+      const full = order.customerPhone && !ready ? order : (await ordersAPI.getById(order.id)).data;
       if (!full.customerPhone) { toast.error('Customer phone not available'); return; }
       const trackUrl = trackingLinkFor(full);
       const vars = buildTemplateVars(
@@ -406,7 +407,7 @@ const OrdersList = () => {
       const template = resolveWhatsAppTemplate(templates, 'status', full.status);
       let msg = fillTemplate(template, vars);
       // Only append track link if template didn't already include it
-      if (trackUrl && !String(msg || '').includes(trackUrl) && !/Track your order/i.test(msg)) {
+      if (normalizeOrderStatus(full.status) !== ORDER_STATUS.READY && trackUrl && !String(msg || '').includes(trackUrl) && !/Track your order/i.test(msg)) {
         msg = `${msg}\n\nTrack your order : ${trackUrl}`;
       }
       const result = openWhatsAppChat(full.customerPhone, msg);

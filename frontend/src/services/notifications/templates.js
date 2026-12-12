@@ -106,19 +106,10 @@ Thank you for choosing us!
 
 ${FOOTER}`,
 
-  Ready: `Dear {CustomerName},
-Your order #{OrderNo} is ready for pickup/delivery.
+  Ready: `Assalam-o-Alaikum {CustomerName},
+Aap ka order *{OrderNo}* delivery ke liye tayyar hai.
 
-Please visit our office to receive your Order
-
-*( Paid Home Delivery Available )*
-
-Thank you for choosing Amazon Printing Services.
-
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com
-
-Track your order : {TrackUrl}`,
+*Baqi payment: {balance_due}*`,
 
   Delivered: `Dear *{CustomerName}*,
 
@@ -362,6 +353,9 @@ export function buildTemplateVars(order = {}, company = {}, extras = {}) {
 }
 
 export function resolveWhatsAppTemplate(templates, event, status) {
+  if (event === 'status' && /^(ready|ready for delivery)$/i.test(String(status || '').trim())) {
+    return DEFAULT_WHATSAPP_TEMPLATES.Ready;
+  }
   const t = templates && typeof templates === 'object' ? templates : {};
   const pick = (...keys) => {
     for (const k of keys) {
