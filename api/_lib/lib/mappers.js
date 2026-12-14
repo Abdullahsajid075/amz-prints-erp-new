@@ -108,6 +108,7 @@ function mapProduct(row) {
     showOnWebsite,
     showOnTop: showOnWebsite && !!row.show_on_top,
     catalogReady,
+    offsetPricing: row.offset_pricing || null,
   };
 }
 

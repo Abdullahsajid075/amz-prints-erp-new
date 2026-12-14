@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { DEFAULT_PRODUCT_CATEGORIES, DEFAULT_PRODUCT_MATERIALS, mergeInventorySettings } from '@/utils/moduleSettings';
 import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
 import useInventoryMode from '@/hooks/useInventoryMode';
+import OffsetPricingEditor from './OffsetPricingEditor';
 
 const PRODUCT_SORT_OPTS = [
   { value: 'name', label: 'Name' },
@@ -274,6 +275,7 @@ const Products = () => {
             showOnWebsite,
             showOnTop: showOnWebsite && !!formData.showOnTop,
             variations,
+            offsetPricing: null,
           }
         : {
             name: formData.name,
@@ -299,6 +301,7 @@ const Products = () => {
             showOnWebsite,
             showOnTop: showOnWebsite && !!formData.showOnTop,
             variations,
+            offsetPricing: formData.offsetPricing || null,
           };
       const save = (body) => (editingProduct
         ? productsAPI.update(editingProduct.id, body)
@@ -904,6 +907,13 @@ const Products = () => {
                   />
                 </div>
               </div>
+            )}
+
+            {formData.productType !== 'Service' && (
+              <OffsetPricingEditor
+                value={formData.offsetPricing}
+                onChange={(offsetPricing) => setFormData((previous) => ({ ...previous, offsetPricing }))}
+              />
             )}
 
             <div className="rounded-lg border p-3 space-y-2">

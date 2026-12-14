@@ -1,3 +1,4 @@
+const { cleanOffsetPricing, publicOffsetPricing, quoteOffset } = require('../lib/offsetPricing');
 const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const { supabase } = require('../db');
 const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache, isActiveUser } = require('../lib/auth');
@@ -1759,9 +1760,20 @@ async function dispatch(req, res) {
           res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300, stale-while-revalidate=300');
         }
         const rows = await getProductsRaw();
-        const products = rows.map(mapProduct).filter((p) => isListedOnWebsite(p));
+        const products = rows.map(mapProduct).filter(isListedOnWebsite)
+          .map((product) => ({ ...product, offsetPricing: publicOffsetPricing(product.offsetPricing) }));
         products.sort((a, b) => Number(!!b.showOnTop) - Number(!!a.showOnTop) || String(a.name).localeCompare(String(b.name)));
         return send(res, { products, generatedAt: new Date().toISOString() });
+      }
+      if (method === 'POST' && path === '/public/offset-quote') {
+        const productId = String(body.productId || '').trim();
+        const { data: row, error } = await supabase.from('products').select('*').eq('id', productId).maybeSingle();
+        if (error) throw error;
+        const product = mapProduct(row);
+        if (!product || !product.offsetPricing?.enabled || !isListedOnWebsite(product)) {
+          return sendError(res, 'Offset product not available.', 404);
+        }
+        return send(res, quoteOffset(product.offsetPricing, body.quantity, body.selections));
       }
       if (method === 'GET' && path.startsWith('/public/products/')) {
         const pid = decodeURIComponent(path.replace('/public/products/', '')).trim();
@@ -1772,7 +1784,7 @@ async function dispatch(req, res) {
         if (typeof res.setHeader === 'function') {
           res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300, stale-while-revalidate=300');
         }
-        return send(res, pub);
+        return send(res, { ...pub, offsetPricing: publicOffsetPricing(pub.offsetPricing) });
       }
       if (method === 'POST' && path === '/public/lead') {
         const notes = [body.product || body.service || '', body.quantity || '', body.details || body.message || '']
@@ -1940,7 +1952,7 @@ async function dispatch(req, res) {
         }
         const linesIn = Array.isArray(body.products) ? body.products : (Array.isArray(body.items) ? body.items : []);
         if (!linesIn.length) return sendError(res, 'Cart is empty', 400);
-        const catalog = await dbSelect('products', 'id,name,product_type,rate,sale_price,status');
+        const catalog = await dbSelect('products', 'id,name,product_type,rate,sale_price,status,offset_pricing,show_on_website');
         const products = [];
         let subtotal = 0;
         for (const line of linesIn) {
@@ -1953,15 +1965,25 @@ async function dispatch(req, res) {
           if (!match) return sendError(res, `Product not found: ${line.name || pid || 'unknown'}`, 400);
           const api = mapProduct(match);
           if (!api || api.active === false) return sendError(res, `Product not available: ${api && api.name ? api.name : 'item'}`, 400);
-          const rate = num(api.effectivePrice);
-          subtotal += rate * qty;
+          let offset = null;
+          if (api.offsetPricing?.enabled) {
+            if (match.show_on_website === false) return sendError(res, 'Offset product not available.', 400);
+            offset = quoteOffset(api.offsetPricing, line.quantity, line.offsetSelections);
+          }
+          const rate = offset ? offset.rate : num(api.effectivePrice);
+          const amount = offset ? offset.total : rate * qty;
+          subtotal += amount;
           products.push({
             productId: api.id,
             productType: api.productType,
             name: api.name,
-            quantity: qty,
+            quantity: offset ? offset.quantity : qty,
             rate,
-            amount: rate * qty,
+            amount,
+            ...(offset ? {
+              offsetOptions: offset.options,
+              notes: offset.options.map((item) => item.group + ': ' + item.choice).join(' � '),
+            } : {}),
           });
         }
         const paymentMethodRaw = String(body.paymentMethod || body.payment_method || 'Cash on Delivery').trim();
@@ -2753,6 +2775,7 @@ async function dispatch(req, res) {
           allowManualStock: await allowManualInventoryStock(),
         });
         if (!row.id) row.id = id('prod');
+        if (Object.hasOwn(body, 'offsetPricing')) row.offset_pricing = cleanOffsetPricing(body.offsetPricing);
         await saveProductRow(row, { mode: 'insert', replaceMedia: body.replaceMedia === true });
         const { data: created } = await supabase.from('products').select('*').eq('id', row.id).maybeSingle();
         await syncWebsiteCatalogFlags(created ? [created] : [row]);
@@ -2784,6 +2807,7 @@ async function dispatch(req, res) {
           allowManualStock: await allowManualInventoryStock(),
         });
         delete row.id;
+        if (Object.hasOwn(body, 'offsetPricing')) row.offset_pricing = cleanOffsetPricing(body.offsetPricing);
         if (body.replaceMedia === true) {
           if (Object.hasOwn(existing, 'image')) row.image = '';
           if (Object.hasOwn(existing, 'photo')) row.photo = '';
