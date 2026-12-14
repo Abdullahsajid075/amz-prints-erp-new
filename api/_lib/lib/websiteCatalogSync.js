@@ -40,9 +40,31 @@ function websiteCatalogSyncScript(apiBase) {
     return ready(p) && p.showOnWebsite !== false;
   }
 
+  function showSalePrice(element, product) {
+    if (!element || !product) return;
+    var regular = Number(product.basePrice || product.rate);
+    var sale = Number(product.salePrice);
+    if (!Number.isFinite(regular) || !Number.isFinite(sale) || sale <= 0 || sale >= regular) return;
+
+    var money = function (amount) {
+      return 'Rs. ' + amount.toLocaleString('en-PK', {
+        minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+        maximumFractionDigits: 2,
+      });
+    };
+    var originalPrice = document.createElement('del');
+    originalPrice.className = 'product-price__old';
+    originalPrice.style.textDecoration = 'line-through';
+    originalPrice.textContent = money(regular);
+    var salePrice = document.createElement('strong');
+    salePrice.className = 'product-price__sale';
+    salePrice.textContent = money(sale) + (product.unit ? ' / ' + product.unit : '');
+    element.replaceChildren(originalPrice, document.createTextNode(' '), salePrice);
+  }
+
   function apply(products) {
     products = (products || []).filter(listed);
-    var allow = {};
+    var allow = Object.create(null);
     products.forEach(function (p) {
       allow[String(p.id || '').toLowerCase()] = p;
       allow[String(p.name || '').trim().toLowerCase()] = p;
@@ -56,16 +78,28 @@ function websiteCatalogSyncScript(apiBase) {
       var titleNode = card.querySelector('.shop-card__title, h3, h2');
       var title = titleNode ? String(titleNode.textContent || '').trim().toLowerCase() : '';
       if (!id && !title) return;
-      if ((id && allow[id]) || (title && allow[title])) {
+      var product = (id && allow[id]) || (title && allow[title]);
+      if (product) {
         card.hidden = false;
         card.style.removeProperty('display');
         card.removeAttribute('data-amz-delisted');
+        showSalePrice(card.querySelector('.shop-card__price, .product-card__price'), product);
         return;
       }
       card.hidden = true;
       card.style.display = 'none';
       card.setAttribute('data-amz-delisted', '1');
     });
+
+    var modalTitle = document.querySelector('[data-pm-title]');
+    var modalPrice = document.querySelector('[data-pm-price]');
+    if (modalTitle && modalPrice) {
+      var updateModalPrice = function () {
+        showSalePrice(modalPrice, allow[String(modalTitle.textContent || '').trim().toLowerCase()]);
+      };
+      new MutationObserver(updateModalPrice).observe(modalTitle, { childList: true, characterData: true, subtree: true });
+      updateModalPrice();
+    }
   }
 
   fetch(API, { credentials: 'omit' })
