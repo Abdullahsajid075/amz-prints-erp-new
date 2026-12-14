@@ -1036,7 +1036,6 @@ const OrderForm = () => {
           </DialogHeader>
           <div className="space-y-2 text-sm">
             <p>Order number: <strong data-testid="created-order-id">{createdInfo?.orderId || '—'}</strong></p>
-            <p>Tracking number: <strong data-testid="created-tracking">{createdInfo?.trackingNumber || '—'}</strong></p>
             {createdInfo?.invoiceNumber && <p>Invoice: <strong>{createdInfo.invoiceNumber}</strong></p>}
           </div>
           <DialogFooter className="gap-2 sm:justify-between">

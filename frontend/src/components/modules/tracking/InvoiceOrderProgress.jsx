@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { trackPublic } from '@/services/api';
 import OrderProgressTimeline from './OrderProgressTimeline';
 
-export default function InvoiceOrderProgress({ orderIds }) {
+export default function InvoiceOrderProgress({ orderIds, progress }) {
   const [orders, setOrders] = useState([]);
   const lookupKey = JSON.stringify(orderIds);
 
   useEffect(() => {
     let active = true;
+    if (progress) return undefined;
     setOrders([]);
     Promise.allSettled(JSON.parse(lookupKey).map((id) => trackPublic(id))).then((results) => {
       if (!active) return;
@@ -20,12 +21,13 @@ export default function InvoiceOrderProgress({ orderIds }) {
       setOrders([...found.values()]);
     });
     return () => { active = false; };
-  }, [lookupKey]);
+  }, [lookupKey, progress]);
 
-  if (!orders.length) return null;
+  const displayed = progress || orders;
+  if (!displayed.length) return null;
   return (
     <section aria-label="Linked order status" className="no-print mx-auto mb-4 max-w-4xl space-y-3 px-4">
-      {orders.map((order) => (
+      {displayed.map((order) => (
         <OrderProgressTimeline key={order.orderId} order={order} heading={`Order Progress · ${order.orderId}`} />
       ))}
     </section>

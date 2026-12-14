@@ -36,8 +36,10 @@ const PublicOrderTracking = () => {
 
   const lookup = useCallback(async (raw) => {
     const code = String(raw || '').trim();
-    if (!code) {
-      setError('Enter Order ID or Tracking Number');
+    if (!/^TRK-[a-z0-9]+$/i.test(code)) {
+      setLoading(false);
+      setSearched(true);
+      setError('Enter the tracking ID from your slip or message');
       setOrder(null);
       return;
     }
@@ -58,7 +60,7 @@ const PublicOrderTracking = () => {
     } catch (err) {
       console.error(err);
       setOrder(null);
-      setError(err?.response?.data?.message || err?.message || 'Order not found. Check your Order ID / Tracking Number.');
+      setError(err?.response?.data?.message || err?.message || 'Order not found. Check your tracking ID.');
     } finally {
       setLoading(false);
     }
@@ -74,8 +76,8 @@ const PublicOrderTracking = () => {
   const onSubmit = (e) => {
     e.preventDefault();
     const code = String(query || '').trim();
-    if (!code) {
-      toast.error('Enter Order ID or Tracking Number');
+    if (!/^TRK-[a-z0-9]+$/i.test(code)) {
+      toast.error('Enter the tracking ID from your slip or message');
       return;
     }
     navigate(`/track/${encodeURIComponent(code)}`);
@@ -144,7 +146,7 @@ const PublicOrderTracking = () => {
             <div>
               <h2 className="text-2xl font-bold" style={{ color: '#24211e' }}>Track your order</h2>
               <p className="text-sm text-gray-600 mt-1">
-                Enter Order ID or Tracking Number.
+                Enter the tracking ID from your slip or message.
               </p>
             </div>
             <form onSubmit={onSubmit} className="flex flex-col sm:flex-row gap-2">
@@ -154,7 +156,7 @@ const PublicOrderTracking = () => {
                   className="pl-9 h-11"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="e.g. ORD-2026-001 or TRK-4821"
+                  placeholder="Tracking ID"
                   data-testid="track-input"
                 />
               </div>

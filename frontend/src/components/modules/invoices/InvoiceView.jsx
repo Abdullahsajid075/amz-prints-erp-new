@@ -225,7 +225,7 @@ const InvoiceView = ({ isPublic = false }) => {
         </div>
       )}
 
-      {isPublic && linkedOrders.length > 0 && <InvoiceOrderProgress orderIds={linkedOrders} />}
+      {isPublic && linkedOrders.length > 0 && <InvoiceOrderProgress orderIds={linkedOrders} progress={invoice.linkedOrderProgress} />}
 
       {template === 'bold' ? (
         <InvoiceRedesign

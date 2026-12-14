@@ -1,4 +1,4 @@
-const { createHash, timingSafeEqual } = require('node:crypto');
+const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const { supabase } = require('../db');
 const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache, isActiveUser } = require('../lib/auth');
 const { loadOrderSync } = require('../lib/orderSync');
@@ -1431,35 +1431,52 @@ async function recordInvoicePayment(invoiceId, body = {}, user) {
   };
 }
 
+const orderSourceSuffix = process.env.ERP_LOCAL_POSTGREST === '1' ? 'DEX' : 'ONL';
+
 async function nextOrderId(prefix = 'ORD') {
-  return bumpDocumentSeq(`seq_${String(prefix).toLowerCase()}`, prefix, 4);
+  const number = await bumpDocumentSeq(`seq_${String(prefix).toLowerCase()}`, prefix, 4);
+  return prefix === 'QTN' ? number : `${number}${orderSourceSuffix}`;
 }
 
-async function nextTrackingNumber() {
-  return bumpDocumentSeq('seq_trk', 'TRK', 5);
+function nextTrackingNumber() {
+  return `TRK-${randomBytes(12).toString('hex').toUpperCase()}${orderSourceSuffix}`;
 }
 
 async function bumpDocumentSeq(seqId, prefix, pad) {
-  const { data: counter } = await supabase.from('counters').select('*').eq('id', seqId).maybeSingle();
-  let last = num(counter && counter.last_number);
-  if (!counter) {
-    const col = prefix === 'TRK' ? 'tracking_number' : 'order_id';
-    const { data: rows } = await supabase.from('orders').select(col).limit(2000);
-    (rows || []).forEach((r) => {
-      const m = String(r[col] || '').match(/(\d+)\s*$/);
-      if (m) last = Math.max(last, Number(m[1]));
-    });
-    await supabase.from('counters').upsert({
-      id: seqId,
-      counter_name: seqId,
-      prefix,
-      last_number: last,
-      status: 'Active',
-    });
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const { data: counter, error } = await supabase.from('counters')
+      .select('last_number').eq('id', seqId).maybeSingle();
+    if (error) throw error;
+    if (!counter) {
+      const { data: rows, error: readError } = await supabase.from('orders')
+        .select('order_id').ilike('order_id', `${prefix}-%`).limit(2000);
+      if (readError) throw readError;
+      const matches = new RegExp(`^${prefix}-([0-9]+)(?:DEX|ONL)?$`, 'i');
+      const last = (rows || []).reduce((max, row) =>
+        Math.max(max, Number(String(row.order_id || '').match(matches)?.[1] || 0)), 0);
+      const { error: insertError } = await supabase.from('counters').upsert({
+        id: seqId, counter_name: seqId, prefix, last_number: last, status: 'Active',
+      }, { onConflict: 'id', ignoreDuplicates: true });
+      if (insertError) throw insertError;
+      continue;
+    }
+    const next = num(counter.last_number) + 1;
+    const { data: written, error: updateError } = await supabase.from('counters')
+      .update({ last_number: next }).eq('id', seqId).eq('last_number', counter.last_number)
+      .select('id').maybeSingle();
+    if (updateError) throw updateError;
+    if (written) return `${prefix}-${String(next).padStart(pad, '0')}`;
   }
-  const next = last + 1;
-  await supabase.from('counters').update({ last_number: next }).eq('id', seqId);
-  return `${prefix}-${String(next).padStart(pad, '0')}`;
+  throw new Error('Order number is busy. Please try again.');
+}
+
+async function findOrderByTrackingCode(code) {
+  const key = String(code || '').trim();
+  if (!/^[a-z0-9-]{1,80}$/i.test(key)) return null;
+  const { data, error } = await supabase.from('orders').select('*').ilike('tracking_number', key).limit(2);
+  if (error) throw error;
+  const eligible = (data || []).filter((row) => String(row.doc_type || 'order').toLowerCase() !== 'quotation');
+  return eligible.length === 1 ? eligible[0] : null;
 }
 
 async function applyCustomerAdvance({ customerId, amount, orderId, invoiceId, invoiceNo, method, notes, date }) {
@@ -1591,21 +1608,27 @@ async function dispatch(req, res) {
         const share = decodeURIComponent(path.replace('/public/invoice/', ''));
         const { data, error } = await supabase.from('invoices').select('*').eq('share_token', share).maybeSingle();
         if (error || !data) return sendError(res, 'Invoice not found', 404);
-        return send(res, mapInvoice(data));
+        const invoice = mapInvoice(data);
+        const refs = collectOrderIds(invoice, data);
+        let linkedOrderProgress = [];
+        if (refs.length) {
+          const matches = await Promise.all(['id', 'order_id'].map((column) =>
+            supabase.from('orders').select('id,order_id,status,doc_type').in(column, refs)));
+          const orders = new Map(matches.flatMap((result) => result.data || []).map((row) => [row.id, row]));
+          linkedOrderProgress = [...orders.values()].map((row) => ({
+            orderId: row.order_id,
+            status: row.status,
+            kind: /^pos$/i.test(row.doc_type || '') ? 'pos' : 'order',
+          }));
+        }
+        return send(res, { ...invoice, linkedOrderProgress });
       }
       if (method === 'POST' && /^\/public\/track\/.+\/deliver$/.test(path)) {
         const staffTok = token || String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
         const staff = await validateToken(staffTok);
         if (!staff) return sendError(res, 'Staff login required to confirm delivery', 401);
         const tracking = decodeURIComponent(path.replace('/public/track/', '').replace(/\/deliver$/i, '')).trim().toLowerCase();
-        const { data: orders } = await supabase.from('orders').select('*');
-        const order = (orders || []).find((o) => {
-          if (String(o.doc_type || 'Order').toLowerCase() === 'quotation') return false;
-          const keys = [o.tracking_number, o.order_id, o.id, o.token_no]
-            .map((v) => String(v || '').trim().toLowerCase())
-            .filter(Boolean);
-          return keys.includes(tracking);
-        });
+        const order = await findOrderByTrackingCode(tracking);
         if (!order) return sendError(res, `Order not found for: ${tracking}`, 404);
         try {
           const delivered = await confirmManualDelivery(order, staff);
@@ -1624,14 +1647,7 @@ async function dispatch(req, res) {
       }
       if (method === 'GET' && path.startsWith('/public/track/')) {
         const tracking = decodeURIComponent(path.replace('/public/track/', '')).trim().toLowerCase();
-        const { data: orders } = await supabase.from('orders').select('*');
-        const order = (orders || []).find((o) => {
-          if (String(o.doc_type || 'Order').toLowerCase() === 'quotation') return false;
-          const keys = [o.tracking_number, o.order_id, o.id, o.token_no]
-            .map((v) => String(v || '').trim().toLowerCase())
-            .filter(Boolean);
-          return keys.includes(tracking);
-        });
+        const order = await findOrderByTrackingCode(tracking);
         if (!order) return sendError(res, `Order not found for: ${tracking}`, 404);
         const api = mapOrder(order);
         const holder = await findInvoiceHoldingOrder(order);
@@ -1671,6 +1687,7 @@ async function dispatch(req, res) {
       if (method === 'GET' && path.startsWith('/public/verify/')) {
         const rawCode = decodeURIComponent(path.replace('/public/verify/', '')).trim();
         const key = rawCode.toLowerCase();
+        if (/^(?:ORD|POS|WEB)-[0-9]+(?:DEX|ONL)?$/i.test(rawCode) || /^order_/i.test(rawCode)) return sendError(res, 'Use the tracking ID on the slip or message', 404);
         if (!key) return sendError(res, 'Missing verification code', 400);
 
         const matches = (values) => values
@@ -1696,11 +1713,7 @@ async function dispatch(req, res) {
           });
         }
 
-        const { data: orders } = await supabase.from('orders').select('*');
-        const orderRow = (orders || []).find((o) => {
-          if (String(o.doc_type || 'Order').toLowerCase() === 'quotation') return false;
-          return matches([o.tracking_number, o.order_id, o.id, o.token_no]);
-        });
+        const orderRow = await findOrderByTrackingCode(rawCode);
         if (orderRow) {
           const api = mapOrder(orderRow);
           return send(res, {
@@ -1972,8 +1985,8 @@ async function dispatch(req, res) {
           status: 'Pending',
           docType: 'Order',
         });
-        row.order_id = await nextOrderId('WEB');
-        row.tracking_number = await nextTrackingNumber();
+        row.order_id = await nextOrderId();
+        row.tracking_number = nextTrackingNumber();
         row.status_history = [{ status: row.status, at: `${today()} ${nowTime()}`, note: 'Website order — pending confirmation' }];
         await persistOrderStock(row, { isPos: false });
         try {
@@ -3055,7 +3068,7 @@ async function dispatch(req, res) {
           const custRow = await loadCustomer(body.customerId);
           assertCustomerNotBlocked(custRow);
         }
-        if (!body.trackingNumber) body.trackingNumber = await nextTrackingNumber();
+        body.trackingNumber = nextTrackingNumber();
         const row = orderFromBody(body);
         if (docType === 'pos') {
           const soldBy = String(body.soldBy || body.cashier || '').trim();
@@ -3063,7 +3076,7 @@ async function dispatch(req, res) {
             row.remarks = `${row.remarks || 'POS Sale'} · By ${soldBy}`;
           }
         }
-        if (!row.order_id) row.order_id = await nextOrderId(docType === 'pos' ? 'POS' : 'ORD');
+        row.order_id = await nextOrderId(docType === 'pos' ? 'POS' : 'ORD');
         if (!row.status_history || !row.status_history.length) {
           row.status_history = [{ status: row.status, at: `${today()} ${nowTime()}`, note: 'Created' }];
         }
@@ -3219,7 +3232,7 @@ async function dispatch(req, res) {
         const copy = orderFromBody({ ...mapOrder(existing), id: undefined, orderId: undefined }, {});
         copy.id = id('order');
         copy.order_id = await nextOrderId();
-        copy.tracking_number = await nextTrackingNumber();
+        copy.tracking_number = nextTrackingNumber();
         await supabase.from('orders').insert(copy);
         return send(res, mapOrder(copy));
       }
@@ -3261,7 +3274,8 @@ async function dispatch(req, res) {
       if (method === 'PUT') {
         const row = orderFromBody(body, existing);
         row.id = existing.id;
-        if (!row.order_id) row.order_id = existing.order_id;
+        row.order_id = existing.order_id;
+        row.tracking_number = existing.tracking_number;
         if (isDeliveredStatus(row.status) || /^closed$/i.test(String(row.status))) {
           try {
             await assertOrderCanBeDelivered(existing);

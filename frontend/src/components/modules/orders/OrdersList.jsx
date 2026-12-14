@@ -52,8 +52,8 @@ function orderBalanceDue(order) {
 }
 
 function trackingLinkFor(order) {
-  const code = order?.trackingNumber || order?.orderId || order?.id || '';
-  return `${window.location.origin}/track/${encodeURIComponent(String(code).trim())}`;
+  const code = String(order?.trackingNumber || '').trim();
+  return code ? `https://erp.amzprints.com/track/${encodeURIComponent(code)}` : '';
 }
 
 /** True when any advance has been recorded on the order. */
@@ -395,9 +395,9 @@ const OrdersList = () => {
       if (!full.customerPhone) { toast.error('Customer phone not available'); return; }
       const trackUrl = trackingLinkFor(full);
       const vars = buildTemplateVars(
-        { ...full, trackingNumber: full.trackingNumber || full.orderId },
+        full,
         company,
-        { trackUrl, TrackUrl: trackUrl, trackingNumber: full.trackingNumber || full.orderId }
+        { trackUrl, TrackUrl: trackUrl }
       );
       let templates = null;
       try {
@@ -491,8 +491,8 @@ const OrdersList = () => {
 
   const copyTrackingLink = (order) => {
     const link = trackingLinkFor(order);
-    if (!order?.trackingNumber && !order?.orderId && !order?.id) {
-      toast.error('No tracking / order id');
+    if (!link) {
+      toast.error('No tracking ID on this order');
       return;
     }
     navigator.clipboard.writeText(link).then(() => {
@@ -682,11 +682,6 @@ const OrdersList = () => {
                   <Badge className="bg-sky-100 text-sky-800 text-[9px] px-1.5 py-0 h-4" data-testid={`website-badge-${order.id}`}>
                     <Globe className="h-2.5 w-2.5 mr-0.5" />Website
                   </Badge>
-                )}
-                {(order.trackingNumber || isWebsiteOrder(order)) && (
-                  <span className="text-[10px] font-semibold text-slate-500 truncate">
-                    Track {order.trackingNumber || order.orderId}
-                  </span>
                 )}
               </div>
             </div>
@@ -1027,7 +1022,6 @@ const OrdersList = () => {
                   <div><p className="text-xs text-gray-500 mb-1">Order Date</p><p className="font-semibold">{formatDate(viewOrder.date)}</p></div>
                   <div><p className="text-xs text-gray-500 mb-1">Delivery Date</p><p className="font-semibold">{formatDate(viewOrder.deliveryDate)}</p></div>
                   <div><p className="text-xs text-gray-500 mb-1">Assigned Designer</p><p className="font-semibold">{viewOrder.assignedDesigner || 'Not assigned'}</p></div>
-                  <div><p className="text-xs text-gray-500 mb-1">Tracking</p><p className="font-semibold">{viewOrder.trackingNumber || viewOrder.orderId || '—'}</p></div>
                 </div>
               </div>
 
