@@ -39,6 +39,8 @@ const emptyProduct = () => ({
   productType: 'Product',
 });
 
+const lineAmount = ({ quantity, rate }) => Number(((Number(quantity) || 0) * (Number(rate) || 0)).toFixed(2));
+
 const isServiceLine = (line, catalog = []) => {
   if (String(line?.productType || '').toLowerCase() === 'service') return true;
   const p = catalog.find((x) => String(x.id) === String(line?.productId || ''));
@@ -253,9 +255,26 @@ const OrderForm = () => {
 
   const handleProductChange = (index, field, value) => {
     setFormData((prev) => {
-      const products = prev.products.map((p, i) => (i === index ? { ...p, [field]: value } : p));
+      const products = prev.products.map((p, i) => {
+        if (i !== index) return p;
+        const amountInput = field === 'quantity' || field === 'rate' ? undefined : p.amountInput;
+        return { ...p, [field]: value, amountInput };
+      });
       return { ...prev, products };
     });
+  };
+
+  const changeLineAmount = (index, amountInput) => {
+    setFormData((prev) => ({
+      ...prev,
+      products: prev.products.map((line, i) => {
+        if (i !== index) return line;
+        const quantity = Number(line.quantity);
+        const amount = Number(amountInput);
+        if (quantity <= 0 || !Number.isFinite(amount) || amount < 0) return line;
+        return { ...line, amountInput, rate: amount / quantity };
+      }),
+    }));
   };
 
   const pickProduct = (index, productOrId) => {
@@ -282,6 +301,7 @@ const OrderForm = () => {
           ? {
               ...line,
               ...fields,
+              amountInput: undefined,
               _key: line._key,
               notes: fields.productType === 'Service' ? (fields.description || '') : (line.notes || ''),
             }
@@ -296,7 +316,7 @@ const OrderForm = () => {
     setFormData((prev) => ({
       ...prev,
       products: prev.products.map((line, i) => (
-        i === index ? { ...line, ...fields, _key: line._key, quantity: line.quantity || 1 } : line
+        i === index ? { ...line, ...fields, amountInput: undefined, _key: line._key, quantity: line.quantity || 1 } : line
       )),
     }));
   };
@@ -318,7 +338,7 @@ const OrderForm = () => {
     }));
   };
 
-  const calculateTotal = () => formData.products.reduce((t, p) => t + (Number(p.quantity) || 0) * (Number(p.rate) || 0), 0);
+  const calculateTotal = () => Number(formData.products.reduce((total, product) => total + lineAmount(product), 0).toFixed(2));
   const calculateBalance = () => Math.max(0, calculateTotal() - (Number(formData.advancePayment) || 0) - (Number(applyCredit) || 0));
 
   const deleteLocked = /^(delivered|completed|complete)$/i.test(String(originalStatus || ''));
@@ -420,7 +440,7 @@ const OrderForm = () => {
         toast.message(`${shortLines.map((p) => p.name).join(', ')} is short on stock — the order will still be booked. Delivery waits until the purchase is received. Acknowledgments → Need to purchase.`);
       }
 
-      const totalAmount = cleanProducts.reduce((t, p) => t + (p.quantity * p.rate), 0);
+      const totalAmount = Number(cleanProducts.reduce((total, product) => total + lineAmount(product), 0).toFixed(2));
       const advancePayment = Math.max(0, Number(formData.advancePayment) || 0);
       const orderData = {
         id: isEdit ? orderId : formData.id,
@@ -875,15 +895,23 @@ const OrderForm = () => {
                       className="bg-white h-9"
                       type="number"
                       min="0"
-                      step="0.01"
+                      step="any"
                       value={product.rate}
                       onChange={(e) => handleProductChange(index, 'rate', parseFloat(e.target.value) || 0)}
                       required
                     />
                   </div>
                   <div>
-                    <Label className="text-xs">Amount</Label>
-                    <Input className="bg-orange-50 h-9 font-semibold" value={formatCurrency((product.quantity || 0) * (product.rate || 0))} disabled />
+                    <Label className="text-xs" htmlFor={`line-total-${product._key}`}>Item Total</Label>
+                    <Input
+                      id={`line-total-${product._key}`}
+                      className="bg-orange-50 h-9 font-semibold"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={product.amountInput ?? lineAmount(product)}
+                      onChange={(e) => changeLineAmount(index, e.target.value)}
+                    />
                   </div>
                   <div>
                     <Label className="text-xs">Size</Label>
