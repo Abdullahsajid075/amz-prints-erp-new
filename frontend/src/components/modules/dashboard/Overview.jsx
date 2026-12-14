@@ -8,7 +8,8 @@ import { toast } from 'sonner';
 import { asApiList, buildDashboardFromLists, dashboardLooksEmpty } from '@/utils/dashboardFromLists';
 import { useAuth, getUserDisplayName } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
-import { useLiveRefresh } from '@/hooks/useLiveRefresh';
+import { getLiveSnapshot, saveLiveSnapshot, useLiveRefresh } from '@/hooks/useLiveRefresh';
+import { tokenStorage } from '@/services/tokenStorage';
 import FinanceSummary from '@/components/shared/FinanceSummary';
 import InventoryModeTag from '@/components/modules/dashboard/InventoryModeTag';
 import { formatCurrency, getStatusColor } from '@/utils/helpers';
@@ -100,7 +101,8 @@ const Overview = () => {
     navigate(path);
   }, [canAccessModule, navigate]);
 
-  const [loading, setLoading] = useState(true);
+  const savedOverview = getLiveSnapshot('overview')?.value;
+  const [loading, setLoading] = useState(() => !savedOverview);
   const [jumpQuery, setJumpQuery] = useState('');
   const [stats, setStats] = useState({
     totalQuotations: 0, totalOrders: 0, totalInvoices: 0,
@@ -108,22 +110,25 @@ const Overview = () => {
     designingOrders: 0, printingOrders: 0,
     revenue: 0, expenses: 0, receivables: 0, collected: 0, payables: 0,
     activeCustomers: 0, fulfillmentRate: 0, collectionRate: 0,
+    ...savedOverview?.stats,
   });
-  const [recentOrders, setRecentOrders] = useState([]);
-  const [attention, setAttention] = useState([]);
-  const [chartData, setChartData] = useState({ monthlySales: [], orderStatus: [] });
+  const [recentOrders, setRecentOrders] = useState(() => savedOverview?.recentOrders || []);
+  const [attention, setAttention] = useState(() => savedOverview?.attention || []);
+  const [chartData, setChartData] = useState(() => savedOverview?.charts || { monthlySales: [], orderStatus: [] });
   const [loadError, setLoadError] = useState('');
   const [taskSummary, setTaskSummary] = useState(null);
 
   const overviewRequest = useRef(0);
   const fetchOverviewData = useCallback(async (background = false) => {
     const request = ++overviewRequest.current;
+    const token = tokenStorage.getToken();
     if (!background) {
       setLoading(true);
       setLoadError('');
     }
     const applyBundle = (bundle) => {
       if (request !== overviewRequest.current || !bundle?.stats) return false;
+      saveLiveSnapshot('overview', bundle, token);
       setLoadError('');
       setStats((prev) => ({ ...prev, ...bundle.stats }));
       if (bundle.charts) setChartData(bundle.charts);
@@ -153,7 +158,7 @@ const Overview = () => {
     if (request !== overviewRequest.current) return;
     try {
       if (bootBundle) {
-        applyBundle(bootBundle);
+        return applyBundle(bootBundle);
       } else if (!background) {
         const [ordersRes, invRes, expRes, payRes, custRes, purchRes] = await Promise.all([
           ordersAPI.getAll().catch(() => null),
@@ -180,6 +185,7 @@ const Overview = () => {
             || 'Dashboard loaded but no orders/invoices were returned.';
           setLoadError(msg);
         }
+        return liveHasData;
       }
     } catch (fallbackErr) {
       if (bootBundle) applyBundle(bootBundle);
@@ -196,7 +202,7 @@ const Overview = () => {
     }
   }, []);
 
-  const retryOverview = useLiveRefresh('accounting', fetchOverviewData, 30000);
+  const retryOverview = useLiveRefresh('accounting', fetchOverviewData, 7000, 'overview');
 
   useEffect(() => {
     if (!canAccessModule('tasks')) {

@@ -1,6 +1,7 @@
 import AppLoader from '@/components/shared/AppLoader';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { useLiveRefresh } from '@/hooks/useLiveRefresh';
+import { getLiveSnapshot, saveLiveSnapshot, useLiveRefresh } from '@/hooks/useLiveRefresh';
+import { tokenStorage } from '@/services/tokenStorage';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -41,8 +42,8 @@ const Invoices = () => {
   const [adminPassword, setAdminPassword] = useState('');
   const [deletingInvoice, setDeletingInvoice] = useState(false);
   const [deleteError, setDeleteError] = useState('');
-  const [invoices, setInvoices] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [invoices, setInvoices] = useState(() => getLiveSnapshot('invoices')?.value || []);
+  const [loading, setLoading] = useState(() => !getLiveSnapshot('invoices'));
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState({ field: 'date', dir: 'desc' });
   const [paymentInvoice, setPaymentInvoice] = useState(null);
@@ -53,11 +54,14 @@ const Invoices = () => {
   const [combineBusy, setCombineBusy] = useState(false);
 
   const loadInvoices = useCallback(async (background) => {
+    const token = tokenStorage.getToken();
     if (!background) setLoading(true);
     try {
       const response = await invoicesAPI.getAll();
       const list = Array.isArray(response.data) ? response.data : [];
+      saveLiveSnapshot('invoices', list, token);
       setInvoices(list);
+      return true;
     } catch (error) {
       console.error('Error fetching invoices:', error);
       if (!background) toast.error(error?.response?.data?.message || 'Failed to load invoices');
@@ -66,7 +70,7 @@ const Invoices = () => {
     }
   }, []);
 
-  const fetchInvoices = useLiveRefresh('accounting', loadInvoices, 15000);
+  const fetchInvoices = useLiveRefresh('accounting', loadInvoices, 7000, 'invoices');
 
   async function deleteInvoice(event) {
     event.preventDefault();

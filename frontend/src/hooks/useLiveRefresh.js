@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { onDataChanged } from '@/utils/crossTabSync';
+import { ordersAPI } from '@/services/api';
+import { tokenStorage } from '@/services/tokenStorage';
 
-export function useLiveRefresh(topic, load, intervalMs) {
+const snapshots = new Map();
+const SERVER_CACHE_MS = 5200;
+
+export function getLiveSnapshot(key) {
+  const entry = snapshots.get(key);
+  return entry?.token === tokenStorage.getToken() ? entry : undefined;
+}
+
+export function saveLiveSnapshot(key, value, token) {
+  if (token !== tokenStorage.getToken()) return;
+  snapshots.set(key, { token, value, revision: getLiveSnapshot(key)?.revision });
+}
+
+export function useLiveRefresh(topic, load, intervalMs, key) {
   const refresh = useRef(null);
 
   useEffect(() => {
@@ -9,10 +24,11 @@ export function useLiveRefresh(topic, load, intervalMs) {
     let stopped = false;
     let running = false;
     let queued = false;
-    let initial = true;
+    let dirty = false;
+    let revisionObservedAt;
 
     async function run(immediate = false) {
-      if (stopped || document.hidden || navigator.onLine === false) return;
+      if (stopped || document.hidden) return;
       if (running) {
         queued ||= immediate;
         return;
@@ -20,9 +36,28 @@ export function useLiveRefresh(topic, load, intervalMs) {
       window.clearTimeout(timer);
       running = true;
       try {
-        await load(!initial);
+        const cached = getLiveSnapshot(key);
+        const token = tokenStorage.getToken();
+        const response = await ordersAPI.getRevision().catch(() => null);
+        if (stopped || token !== tokenStorage.getToken()) return;
+        const revision = response?.data?.revision;
+        if (!dirty && cached && revision == null) return;
+        if (!dirty && cached && revision === cached.revision && revision != null) {
+          revisionObservedAt = undefined;
+          return;
+        }
+        if (!dirty && cached && revision != null && cached.revision != null) {
+          revisionObservedAt ??= Date.now();
+          if (Date.now() - revisionObservedAt < SERVER_CACHE_MS) return;
+        }
+        const force = dirty;
+        dirty = false;
+        if (await load(Boolean(cached) && !force)) {
+          const next = getLiveSnapshot(key);
+          if (!stopped && next && token === next.token) next.revision = revision;
+        }
+        revisionObservedAt = undefined;
       } finally {
-        initial = false;
         running = false;
         if (!stopped && queued) {
           queued = false;
@@ -37,8 +72,9 @@ export function useLiveRefresh(topic, load, intervalMs) {
       if (document.hidden) window.clearTimeout(timer);
       else void run(true);
     };
-    refresh.current = wake;
-    const unsubscribe = onDataChanged(topic, wake);
+    const invalidate = () => { dirty = true; wake(); };
+    refresh.current = invalidate;
+    const unsubscribe = onDataChanged(topic, invalidate);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
     void run();
@@ -51,7 +87,7 @@ export function useLiveRefresh(topic, load, intervalMs) {
       window.removeEventListener('online', wake);
       refresh.current = null;
     };
-  }, [topic, load, intervalMs]);
+  }, [topic, load, intervalMs, key]);
 
   return useCallback(() => refresh.current?.(), []);
 }
