@@ -56,7 +56,7 @@ const {
   applyOnHandDelta,
   inventoryModeIsActive,
 } = require('../lib/inventoryStock');
-const { planInvoiceAfterOrderCancel, appendForfeitOrderNote } = require('../lib/orderCancelInvoice');
+const { remainingOrderIds } = require('../lib/orderCancelInvoice');
 const { findDuplicateContact, duplicateContactMessage } = require('../lib/duplicateGuard');
 
 function expenseIsApproved(row) {
@@ -664,9 +664,10 @@ async function markLinkedOrderReady(purchase, user) {
 
 async function withInvoiceMeta(apiOrder) {
   if (!apiOrder) return apiOrder;
-  const { data: invoices } = await supabase.from('invoices').select('id,order_id,order_ids,invoice_no,share_token');
+  const { data: invoices } = await supabase.from('invoices').select('id,order_id,order_ids,invoice_no,share_token,status');
   const keys = [apiOrder.orderId, apiOrder.id].filter(Boolean).map(String);
   const inv = (invoices || []).find((row) => {
+    if (isCancelledStatus(row.status)) return false;
     const ids = collectOrderIds({}, row);
     return keys.some((k) => ids.includes(k) || String(row.order_id) === k);
   });
@@ -891,7 +892,7 @@ async function findOrCreateInvoiceForOrder(order) {
     customer_phone: order.customer_phone || '',
     customer_email: order.customer_email || '',
     customer_address: order.customer_address || '',
-    items: Array.isArray(order.products) ? order.products : [],
+    items: orderLinesForInvoice(order),
     subtotal: total,
     tax_rate: 0,
     tax: 0,
@@ -1112,66 +1113,57 @@ async function assertOrdersNotCancelled(orderIds) {
   }
 }
 
-async function syncInvoiceAfterOrderCancelled(order, user) {
+function repriceInvoice(invoice, items) {
+  const sum = (lines) => lines.reduce((amount, item) => amount + num(item.quantity) * num(item.rate), 0);
+  const round = (amount) => Number(amount.toFixed(2));
+  const difference = sum(items) - sum(asArray(invoice.items));
+  const subtotal = round(Math.max(0, num(invoice.subtotal) + difference));
+  const tax = round(num(invoice.tax) + difference * num(invoice.tax_rate) / 100);
+  const total = round(Math.max(0, num(invoice.total) + difference + tax - num(invoice.tax)));
+  return { items, subtotal, tax, total, status: invoiceStatusFromPaid(total + num(invoice.previous_balance), num(invoice.paid)) };
+}
+
+async function updateLinkedInvoice(invoice, changes) {
+  const { data, error } = await supabase.from('invoices').update(changes)
+    .eq('id', invoice.id).eq('paid', invoice.paid).eq('total', invoice.total)
+    .eq('status', invoice.status).select('*').maybeSingle();
+  if (error) throw error;
+  if (!data) throw Object.assign(new Error('The linked invoice changed. Reload and try again.'), { statusCode: 409 });
+  return data;
+}
+
+function splitInvoiceOrderItems(invoice, order) {
+  const items = asArray(invoice.items);
+  const keys = new Set([order.id, order.order_id].filter(Boolean).map(String));
+  const source = (item) => String(item.sourceOrderId || item.source_order_id || item.orderId || item.order_id || '');
+  if (items.some((item) => keys.has(source(item)))) return items.filter((item) => !keys.has(source(item)));
+  const signature = (line) => JSON.stringify([
+    String(line.name || '').trim().toLowerCase(), num(line.quantity), num(line.rate),
+  ]);
+  const expected = asArray(order.products).map(signature);
+  const matching = items.filter((item) => !source(item) && expected.includes(signature(item)));
+  if (JSON.stringify(matching.map(signature).sort()) !== JSON.stringify(expected.sort())) {
+    throw Object.assign(new Error('The linked invoice items could not be matched to this order.'), { statusCode: 409 });
+  }
+  return items.filter((item) => !matching.includes(item));
+}
+
+async function syncInvoiceAfterOrderCancelled(order) {
   const holder = await findInvoiceHoldingOrder(order);
-  const advance = num(order.advance_payment != null ? order.advance_payment : order.advancePayment);
-  if (!holder) {
-    const notes = appendForfeitOrderNote(order.notes, advance);
-    await supabase.from('orders').update({
-      balance_amount: 0,
-      notes,
-    }).eq('id', order.id);
-    return {
-      action: 'none',
-      forfeited: advance,
-      message: advance > 0.009 ? 'The advance payment was forfeited.' : '',
-    };
+  if (!holder) return { action: 'none', message: '' };
+  const orderIds = remainingOrderIds(holder, order);
+  if (!orderIds.length) {
+    await updateLinkedInvoice(holder, { status: 'Cancelled' });
+    return { action: 'cancelled-invoice', invoiceNo: holder.invoice_no, message: 'Invoice ' + holder.invoice_no + ' was cancelled.' };
   }
-  const plan = planInvoiceAfterOrderCancel(holder, order);
-  const history = Array.isArray(holder.payment_history) ? [...holder.payment_history] : [];
-  const forfeitAmt = num(plan.forfeitPaid);
-  if (forfeitAmt > 0.009 && !plan.deleteInvoice) {
-    history.push({
-      id: id('pay'),
-      date: today(),
-      amount: forfeitAmt,
-      applied: -forfeitAmt,
-      extra: 0,
-      method: 'Forfeit',
-      notes: `Advance forfeited — order ${order.order_id || order.id} cancelled`,
-      orderId: order.order_id || order.id,
-      forfeit: true,
-    });
-  }
-  if (plan.deleteInvoice) {
-    await supabase.from('invoices').delete().eq('id', holder.id);
-  } else {
-    await supabase.from('invoices').update({
-      items: plan.items,
-      order_ids: plan.orderIds,
-      order_id: plan.orderIds[0] || holder.order_id || '',
-      subtotal: plan.subtotal,
-      total: plan.total,
-      paid: plan.paid,
-      status: plan.status,
-      notes: plan.notes,
-      payment_history: history,
-    }).eq('id', holder.id);
-    const { data: latest } = await supabase.from('invoices').select('*').eq('id', holder.id).maybeSingle();
-    await syncLinkedOrderBalances(latest);
-  }
-  await supabase.from('orders').update({
-    balance_amount: 0,
-    notes: plan.orderNotes || appendForfeitOrderNote(order.notes, forfeitAmt || advance),
-  }).eq('id', order.id);
-  return {
-    action: plan.action,
-    invoiceNo: plan.invoiceNo,
-    forfeited: forfeitAmt,
-    reversed: 0,
-    message: plan.message,
-    recordedBy: userLabel(user),
-  };
+
+  const invoice = await updateLinkedInvoice(holder, {
+    ...repriceInvoice(holder, splitInvoiceOrderItems(holder, order)),
+    order_ids: orderIds,
+    order_id: orderIds[0],
+  });
+  await syncLinkedOrderBalances(invoice);
+  return { action: 'removed-from-invoice', invoiceNo: holder.invoice_no, message: 'Cancelled order items were removed from invoice ' + holder.invoice_no + '.' };
 }
 
 async function assertOrderCanBeDelivered(order) {
@@ -1360,6 +1352,9 @@ async function recordInvoicePayment(invoiceId, body = {}, user) {
     inv = byNo;
   }
   if (!inv) throw new Error('Invoice not found');
+  if (isCancelledStatus(inv.status)) {
+    throw Object.assign(new Error('A cancelled invoice cannot receive payment.'), { statusCode: 409 });
+  }
   if (body.customerId && String(inv.customer_id || '') !== String(body.customerId)) {
     throw Object.assign(new Error('The invoice does not match the payment customer'), { statusCode: 400 });
   }
@@ -1385,11 +1380,12 @@ async function recordInvoicePayment(invoiceId, body = {}, user) {
     locked: true,
   });
   const status = invoiceStatusFromPaid(totalDue, paidAfter);
-  await supabase.from('invoices').update({
+  const { error: invoicePaymentError } = await supabase.from('invoices').update({
     paid: paidAfter,
     status,
     payment_history: history,
   }).eq('id', inv.id);
+  if (invoicePaymentError) throw invoicePaymentError;
 
   const paymentRow = {
     id: payId,
@@ -1406,7 +1402,8 @@ async function recordInvoicePayment(invoiceId, body = {}, user) {
     balance_due: balanceAfter,
     total_amount: totalDue,
   };
-  await supabase.from('payments').insert(paymentRow);
+  const { error: paymentError } = await supabase.from('payments').insert(paymentRow);
+  if (paymentError) throw paymentError;
 
   const { data: invPaid } = await supabase.from('invoices').select('*').eq('id', inv.id).maybeSingle();
   const linkedOrder = await syncLinkedOrderBalances(invPaid || { ...inv, paid: paidAfter });
@@ -3033,13 +3030,14 @@ async function dispatch(req, res) {
       if (method === 'GET') {
         const [{ data }, { data: invoices }] = await Promise.all([
           supabase.from('orders').select('*').order('created_at', { ascending: false }),
-          supabase.from('invoices').select('id,order_id,order_ids,invoice_no'),
+          supabase.from('invoices').select('id,order_id,order_ids,invoice_no,status'),
         ]);
         const list = (data || []).filter((o) => String(o.doc_type || 'Order').toLowerCase() !== 'quotation');
         return send(res, list.map((o) => {
           const api = mapOrder(o);
           const keys = [api.orderId, api.id].filter(Boolean).map(String);
           const inv = (invoices || []).find((row) => {
+            if (isCancelledStatus(row.status)) return false;
             const ids = collectOrderIds({}, row);
             return keys.some((k) => ids.includes(k) || String(row.order_id) === k);
           });
@@ -3210,13 +3208,14 @@ async function dispatch(req, res) {
         }
         let invoiceSync = null;
         if (!wasCancelled && nowCancelled) {
-          invoiceSync = await syncInvoiceAfterOrderCancelled({ ...existing, status }, user);
+          invoiceSync = await syncInvoiceAfterOrderCancelled(existing);
         }
         const orderPatch = { status, status_history: hist };
         if (!wasCancelled && nowCancelled) {
           orderPatch.balance_amount = 0;
         }
-        await supabase.from('orders').update(orderPatch).eq('id', existing.id);
+        const { error: statusError } = await supabase.from('orders').update(orderPatch).eq('id', existing.id);
+        if (statusError) throw statusError;
         const { data } = await supabase.from('orders').select('*').eq('id', existing.id).maybeSingle();
         return send(res, { ...(await withInvoiceMeta(mapOrder(data))), invoiceSync });
       }
@@ -3286,8 +3285,17 @@ async function dispatch(req, res) {
             return sendError(res, err.message, err.statusCode || 400);
           }
         }
-        if (num(row.advance_payment) > num(existing.advance_payment) && !(await findInvoiceHoldingOrder(existing))) {
-          return sendError(res, 'Create the invoice before recording an advance payment', 400);
+        const activeOrder = !isCancelledStatus(existing.status) && !isCancelledStatus(row.status)
+          && !isPosOrder(existing) && String(existing.doc_type || '').toLowerCase() !== 'quotation';
+        const advanceReceived = activeOrder ? Math.max(0, num(row.advance_payment) - num(existing.advance_payment)) : 0;
+        const itemsChanged = activeOrder && JSON.stringify(orderLinesForInvoice(row)) !== JSON.stringify(orderLinesForInvoice(existing));
+        let holder = (advanceReceived || itemsChanged) ? await findInvoiceHoldingOrder(existing) : null;
+        const updatedInvoice = holder && itemsChanged
+          ? repriceInvoice(holder, [...splitInvoiceOrderItems(holder, existing), ...orderLinesForInvoice(row)])
+          : null;
+        if (advanceReceived && holder) {
+          row.advance_payment = num(existing.advance_payment);
+          row.balance_amount = Math.max(0, num(row.total_amount) - row.advance_payment);
         }
         if (!isCancelledStatus(existing.status) && String(existing.doc_type || '').toLowerCase() !== 'quotation') {
           const putIsPos = String(row.doc_type || existing.doc_type || '').toLowerCase() === 'pos';
@@ -3295,9 +3303,10 @@ async function dispatch(req, res) {
             if (putIsPos || isDeliveredStatus(existing.status)) {
               await syncProductStock(existing.products, [], { allowShortage: true });
             }
-            const invoiceSync = await syncInvoiceAfterOrderCancelled({ ...existing, ...row, status: row.status }, user);
+            const invoiceSync = await syncInvoiceAfterOrderCancelled(existing);
             row.balance_amount = 0;
-            await supabase.from('orders').update(row).eq('id', existing.id);
+            const { error: cancelError } = await supabase.from('orders').update(row).eq('id', existing.id);
+            if (cancelError) throw cancelError;
             return send(res, { ...mapOrder(row), invoiceSync });
           } else if (putIsPos) {
             await persistOrderStock(row, { isPos: true, oldLines: existing.products });
@@ -3305,8 +3314,24 @@ async function dispatch(req, res) {
             await persistOrderStock(row, { isPos: false });
           }
         }
-        await supabase.from('orders').update(row).eq('id', existing.id);
-        return send(res, mapOrder(row));
+        if (updatedInvoice) holder = await updateLinkedInvoice(holder, updatedInvoice);
+        const { error: orderError } = await supabase.from('orders').update(row).eq('id', existing.id);
+        if (orderError) throw orderError;
+        if (updatedInvoice) await syncLinkedOrderBalances(holder);
+        if (advanceReceived && holder) {
+          await recordInvoicePayment(holder.id, {
+            amount: advanceReceived,
+            customerId: existing.customer_id,
+            orderId: existing.order_id || existing.id,
+            method: body.paymentMethod || 'Cash',
+          }, user);
+        }
+        if (updatedInvoice || advanceReceived) {
+          const { data: saved, error: readError } = await supabase.from('orders').select('*').eq('id', existing.id).single();
+          if (readError) throw readError;
+          return send(res, { ...(await withInvoiceMeta(mapOrder(saved))), advanceReceived });
+        }
+        return send(res, await withInvoiceMeta(mapOrder(row)));
       }
       if (method === 'DELETE') {
         if (!isCancelledStatus(existing.status) && String(existing.doc_type || '').toLowerCase() !== 'quotation') {

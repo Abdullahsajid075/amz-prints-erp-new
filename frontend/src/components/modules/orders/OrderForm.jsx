@@ -468,7 +468,26 @@ const OrderForm = () => {
 
       const prevStatus = isEdit ? originalStatus : '';
 
+      const notifyAndPrintAdvance = async (data, amount) => {
+        await notifyOrderEvent({
+          event: 'payment_received',
+          order: data,
+          payment: {
+            amount,
+            method: 'Cash',
+            balanceDue: data.balanceAmount,
+            customerPhone: data.customerPhone,
+            customerName: data.customerName,
+            reference: data.orderId,
+          },
+          sendEmail: false,
+        });
+        const printed = await printOrderBookSlip(data, { company, includePayment: true });
+        if (!printed?.ok) toast.error('Could not open the payment slip. Print it again from Orders.');
+      };
+
       if (isEdit) {
+        const playChime = advancePayment > originalAdvance ? preparePaymentChime() : undefined;
         const updated = await ordersAPI.update(orderId, orderData);
         toast.success('Order updated successfully');
         const server = updated.data || {};
@@ -529,22 +548,13 @@ const OrderForm = () => {
           trackingNumber: data.trackingNumber || created.data?.trackingNumber || '',
           invoiceNumber: created.data?.invoiceNumber || '',
         });
-        await notifyOrderEvent({
-          event: Number(data.advancePayment || 0) > 0 ? 'payment_received' : 'created',
-          order: data,
-          payment: Number(data.advancePayment || 0) > 0 ? {
-            amount: data.advancePayment,
-            method: 'Cash',
-            balanceDue: data.balanceAmount,
-            customerPhone: data.customerPhone,
-            customerName: data.customerName,
-            reference: data.orderId,
-          } : null,
-          sendEmail: false,
-        });
-        toast.message(Number(data.advancePayment || 0) > 0
-          ? 'WhatsApp opened with order + advance in one message — tap Send'
-          : 'WhatsApp opened — tap Send to notify customer');
+        if (advancePayment > 0) {
+          await notifyAndPrintAdvance(data, advancePayment);
+          toast.message('Advance saved. WhatsApp message prepared and payment slip opened.');
+        } else {
+          await notifyOrderEvent({ event: 'created', order: data, sendEmail: false });
+          toast.message('WhatsApp opened � tap Send to notify customer');
+        }
         const gasEmail = created.data?._notifications?.email;
         if (gasEmail?.ok === false) {
           toast.error(gasEmail.error || 'Order email failed — authorize Mail in Apps Script as amazonprinting@gmail.com');
@@ -1059,7 +1069,7 @@ const OrderForm = () => {
       <Dialog open={!!createdInfo} onOpenChange={(open) => { if (!open) { setCreatedInfo(null); navigate('/orders'); } }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Order created</DialogTitle>
+            <DialogTitle>{createdInfo?.updatedOrder ? 'Advance recorded' : 'Order created'}</DialogTitle>
             <DialogDescription>Numbers are saved on the order. Refresh will not generate new ones.</DialogDescription>
           </DialogHeader>
           <div className="space-y-2 text-sm">
