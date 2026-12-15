@@ -1,5 +1,5 @@
 const { cleanOffsetPricing, publicOffsetPricing, quoteOffset } = require('../lib/offsetPricing');
-const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
+const { createHash, randomInt, timingSafeEqual } = require('node:crypto');
 const { supabase } = require('../db');
 const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache, isActiveUser } = require('../lib/auth');
 const { loadOrderSync } = require('../lib/orderSync');
@@ -1436,8 +1436,17 @@ async function nextOrderId(prefix = 'ORD') {
   return prefix === 'QTN' ? number : `${number}${orderSourceSuffix}`;
 }
 
-function nextTrackingNumber() {
-  return `TRK-${randomBytes(12).toString('hex').toUpperCase()}${orderSourceSuffix}`;
+async function nextTrackingNumber() {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const sourceLetters = orderSourceSuffix === 'DEX' ? letters.slice(0, 13) : letters.slice(13);
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const code = String(randomInt(100)).padStart(2, '0')
+      + letters[randomInt(26)] + letters[randomInt(26)] + sourceLetters[randomInt(13)];
+    const { data, error } = await supabase.from('orders').select('id').eq('tracking_number', code).limit(1);
+    if (error) throw error;
+    if (!data.length) return code;
+  }
+  throw Object.assign(new Error('Could not assign a tracking code. Try again.'), { statusCode: 503 });
 }
 
 async function bumpDocumentSeq(seqId, prefix, pad) {
@@ -1648,6 +1657,7 @@ async function dispatch(req, res) {
         const order = await findOrderByTrackingCode(tracking);
         if (!order) return sendError(res, `Order not found for: ${tracking}`, 404);
         const api = mapOrder(order);
+        const privateDetails = !/^[0-9]{2}[A-Z]{3}$/i.test(tracking);
         const holder = await findInvoiceHoldingOrder(order);
         const delivered = isDeliveredStatus(api.status);
         const status = String(api.status || '');
@@ -1671,8 +1681,8 @@ async function dispatch(req, res) {
           trackingNumber: api.trackingNumber || api.orderId,
           status: api.status,
           cancelled,
-          customerName: api.customerName,
-          products: (api.products || []).map((p) => ({ name: p.name || '' })).filter((p) => p.name),
+          customerName: privateDetails ? api.customerName : '',
+          products: privateDetails ? (api.products || []).map((p) => ({ name: p.name || '' })).filter((p) => p.name) : [],
           timeline,
           trackCode: api.trackingNumber || api.orderId || api.id,
           hasInvoice: !!holder,
@@ -1714,6 +1724,9 @@ async function dispatch(req, res) {
         const orderRow = await findOrderByTrackingCode(rawCode);
         if (orderRow) {
           const api = mapOrder(orderRow);
+          if (/^[0-9]{2}[A-Z]{3}$/i.test(rawCode)) {
+            return send(res, { kind: 'order', verified: true, code: rawCode, trackingNumber: api.trackingNumber, status: api.status });
+          }
           return send(res, {
             kind: String(api.docType || '').toUpperCase() === 'POS' ? 'pos' : 'order',
             verified: true,
@@ -2005,7 +2018,7 @@ async function dispatch(req, res) {
           docType: 'Order',
         });
         row.order_id = await nextOrderId();
-        row.tracking_number = nextTrackingNumber();
+        row.tracking_number = await nextTrackingNumber();
         row.status_history = [{ status: row.status, at: `${today()} ${nowTime()}`, note: 'Website order — pending confirmation' }];
         await persistOrderStock(row, { isPos: false });
         try {
@@ -3090,7 +3103,7 @@ async function dispatch(req, res) {
           const custRow = await loadCustomer(body.customerId);
           assertCustomerNotBlocked(custRow);
         }
-        body.trackingNumber = nextTrackingNumber();
+        body.trackingNumber = await nextTrackingNumber();
         const row = orderFromBody(body);
         if (docType === 'pos') {
           const soldBy = String(body.soldBy || body.cashier || '').trim();
@@ -3255,7 +3268,7 @@ async function dispatch(req, res) {
         const copy = orderFromBody({ ...mapOrder(existing), id: undefined, orderId: undefined }, {});
         copy.id = id('order');
         copy.order_id = await nextOrderId();
-        copy.tracking_number = nextTrackingNumber();
+        copy.tracking_number = await nextTrackingNumber();
         await supabase.from('orders').insert(copy);
         return send(res, mapOrder(copy));
       }

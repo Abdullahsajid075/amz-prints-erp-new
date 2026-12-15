@@ -36,7 +36,7 @@ const PublicOrderTracking = () => {
 
   const lookup = useCallback(async (raw) => {
     const code = String(raw || '').trim();
-    if (!/^TRK-[a-z0-9]+$/i.test(code)) {
+    if (!/^(?:[0-9]{2}[a-z]{3}|TRK-[a-z0-9]+)$/i.test(code)) {
       setLoading(false);
       setSearched(true);
       setError('Enter the tracking ID from your slip or message');
@@ -76,7 +76,7 @@ const PublicOrderTracking = () => {
   const onSubmit = (e) => {
     e.preventDefault();
     const code = String(query || '').trim();
-    if (!/^TRK-[a-z0-9]+$/i.test(code)) {
+    if (!/^(?:[0-9]{2}[a-z]{3}|TRK-[a-z0-9]+)$/i.test(code)) {
       toast.error('Enter the tracking ID from your slip or message');
       return;
     }
