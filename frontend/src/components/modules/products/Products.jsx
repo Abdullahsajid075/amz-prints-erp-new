@@ -626,6 +626,17 @@ const Products = () => {
           </DialogHeader>
 
           <form onSubmit={handleSave} className="space-y-3 mt-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="name">{isService ? 'Service name *' : 'Product name *'}</Label>
+              <Input
+                id="name"
+                className="h-14 w-full !text-2xl font-bold"
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                required
+                data-testid="product-name-input"
+              />
+            </div>
             <div className="space-y-2">
               <Label>Product media links</Label>
               <p className="text-xs text-gray-600">Add up to 8 public image or video links. Saving a link replaces previously uploaded photos.</p>
@@ -713,16 +724,6 @@ const Products = () => {
             </div>
 
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Basic information</p>
-            <div>
-              <Label htmlFor="name">{isService ? 'Service name *' : 'Product name *'}</Label>
-              <Input
-                id="name"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                required
-                data-testid="product-name-input"
-              />
-            </div>
 
             {!isService && (
               <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
