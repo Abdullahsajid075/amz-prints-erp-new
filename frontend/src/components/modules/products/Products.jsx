@@ -613,7 +613,7 @@ const Products = () => {
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="product-dialog">
+        <DialogContent className="w-[calc(100%_-_2rem)] max-w-4xl max-h-[90dvh] overflow-y-auto" data-testid="product-dialog">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold" style={{ color: '#24211e' }}>
               {editingProduct ? (isService ? 'Edit Service' : 'Edit Product') : (isService ? 'Add Service' : 'Add Product')}
@@ -629,20 +629,22 @@ const Products = () => {
             <div className="space-y-2">
               <Label>Product media links</Label>
               <p className="text-xs text-gray-600">Add up to 8 public image or video links. Saving a link replaces previously uploaded photos.</p>
-              {Array.from({ length: MAX_PRODUCT_IMAGES }, (_, index) => (
-                <Input
-                  key={index}
-                  aria-label={`Media link ${index + 1}`}
-                  type="url"
-                  placeholder={`Media link ${index + 1}`}
-                  value={formData.mediaLinks?.[index] || ''}
-                  onChange={(event) => {
-                    const links = [...(formData.mediaLinks || [])];
-                    links[index] = event.target.value;
-                    setFormData((previous) => ({ ...previous, mediaLinks: links }));
-                  }}
-                />
-              ))}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {Array.from({ length: MAX_PRODUCT_IMAGES }, (_, index) => (
+                  <Input
+                    key={index}
+                    aria-label={`Media link ${index + 1}`}
+                    type="url"
+                    placeholder={`Media link ${index + 1}`}
+                    value={formData.mediaLinks?.[index] || ''}
+                    onChange={(event) => {
+                      const links = [...(formData.mediaLinks || [])];
+                      links[index] = event.target.value;
+                      setFormData((previous) => ({ ...previous, mediaLinks: links }));
+                    }}
+                  />
+                ))}
+              </div>
               {productImagesList(editingProduct).map((src, index) =>
                 productMediaKind(src) === 'video' ? (
                   <video key={src} controls preload="none" src={src} className="max-h-40" />
