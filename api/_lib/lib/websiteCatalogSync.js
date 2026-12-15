@@ -21,6 +21,22 @@ function websiteCatalogSyncScript(apiBase) {
   // each one re-downloading the full (often multi-MB, image-heavy) catalog.
   var API = ${JSON.stringify(base)} + '?path=' + encodeURIComponent('/public/products');
 
+  var trackingInstruction = 'Use the Tracking ID from your order slip or confirmation message.';
+  var trackingForm = document.querySelector('form.track-card');
+  if (trackingForm) {
+    var trackingInput = trackingForm.querySelector('input[name="code"]');
+    var trackingLabel = trackingForm.querySelector('label span');
+    if (trackingInput) trackingInput.placeholder = 'e.g. 27KRM';
+    if (trackingLabel) trackingLabel.textContent = 'Tracking ID';
+    var trackingHelp = document.getElementById('track-number-help');
+    if (trackingHelp) trackingHelp.textContent = trackingInstruction;
+  }
+  document.querySelectorAll('.amz-banner p, .track-home p, details a').forEach(function (element) {
+    if (/^Enter your order (?:number|ID)(?: |[.])/i.test(element.textContent.trim())) {
+      element.textContent = trackingInstruction;
+    }
+  });
+
   function realPhoto(src) {
     var s = String(src || '').trim();
     return s.length >= 12 && (/^data:image\\//i.test(s) || /^https?:\\/\\//i.test(s));
