@@ -21,6 +21,26 @@ function websiteCatalogSyncScript(apiBase) {
   // each one re-downloading the full (often multi-MB, image-heavy) catalog.
   var API = ${JSON.stringify(base)} + '?path=' + encodeURIComponent('/public/products');
 
+  var process = document.querySelector('.home-process');
+  if (process) {
+    var processStyle = document.createElement('style');
+    processStyle.textContent = [
+      '.home-process.amz-process-timeline{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-block:1.5rem}',
+      '.home-process.amz-process-timeline>li{position:relative;display:grid;grid-template-rows:2.75rem 5rem 7rem 2.75rem 5rem;justify-items:center;align-items:start;gap:0;padding:0 .8rem;border:0;background:none;box-shadow:none;text-align:center}',
+      '.amz-process-timeline>li>.home-process__icon{grid-row:3;align-self:center;position:relative;z-index:1;width:5.75rem;height:5.75rem;border-radius:50%;margin:0}',
+      '.amz-process-timeline>li>.home-process__icon b{display:none}',
+      '.amz-process-timeline>li>strong{grid-row:1;align-self:end;border-inline-start:3px solid #ff6900;padding:.35rem .65rem;background:#ff690014;border-radius:0 .4rem .4rem 0}',
+      '.amz-process-timeline>li>span:not(.home-process__icon){grid-row:2;max-width:17rem;margin:.45rem auto 0}',
+      '.amz-process-timeline>li:nth-child(even)>strong{grid-row:4;border-inline-start-color:#27272a;background:#27272a0d}',
+      '.amz-process-timeline>li:nth-child(even)>span:not(.home-process__icon){grid-row:5}',
+      '.amz-process-timeline>li:not(:last-child)::after{content:"";position:absolute;left:50%;top:11.25rem;width:100%;height:3.5rem;border:2px dashed #ff6900;border-top:0;border-radius:0 0 50% 50%;opacity:.7;pointer-events:none}',
+      '.amz-process-timeline>li:nth-child(even):not(:last-child)::after{transform:translateY(-100%) rotate(180deg);border-color:#27272a}',
+      '@media(max-width:800px){.home-process.amz-process-timeline{grid-template-columns:1fr;gap:1.25rem}.home-process.amz-process-timeline>li{grid-template-columns:4.5rem minmax(0,1fr);grid-template-rows:auto auto;gap:.25rem 1rem;justify-items:start;text-align:left;padding:0}.amz-process-timeline>li>.home-process__icon{grid-column:1;grid-row:1/3;width:4rem;height:4rem}.amz-process-timeline>li:nth-child(n)>strong{grid-column:2;grid-row:1}.amz-process-timeline>li:nth-child(n)>span:not(.home-process__icon){grid-column:2;grid-row:2;max-width:none;margin:0}.amz-process-timeline>li:nth-child(n):not(:last-child)::after{left:1.95rem;top:4rem;width:0;height:1.25rem;border:0;border-left:2px dashed #ff6900;border-radius:0;transform:none}}',
+    ].join('');
+    document.head.appendChild(processStyle);
+    process.classList.add('amz-process-timeline');
+  }
+
   var trackingInstruction = 'Use the Tracking ID from your order slip or confirmation message.';
   var trackingForm = document.querySelector('form.track-card');
   if (trackingForm) {
