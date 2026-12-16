@@ -17,6 +17,12 @@ export const authAPI = {
   getCurrentUser: () => gasRequest('GET', '/auth/me', withToken()),
 };
 
+export const companyAssetsAPI = {
+  list: () => gasRequest('GET', '/company-assets', withToken()),
+  create: (data) => gasRequest('POST', '/company-assets', withToken({ data })),
+  slip: (id) => gasRequest('GET', '/company-assets/' + encodeURIComponent(id) + '/slip', withToken()),
+};
+
 export const dashboardAPI = {
   bootstrap: (params) => gasRequest('GET', '/dashboard/bootstrap', withToken({ params })),
   getStats: (params) => gasRequest('GET', '/dashboard/stats', withToken({ params })),

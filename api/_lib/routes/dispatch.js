@@ -2091,6 +2091,46 @@ async function dispatch(req, res) {
       }
     }
 
+    if (path === '/company-assets' || path.startsWith('/company-assets/')) {
+      if (!isAdminRole(user)) return sendError(res, 'Company assets require administrator access.', 403);
+      const fields = 'id,name,category,quantity,purchase_date,purchase_cost,supplier,slip_name';
+      if (method === 'GET' && path === '/company-assets') {
+        const { data, error } = await supabase.from('company_assets').select(fields).order('created_at', { ascending: false });
+        if (error) throw error;
+        return send(res, data);
+      }
+      if (method === 'GET' && /^\/company-assets\/asset_[a-z0-9_]+\/slip$/i.test(path)) {
+        const { data, error } = await supabase.from('company_assets').select('slip_name,slip_data').eq('id', path.split('/')[2]).maybeSingle();
+        if (error) throw error;
+        if (!data?.slip_data) return sendError(res, 'Purchase slip not found.', 404);
+        res.setHeader('Cache-Control', 'private, no-store');
+        return send(res, data);
+      }
+      if (method === 'POST' && path === '/company-assets') {
+        const name = String(body.name || '').trim().slice(0, 150);
+        const category = String(body.category || '').trim().slice(0, 60);
+        const quantity = Number(body.quantity);
+        const cost = Number(body.purchaseCost);
+        const date = String(body.purchaseDate || '');
+        const slip = String(body.slipData || '');
+        if (!name || !category || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000000
+          || !Number.isFinite(cost) || cost < 0 || cost >= 1e12 || (date && !/^\d{4}-\d{2}-\d{2}$/.test(date))) {
+          return sendError(res, 'Enter valid asset and purchase details.', 400);
+        }
+        if (slip && (slip.length > 2800000 || !/^data:(?:application\/pdf|image\/(?:png|jpeg|webp));base64,[a-z0-9+/]+={0,2}$/i.test(slip))) {
+          return sendError(res, 'Choose a PDF, JPG, PNG or WebP slip up to 2 MB.', 400);
+        }
+        const { data, error } = await supabase.from('company_assets').insert({
+          id: id('asset'), name, category, quantity, purchase_date: date || null, purchase_cost: cost,
+          supplier: String(body.supplier || '').trim().slice(0, 150),
+          slip_name: slip ? String(body.slipName || 'purchase-slip').slice(0, 150) : '', slip_data: slip,
+        }).select(fields).single();
+        if (error) throw error;
+        return send(res, data);
+      }
+      return sendError(res, 'Method not allowed', 405);
+    }
+
     // Dashboard
     if (method === 'GET' && (path === '/dashboard/stats' || path === '/dashboard/bootstrap')) {
       const from = String(req.query?.from || '').slice(0, 10);

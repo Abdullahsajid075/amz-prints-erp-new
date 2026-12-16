@@ -28,6 +28,7 @@ import Reports from '@/components/modules/reports/Reports';
 import Settings from '@/components/modules/settings/Settings';
 import Vendors from '@/components/modules/vendors/Vendors';
 import Purchases from '@/components/modules/purchases/Purchases';
+import CompanyAssets from '@/components/modules/purchases/CompanyAssets';
 import Quotations from '@/components/modules/quotations/Quotations';
 import QuotationForm from '@/components/modules/quotations/QuotationForm';
 import Warehouse from '@/components/modules/warehouse/Warehouse';
@@ -180,6 +181,7 @@ function App() {
 
           <Route path="products" element={<Navigate to="/warehouse/products" replace />} />
           <Route path="purchases" element={<Purchases />} />
+          <Route path="purchases/assets" element={<CompanyAssets />} />
           <Route path="purchases/vendors" element={<Vendors />} />
           <Route path="inventory" element={<Navigate to="/warehouse/inventory" replace />} />
           <Route path="production" element={<Navigate to="/warehouse" replace />} />

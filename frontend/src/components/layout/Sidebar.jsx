@@ -61,6 +61,7 @@ const menuGroups = [
         module: 'purchases',
         testId: 'nav-purchases',
         children: [
+          { label: 'Company Assets', path: '/purchases/assets', module: 'purchases', testId: 'nav-company-assets' },
           { label: 'Purchase orders', path: '/purchases', module: 'purchases', testId: 'nav-purchase-orders' },
           { label: 'Vendors', path: '/purchases/vendors', module: 'vendors', testId: 'nav-purchase-vendors' },
         ],
