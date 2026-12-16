@@ -38,6 +38,7 @@ import POSSettings from '@/components/modules/pos/POSSettings';
 import PrintingCostCalculator from '@/components/modules/calculator/PrintingCostCalculator';
 import PublicOrderTracking from '@/components/modules/tracking/PublicOrderTracking';
 import PublicSlipVerify from '@/components/modules/tracking/PublicSlipVerify';
+import PaymentDetails from '@/components/modules/tracking/PaymentDetails';
 import PublicEmployeeVerify from '@/components/modules/employees/PublicEmployeeVerify';
 import CustomerPortal from '@/components/modules/portal/CustomerPortal';
 import Tasks from '@/components/modules/tasks/Tasks';
@@ -93,6 +94,7 @@ function App() {
             </BrandProvider>
           )}
         />
+        <Route path="/payment-details" element={<PaymentDetails />} />
         <Route
           path="/portal"
           element={(

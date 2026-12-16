@@ -1094,10 +1094,10 @@ const Settings = () => {
             </CardHeader>
             <CardContent className="space-y-4">
               <p className="text-xs text-gray-500">
-                Write your own messages below — no footer is added automatically. Empty uses the default AMZ template (invoice, reminder, cash in/out still send).
-                Placeholders: {'{Customer Name}'}, {'{Order Number}'}, {'{Tracking Number}'}, {'{Status}'}, {'{Company Name}'}, {'{Invoice Link}'}, {'{payment_amount}'}, {'{balance_due}'}
+                Customize your messages below. A blank template uses the default message. Pending payment details are added when a balance is due.
+                Placeholders: {'{Customer Name}'}, {'{Order Number}'}, {'{Tracking Number}'}, {'{Status}'}, {'{Company Name}'}, {'{Invoice Link}'}, {'{payment_amount}'}, {'{balance_due}'}, {'{payment_details_url}'}
               </p>
-              {['quotation', 'created', 'website_confirmed', 'Order Received', 'Designing', 'Proof Approval', 'Printing', 'Ready for Delivery', 'Delivered', 'Cancelled', 'status', 'invoice_generated', 'payment_reminder', 'balance_reminder', 'payment_received', 'payment_sent'].map((key) => {
+              {['quotation', 'created', 'website_confirmed', 'Order Received', 'Designing', 'Proof Approval', 'Printing', 'Ready for Delivery', 'Delivered', 'Cancelled', 'status', 'invoice_generated', 'payment_reminder', 'balance_reminder', 'payment_received', 'payment_sent', 'payment_details'].map((key) => {
                 const saved = settings.notifications.whatsappTemplates || {};
                 const labelMap = {
                   quotation: 'Quotation',
@@ -1110,6 +1110,7 @@ const Settings = () => {
                   balance_reminder: 'Outstanding Balance Request',
                   payment_received: 'Payment Received (Cash In)',
                   payment_sent: 'Payment Sent (Cash Out)',
+                  payment_details: 'Pending Payment Details Link',
                 };
                 const label = labelMap[key] || key;
                 return (

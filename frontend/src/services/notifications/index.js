@@ -159,9 +159,14 @@ export async function notifyOrderEvent({
     payment?.customerPhone,
   );
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://erp.amzprints.com';
+  const origin = 'https://erp.amzprints.com';
   const trackingNumber = order?.trackingNumber || '';
   const trackUrl = trackingNumber ? `${origin}/track/${encodeURIComponent(trackingNumber)}` : '';
+  const pendingBalance = invoice?.balanceAmount ?? invoice?.balance
+      ?? (invoice?.totalAmount != null
+        ? Math.max(0, Number(invoice.totalAmount || 0) + Number(invoice.previousBalance || 0) - Number(invoice.paidAmount || 0))
+        : null)
+      ?? payment?.balanceDue ?? order?.balanceAmount ?? 0;
   const vars = buildTemplateVars(order || {}, company, {
     status,
     customerName: order?.customerName || customer?.name || invoice?.customerName || payment?.party,
@@ -176,11 +181,7 @@ export async function notifyOrderEvent({
     amount: invoice?.totalAmount ?? invoice?.total ?? order?.totalAmount ?? payment?.amount,
     paidAmount: invoice?.paidAmount ?? payment?.amount ?? 0,
     payment_amount: payment?.amount != null ? payment.amount : (invoice?.paidAmount ?? 0),
-    balance_due: invoice?.balanceAmount ?? invoice?.balance
-      ?? (invoice?.totalAmount != null
-        ? Math.max(0, Number(invoice.totalAmount || 0) + Number(invoice.previousBalance || 0) - Number(invoice.paidAmount || 0))
-        : null)
-      ?? order?.balanceAmount ?? payment?.balanceDue ?? 0,
+    balance_due: pendingBalance,
     payment_method: payment?.method || '',
     payment_type: payment?.type === 'outflow' ? 'Cash Out' : (payment?.type === 'inflow' ? 'Cash In' : (payment?.category || '')),
     transaction_number: payment?.reference || payment?.id || '',
@@ -194,6 +195,14 @@ export async function notifyOrderEvent({
   ) {
     /* vars already set */
   }
+
+  const pendingPaymentUrl = Number(pendingBalance) > 0
+    && !['quotation', 'payment_sent'].includes(event)
+    && payment?.type !== 'outflow'
+    && !/cancel/i.test(String(status || ''))
+    ? origin + '/payment-details'
+    : '';
+  vars.payment_details_url = pendingPaymentUrl;
 
   const channelIds = [];
   const payloadBase = { event, order, invoice, payment, company, customer, vars };
@@ -216,6 +225,12 @@ export async function notifyOrderEvent({
     }
     if (vars.invoice_url && text && !text.includes(String(vars.invoice_url))) {
       text = `${text}\n\nInvoice link: ${vars.invoice_url}`;
+    }
+    if (text && pendingPaymentUrl && !text.includes(pendingPaymentUrl)) {
+      const footer = notifications.whatsappTemplates?.payment_details?.trim() || DEFAULT_WHATSAPP_TEMPLATES.payment_details;
+      const rendered = fillTemplate(footer, vars);
+      text += '\n\n' + rendered;
+      if (!rendered.includes(pendingPaymentUrl)) text += '\n' + pendingPaymentUrl;
     }
     if (text) {
       whatsappResult = openWhatsAppChat(phone, text, { pendingWindow });

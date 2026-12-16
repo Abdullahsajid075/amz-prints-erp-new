@@ -5,6 +5,7 @@ const FOOTER = `*Amazon Printing Services*
 🌐 amzprints.com`;
 
 export const DEFAULT_WHATSAPP_TEMPLATES = {
+  payment_details: 'Bank and wallet details for manual transfer: {payment_details_url}\nPlease send your payment receipt after transfer.',
   quotation: `Dear *{CustomerName}*,
 
 Thank you for considering *Amazon Printing Services*.
