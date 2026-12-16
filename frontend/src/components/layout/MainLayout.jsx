@@ -80,7 +80,6 @@ const MainLayout = () => {
     return () => window.removeEventListener('keydown', handleEscape);
   }, [mobileMenu]);
 
-  const isOverview = location.pathname === '/overview';
   const isPos = isPosRoute(location.pathname);
   const sidebarOpen = desktop ? !desktopCollapsed : mobileMenu;
   const originModule = useMemo(() => moduleForPath(location.pathname), [location.pathname]);
@@ -115,7 +114,6 @@ const MainLayout = () => {
         <AppSurvey
           user={user}
           canAccessModule={canAccessModule}
-          autoStart={isOverview}
           originModule={originModule}
         />
       )}

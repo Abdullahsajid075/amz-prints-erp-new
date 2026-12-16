@@ -10,7 +10,7 @@ export const GUIDE_SECTIONS = [
     audience: 'All staff',
     body: [
       'AMZ Prints ERP is the operational system of record for Amazon Printings (PVT) Ltd. It covers the full commercial cycle: enquiry → quotation → token / POS / order → production → invoice → collection, plus purchasing, HR, inventory, and reporting.',
-      'After sign-in, the orange Apps dashboard is full screen: every module as an icon, with the original operations dashboard (KPIs, pipeline, charts, recent orders) on the same page below. Open orders, acknowledgments, and CRM show counts on the home icons. The first login opens a short Survey of the info cards (Next to step through). Click Survey anytime to replay it. The sidebar uses the same orange and stays hidden until the arrow is clicked. Module features stay the same.',
+      'After sign-in, the orange Apps dashboard is full screen: every module as an icon, with the original operations dashboard (KPIs, pipeline, charts, recent orders) on the same page below. Open orders, acknowledgments, and CRM show counts on the home icons. Click Survey anytime for a short walkthrough of the info cards. The sidebar uses the same orange and stays hidden until the arrow is clicked. Module features stay the same.',
       'Live data is stored in the company database (not Google Sheets). Sheets remain a read-only historical backup. Do not treat the old sheet as the current balance.',
       'Each login is limited to the modules assigned by Admin. If a menu item is missing, request access in Settings → Users rather than sharing another person’s password.',
     ],
