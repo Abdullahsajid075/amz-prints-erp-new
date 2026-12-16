@@ -72,17 +72,14 @@ export async function printPosSlip(sale, { company = {}, posCfg } = {}) {
   const cfg = posCfg || mergePosSettings({});
   const website = slipWebsiteUrl(company);
   const code = sale.orderId || sale.id || `POS-${Date.now().toString().slice(-6)}`;
-  const publicInvoice = String(sale.invoiceUrl || '').includes('/invoice/')
-    ? sale.invoiceUrl
-    : '';
-  const invoiceUrl = sale.shareToken
-    ? verifyUrlForSlip({ shareToken: sale.shareToken })
-    : (publicInvoice || verifyUrlForSlip({
-      orderId: code,
-      trackingNumber: sale.trackingNumber,
-      reference: sale.reference,
-      code,
-    }));
+  const invoiceUrl = verifyUrlForSlip({
+    shareToken: sale.shareToken,
+    invoiceUrl: sale.invoiceUrl,
+    orderId: code,
+    trackingNumber: sale.trackingNumber,
+    reference: sale.reference,
+    code,
+  });
   const printTitle = documentFileName({
     docType: 'POS',
     customerName: sale.customerName,

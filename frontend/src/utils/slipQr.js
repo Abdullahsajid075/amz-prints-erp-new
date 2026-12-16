@@ -9,9 +9,7 @@ export function slipWebsiteUrl(company = {}) {
   return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
 }
 
-export function slipOrigin() {
-  return typeof window !== 'undefined' ? window.location.origin : 'https://erp.amzprints.com';
-}
+export const PUBLIC_ERP_ORIGIN = 'https://erp.amzprints.com';
 
 /** Public page that confirms the document (invoice, POS/order, or payment). */
 export function verifyUrlForSlip({
@@ -23,9 +21,12 @@ export function verifyUrlForSlip({
   paymentId,
   code,
 } = {}) {
-  const origin = slipOrigin();
+  const origin = PUBLIC_ERP_ORIGIN;
   if (shareToken) return `${origin}/invoice/${encodeURIComponent(shareToken)}`;
-  if (invoiceUrl) return invoiceUrl;
+  if (invoiceUrl) {
+    const match = String(invoiceUrl).match(/\/invoice\/([^/?#]+)(?:[/?#]|$)/);
+    if (match) return `${origin}/invoice/${match[1]}`;
+  }
   const key = String(trackingNumber || orderId || reference || paymentId || code || '').trim();
   if (!key) return `${origin}/verify`;
   return `${origin}/verify/${encodeURIComponent(key)}`;
