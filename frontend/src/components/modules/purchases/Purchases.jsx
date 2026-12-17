@@ -128,7 +128,7 @@ const Purchases = () => {
   const [vendors, setVendors] = useState([]);
   const [orders, setOrders] = useState([]);
   const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState({ field: 'date', dir: 'desc' });
   const [statusFilter, setStatusFilter] = useState(undefined);
@@ -173,11 +173,18 @@ const Purchases = () => {
     ackPrefillDone.current = true;
     const qty = Math.max(1, Number(searchParams.get('qty')) || 1);
     const product = products.find((p) => String(p.id) === pid || String(p.name || '').trim() === pid);
+    if (!product) {
+      toast.error('The acknowledgment item could not be found in the product catalog.');
+      return;
+    }
+    const variation = product.variations?.find((item) => String(item.id) === searchParams.get('variation'));
     setEditing(null);
     setFormData({
       ...emptyPurchase,
       items: [{
         _key: 'i_ack',
+        variationId: variation?.id || '',
+        variationName: variation?.name || '',
         productId: product?.id || '',
         name: product?.name || pid,
         quantity: qty,

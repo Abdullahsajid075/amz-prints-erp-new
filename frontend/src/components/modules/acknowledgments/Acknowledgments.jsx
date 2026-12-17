@@ -225,7 +225,7 @@ const Acknowledgments = () => {
                   <Button
                     className="text-white"
                     style={{ backgroundColor: '#c84208' }}
-                    onClick={() => navigate(`/purchases?product=${encodeURIComponent(row.productId || row.name)}&qty=${row.remaining}`)}
+                    onClick={() => navigate('/purchases?' + new URLSearchParams({ product: row.productId || row.name, qty: row.remaining, variation: row.variationId || '' }))}
                   >
                     <ShoppingBag className="h-4 w-4 mr-1" />Create vendor PO
                   </Button>
@@ -278,7 +278,7 @@ const Acknowledgments = () => {
                     <Button
                       className="text-white"
                       style={{ backgroundColor: '#c84208' }}
-                      onClick={() => navigate(`/purchases?product=${encodeURIComponent(row.productId || row.name)}&qty=${row.restockQty}`)}
+                      onClick={() => navigate('/purchases?' + new URLSearchParams({ product: row.productId || row.name, qty: row.restockQty, variation: row.variationId || '' }))}
                     >
                       <ShoppingBag className="h-4 w-4 mr-1" />Create vendor PO
                     </Button>
