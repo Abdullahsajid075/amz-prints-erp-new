@@ -1,6 +1,6 @@
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -679,19 +679,28 @@ const Customers = () => {
                     <tbody>
                       {(ledger.statement || []).length === 0 ? (
                         <tr><td colSpan={6} className="py-8 text-center text-gray-500 text-sm">No transactions yet.</td></tr>
-                      ) : ledger.statement.map((line, i) => (
+                      ) : ledger.statement.map((line, i) => {
+                        const reference = line.reference || line.invoiceNumber;
+                        const invoice = (ledger.invoices || []).find((item) => item.id === reference || item.invoiceNumber === reference);
+                        const order = (ledger.orders || []).find((item) => item.id === reference || item.orderId === reference);
+                        const href = invoice?.id ? '/invoices/' + encodeURIComponent(invoice.id)
+                          : order?.id ? '/orders/' + encodeURIComponent(order.id) : '';
+                        return (
                         <tr key={`${line.date}-${line.reference}-${i}`} className="border-b last:border-0">
                           <td className="py-2 px-2 text-gray-600 whitespace-nowrap">{formatDate(line.date)}</td>
                           <td className="py-2 px-2">
-                            <p className="font-medium text-gray-800">{line.particular}</p>
+                            {href ? (
+                              <Link to={href} onClick={() => setLedgerOpen(false)} className="font-medium text-orange-800 underline underline-offset-2">{line.particular}</Link>
+                            ) : <p className="font-medium text-gray-800">{line.particular}</p>}
                             {line.method ? <p className="text-[11px] text-gray-400">{line.method}</p> : null}
                           </td>
-                          <td className="py-2 px-2 text-xs" style={{ color: '#c84208' }}>{line.reference || line.invoiceNumber || '—'}</td>
+                          <td className="py-2 px-2 text-xs" style={{ color: '#c84208' }}>{href ? <Link to={href} onClick={() => setLedgerOpen(false)} className="underline underline-offset-2">{reference}</Link> : (reference || '—')}</td>
                           <td className="py-2 px-2 text-right text-rose-600">{line.debit ? formatCurrency(line.debit) : '—'}</td>
                           <td className="py-2 px-2 text-right text-emerald-700">{line.credit ? formatCurrency(line.credit) : '—'}</td>
                           <td className={`py-2 px-2 text-right font-semibold ${Number(line.balance) > 0 ? 'text-gray-900' : 'text-emerald-700'}`}>{formatCurrency(line.balance)}</td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

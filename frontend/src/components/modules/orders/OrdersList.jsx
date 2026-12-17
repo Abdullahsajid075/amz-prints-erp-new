@@ -1,6 +1,6 @@
 import { preparePaymentChime } from '@/utils/paymentSound';
-import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -79,6 +79,7 @@ function needsDesignDocsReminder(order) {
 
 const OrdersList = () => {
   const navigate = useNavigate();
+  const { orderId: routeOrderId } = useParams();
   const { orders: allOrders, setOrders, loading, error, refresh: fetchOrders } = useLiveOrderData();
   useEffect(() => {
     if (error) toast.error('Failed to fetch orders');
@@ -146,7 +147,7 @@ const OrdersList = () => {
     return { inProgress: ip, completed: co };
   }, [sortedOrders]);
 
-  const handleView = async (orderId) => {
+  const handleView = useCallback(async (orderId) => {
     try {
       const response = await ordersAPI.getById(orderId);
       setViewOrder(response.data);
@@ -155,7 +156,11 @@ const OrdersList = () => {
       console.error('Error fetching order:', error);
       toast.error('Failed to load order details');
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (routeOrderId) void handleView(routeOrderId);
+  }, [routeOrderId, handleView]);
 
   const handleDuplicate = async (orderId) => {
     try {
@@ -962,7 +967,10 @@ const OrdersList = () => {
       </Card>
 
       {/* View dialog */}
-      <Dialog open={viewOpen} onOpenChange={setViewOpen}>
+      <Dialog open={viewOpen} onOpenChange={(open) => {
+        setViewOpen(open);
+        if (!open && routeOrderId) navigate('/orders', { replace: true });
+      }}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" data-testid="view-order-dialog">
           <DialogHeader>
             <div className="flex items-start justify-between">
