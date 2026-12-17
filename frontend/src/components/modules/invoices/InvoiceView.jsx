@@ -183,7 +183,7 @@ const InvoiceView = ({ isPublic = false }) => {
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back to Invoices
           </Button>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => navigate(`/invoices/${invoice.id}/edit`)} data-testid="edit-invoice-button">
               <Edit className="h-4 w-4 mr-2" />
               Edit
@@ -196,6 +196,11 @@ const InvoiceView = ({ isPublic = false }) => {
               <WhatsAppIcon className="h-4 w-4 mr-2" />
               WhatsApp
             </Button>
+            {balance > 0 && !/cancel|void/i.test(String(invoice.status || '')) && (
+              <Button onClick={() => navigate('/invoices?recordPayment=' + encodeURIComponent(invoice.id))} data-testid="record-invoice-payment">
+                Record Payment
+              </Button>
+            )}
             {balance > 0 && (
               <Button variant="outline" onClick={sendReminder} className="text-amber-700 border-amber-300" data-testid="remind-invoice-button">
                 <WhatsAppIcon className="h-4 w-4 mr-2" />

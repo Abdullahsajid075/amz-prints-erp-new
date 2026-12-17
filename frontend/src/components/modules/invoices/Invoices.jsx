@@ -3,8 +3,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { getLiveSnapshot, saveLiveSnapshot, useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { tokenStorage } from '@/services/tokenStorage';
 import { preparePaymentChime } from '@/utils/paymentSound';
-import React, { useState, useCallback, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -37,6 +37,8 @@ const invoiceBalance = invoiceBalanceDue;
 
 const Invoices = () => {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paymentTarget = searchParams.get('recordPayment');
   const { company } = useBrand();
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [adminPassword, setAdminPassword] = useState('');
@@ -231,7 +233,7 @@ const Invoices = () => {
     }
   };
 
-  const openInvoicePayment = (invoice) => {
+  const openInvoicePayment = useCallback((invoice) => {
     const bal = invoiceBalance(invoice);
     setPaymentInvoice(invoice);
     setPaymentData({
@@ -240,7 +242,31 @@ const Invoices = () => {
       notes: '',
       date: new Date().toISOString().slice(0, 10),
     });
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!paymentTarget) return undefined;
+    let active = true;
+
+    invoicesAPI.getById(paymentTarget).then(({ data }) => {
+      if (!active) return;
+      if (!data?.id || invoiceBalance(data) <= 0 || /cancel|void/i.test(String(data.status || ''))) {
+        toast.error('This invoice has no payable balance.');
+        return;
+      }
+      openInvoicePayment(data);
+    }).catch(() => {
+      if (active) toast.error('Could not open invoice payment.');
+    }).finally(() => {
+      if (!active) return;
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current);
+        next.delete('recordPayment');
+        return next;
+      }, { replace: true });
+    });
+    return () => { active = false; };
+  }, [paymentTarget, openInvoicePayment, setSearchParams]);
 
   const saveInvoicePayment = async (e) => {
     e.preventDefault();
