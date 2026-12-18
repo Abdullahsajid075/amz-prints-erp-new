@@ -1,3 +1,4 @@
+import { productMatchesQuery } from '@/utils/productSearch';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -90,6 +91,7 @@ const InventorySettings = () => {
   const [saving, setSaving] = useState(false);
   const [products, setProducts] = useState([]);
   const [selected, setSelected] = useState({});
+  const [productQuery, setProductQuery] = useState('');
   const [tagCfg, setTagCfg] = useState({ widthMm: 80, heightMm: 40, marginMm: 2, showBarcode: true });
 
   useEffect(() => {
@@ -280,8 +282,9 @@ const InventorySettings = () => {
             <Printer className="h-4 w-4 mr-1" /> Print all in-stock tags
           </Button>
         </div>
+        <Input aria-label="Search products or services" placeholder="Search product by name" value={productQuery} onChange={(event) => setProductQuery(event.target.value)} />
         <div className="max-h-64 overflow-y-auto rounded-xl border divide-y">
-          {products.map((p) => {
+          {products.filter((product) => productMatchesQuery(product, productQuery)).map((p) => {
             const copies = collectPriceTagCopies([p], { allowZeroStock: true }).reduce((s, r) => s + r.copies, 0);
             return (
               <label key={p.id} className="flex items-center gap-3 px-3 py-2 text-sm">

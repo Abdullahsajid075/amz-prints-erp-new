@@ -1,3 +1,4 @@
+import ProductPicker from '@/components/shared/ProductPicker';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -573,22 +574,17 @@ const QuotationForm = ({ printMode = false }) => {
               <div key={line._key} className="rounded-xl border border-gray-100 bg-gray-50/50 p-3 space-y-2">
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
                   <div className="md:col-span-5">
-                    <Label className="text-xs">Product * (catalog)</Label>
-                    <Select
-                      value={catalogValueFor(line)}
-                      onValueChange={(v) => pickProduct(index, v)}
-                    >
-                      <SelectTrigger className="bg-white">
-                        <SelectValue placeholder="Select product from catalog" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {catalog.map((p) => (
-                          <SelectItem key={p.id} value={String(p.id)}>
-                            {p.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <ProductPicker
+                      catalog={catalog}
+                      value={catalogValueFor(line) || ''}
+                      selectedName={line.name}
+                      onSelect={(product) => product && pickProduct(index, product.id)}
+                      allowClear={false}
+                      label="Product or service * (catalog)"
+                      placeholder="Search product or service by name"
+                      testId={`quotation-product-${index}`}
+                      required
+                    />
                     {!lineHasCatalogProduct(line) && (
                       <p className="text-[11px] text-red-600 mt-1">Product selection is required</p>
                     )}

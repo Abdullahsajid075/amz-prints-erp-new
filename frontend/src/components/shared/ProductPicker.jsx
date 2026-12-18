@@ -19,6 +19,8 @@ export default function ProductPicker({
   filterFn,
   onAddNew,
   allowCreate = false,
+  allowClear = true,
+  inlineSuggestions = false,
 }) {
   const [query, setQuery] = useState('');
   const [listOpen, setListOpen] = useState(false);
@@ -43,7 +45,10 @@ export default function ProductPicker({
   useEffect(() => {
     if (!listOpen) return undefined;
     const onDoc = (e) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target)) setListOpen(false);
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setListOpen(false);
+        setQuery('');
+      }
     };
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
@@ -78,13 +83,23 @@ export default function ProductPicker({
             setListOpen(true);
             if (!query && displayName) setQuery('');
           }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              setListOpen(false);
+              setQuery('');
+            }
+            if (event.key === 'Enter' && listOpen && filtered.length) {
+              event.preventDefault();
+              pick(filtered[0]);
+            }
+          }}
           onChange={(e) => {
             setQuery(e.target.value);
             setListOpen(true);
           }}
         />
         <div className="absolute right-1 top-1 flex items-center gap-0.5">
-          {value ? (
+          {value && allowClear ? (
             <button type="button" className="p-1.5 rounded hover:bg-gray-100 text-gray-500" onClick={clear} title="Clear">
               <X className="h-3.5 w-3.5" />
             </button>
@@ -92,7 +107,7 @@ export default function ProductPicker({
           <button
             type="button"
             className="p-1.5 rounded hover:bg-gray-100 text-gray-500"
-            onClick={() => setListOpen((o) => !o)}
+            onClick={() => { setListOpen((open) => !open); setQuery(''); }}
             tabIndex={-1}
           >
             <ChevronDown className="h-3.5 w-3.5" />
@@ -100,7 +115,7 @@ export default function ProductPicker({
         </div>
       </div>
       {listOpen && (
-        <div className="absolute z-50 mt-1 w-full max-h-56 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
+        <div className={`${inlineSuggestions ? 'relative' : 'absolute'} z-50 mt-1 w-full max-h-56 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg`}>
           {allowCreate || onAddNew ? (
             <button
               type="button"

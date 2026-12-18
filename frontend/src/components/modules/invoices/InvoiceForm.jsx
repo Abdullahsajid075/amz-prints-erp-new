@@ -1,3 +1,4 @@
+import ProductPicker from '@/components/shared/ProductPicker';
 import AppLoader from '@/components/shared/AppLoader';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -964,20 +965,16 @@ const InvoiceForm = () => {
               return (
               <div key={it._key} className="grid grid-cols-12 gap-2 items-end p-2 border rounded-xl bg-gray-50/50" data-testid={`item-${i}`}>
                 <div className={service ? 'col-span-12 md:col-span-5' : 'col-span-12 md:col-span-4'}>
-                  <Label className="text-xs">{service ? 'Service * (catalog)' : 'Product * (catalog)'}</Label>
-                  <Select value={catalogValueFor(it) || undefined} onValueChange={(v) => pickProduct(i, v)}>
-                    <SelectTrigger className="bg-white" data-testid={`invoice-product-${i}`}>
-                      <SelectValue placeholder={it.name || (service ? 'Select service' : 'Select product from catalog')} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {catalog.filter((p) => p.id).map((p) => (
-                        <SelectItem key={p.id} value={String(p.id)}>
-                          {String(p.productType || '').toLowerCase() === 'service' ? 'Svc · ' : ''}
-                          {p.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <ProductPicker
+                    catalog={catalog}
+                    value={catalogValueFor(it) || ''}
+                    selectedName={it.name}
+                    onSelect={(product) => product && pickProduct(i, product.id)}
+                    allowClear={false}
+                    label={service ? 'Service * (catalog)' : 'Product * (catalog)'}
+                    placeholder="Search product or service by name"
+                    testId={`invoice-product-${i}`}
+                  />
                   {!lineHasCatalogProduct(it) && !String(it.name || '').trim() && (
                     <p className="text-[11px] text-red-600 mt-1">Product selection is required</p>
                   )}

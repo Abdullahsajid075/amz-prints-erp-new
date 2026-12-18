@@ -1063,7 +1063,8 @@ const Purchases = () => {
                         onAddNew={() => navigate('/warehouse/products?new=1')}
                         allowCreate
                         label="Product * (search and select)"
-                        placeholder="Search and select product…"
+                        placeholder="Search product or service by name"
+                        inlineSuggestions
                         testId={`product-select-${i}`}
                         required
                       />
