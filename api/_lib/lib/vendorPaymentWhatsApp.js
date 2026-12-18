@@ -16,7 +16,7 @@ async function notifyVendorPayment(payment, loadSettings) {
   const phone = digitsPhone(payment.party_phone);
   if (!/^[1-9]\d{7,14}$/.test(phone)) return { status: 'missing_phone' };
 
-  const name = process.env.WHATSAPP_VENDOR_PAYMENT_TEMPLATE?.trim();
+  const name = process.env.WHATSAPP_VENDOR_PAYMENT_AMOUNT_TEMPLATE?.trim();
   if (!name || !cloudConfigured()) return { status: 'manual' };
 
   let claimed = false;
@@ -35,7 +35,7 @@ async function notifyVendorPayment(payment, loadSettings) {
     claimed = true;
 
     const values = [payment.customer_name, money.format(payment.amount), payment.date,
-      payment.ref_id || payment.id, money.format(payment.balance_due)];
+      payment.ref_id || payment.id];
     const result = await sendWhatsAppCloud({
       phone,
       template: {

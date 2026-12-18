@@ -9,8 +9,7 @@ export function openVendorPaymentWhatsApp(payment, company, options = {}) {
     `Hello ${name},`,
     `We have paid you ${formatCurrency(payment.amount)} on ${formatDate(payment.date) || payment.date}.`,
     reference && `Reference: ${reference}`,
-    `Remaining balance: ${formatCurrency(payment.balanceDue)}`,
-    'Please confirm receipt and verify the remaining balance against your records. Thank you.',
+    'Please confirm receipt of this payment. Thank you.',
     company?.name || 'Amazon Printing Services',
   ];
   const result = openWhatsAppChat(payment.partyPhone, lines.filter(Boolean).join('\n'), options);
