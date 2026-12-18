@@ -2,17 +2,18 @@ import { toast } from 'sonner';
 import { openWhatsAppChat } from '@/services/notifications';
 import { formatCurrency, formatDate } from '@/utils/helpers';
 
-export function openVendorPaymentWhatsApp(payment, company) {
+export function openVendorPaymentWhatsApp(payment, company, options = {}) {
   const name = payment.party || payment.customerName || 'Vendor';
   const reference = payment.refId || payment.reference || payment.id || '';
   const lines = [
     `Hello ${name},`,
-    `We recorded your payment of ${formatCurrency(payment.amount)} on ${formatDate(payment.date) || payment.date}.`,
+    `We have paid you ${formatCurrency(payment.amount)} on ${formatDate(payment.date) || payment.date}.`,
     reference && `Reference: ${reference}`,
     `Remaining balance: ${formatCurrency(payment.balanceDue)}`,
+    'Please confirm receipt and verify the remaining balance against your records. Thank you.',
     company?.name || 'Amazon Printing Services',
   ];
-  const result = openWhatsAppChat(payment.partyPhone, lines.filter(Boolean).join('\n'));
+  const result = openWhatsAppChat(payment.partyPhone, lines.filter(Boolean).join('\n'), options);
   if (result?.ok) toast.message('WhatsApp opened. Tap Send to confirm.');
   else toast.error('Could not open WhatsApp');
 }

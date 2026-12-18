@@ -11,7 +11,8 @@ import { settingsAPI, vendorsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { formatCurrency, formatDate } from '@/utils/helpers';
 import { useBrand } from '@/context/BrandContext';
-import { allocateVendorPayment, toPaymentCents } from '@/utils/vendorPaymentAllocation';
+import { allocateVendorPayment, toPaymentCents, vendorPaymentRequestId } from '@/utils/vendorPaymentAllocation';
+import { openBlankWhatsAppTab } from '@/services/notifications';
 import { openVendorPaymentWhatsApp } from '@/utils/vendorPaymentMessage';
 
 const DEFAULT_METHODS = ['Cash', 'Bank Transfer', 'Cheque', 'Card'];
@@ -21,7 +22,7 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
   const { company } = useBrand();
   const [purchases, setPurchases] = useState([]);
   const [amount, setAmount] = useState('');
-  const [method, setMethod] = useState('');
+  const [method, setMethod] = useState(DEFAULT_METHODS[0]);
   const [date, setDate] = useState(() => new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [methods, setMethods] = useState(DEFAULT_METHODS);
@@ -60,20 +61,25 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
     loadPayables(true);
     settingsAPI.get().then(({ data }) => {
       const enabled = (data?.payments?.methods || []).filter((item) => item.enabled).map((item) => item.name);
-      if (enabled.length) setMethods(enabled);
+      if (enabled.length) {
+        setMethods(enabled);
+        setMethod((current) => enabled.includes(current) ? current : enabled[0]);
+      }
     }).catch(() => {});
   }, [loadPayables]);
 
   const handleSave = async (event) => {
     event.preventDefault();
     if (saving || loading || (!activeRequest.current && (!validAmount || !date || !method))) return;
-    const request = activeRequest.current || {
-      requestId: crypto.randomUUID(), amountCents, date, method, notes, allocations,
-    };
-    activeRequest.current = request;
+    let pendingWindow = null;
     setError('');
     setSaving(true);
     try {
+      const request = activeRequest.current || {
+        requestId: vendorPaymentRequestId(), amountCents, date, method, notes, allocations,
+      };
+      activeRequest.current = request;
+      if (vendor.phone) pendingWindow = openBlankWhatsAppTab();
       const playChime = preparePaymentChime();
       const { data } = await vendorsAPI.pay(vendor.id, request);
       if (!data?.payment?.id || !Array.isArray(data.allocations)) throw new Error('Payment confirmation is unavailable.');
@@ -88,6 +94,10 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
         payment: data.payment,
         whatsapp: data.whatsapp?.status || (data.payment.partyPhone ? 'manual' : 'missing_phone'),
       });
+      if ((data.whatsapp?.status || 'manual') === 'manual' && data.payment.partyPhone) {
+        openVendorPaymentWhatsApp(data.payment, company, { pendingWindow });
+        pendingWindow = null;
+      }
       clearGasCache();
       toast.success('Vendor payment recorded');
       onPayment((await loadPayables(false)) ?? data.payment.balanceDue);
@@ -107,6 +117,7 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
         setError('Payment confirmation is unavailable. Retry the same payment to check its status.');
       }
     } finally {
+      if (pendingWindow && !pendingWindow.closed) pendingWindow.close();
       setSaving(false);
     }
   };

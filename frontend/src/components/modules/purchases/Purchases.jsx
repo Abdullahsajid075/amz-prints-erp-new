@@ -1,3 +1,4 @@
+import { vendorPaymentRequestId } from '@/utils/vendorPaymentAllocation';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -575,7 +576,7 @@ const Purchases = () => {
     setPaymentPurchase(row);
     setPaymentData({
       amount: outstanding,
-      requestId: crypto.randomUUID(),
+      requestId: vendorPaymentRequestId(),
       method: paymentMethods[0] || 'Cash',
       date: new Date().toISOString().split('T')[0],
       notes: '',
