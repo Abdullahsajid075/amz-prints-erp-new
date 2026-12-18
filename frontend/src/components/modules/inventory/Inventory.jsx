@@ -133,11 +133,12 @@ const Inventory = () => {
     }
   };
 
+  const upcomingItems = rows.filter((row) => row.upcoming > 0);
   const stats = {
     total: rows.length,
     inStock: rows.filter((r) => r.badge.label === 'In Stock').length,
     low: rows.filter((r) => r.badge.label === 'Low').length,
-    upcoming: rows.filter((r) => r.upcoming > 0).length,
+    upcoming: upcomingItems.length,
   };
 
   return (
@@ -162,7 +163,29 @@ const Inventory = () => {
         <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Products</p><p className="text-2xl font-bold">{stats.total}</p></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">In Stock</p><p className="text-2xl font-bold text-green-600">{stats.inStock}</p></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Low</p><p className="text-2xl font-bold text-red-600">{stats.low}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">With Upcoming</p><p className="text-2xl font-bold text-blue-600">{stats.upcoming}</p></CardContent></Card>
+        <Card data-testid="upcoming-items-card">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-gray-500 uppercase font-medium">Upcoming Items</p>
+              <p className="text-2xl font-bold text-blue-600">{stats.upcoming}</p>
+            </div>
+            {upcomingItems.length ? (
+              <div>
+                <div className="mt-3 flex justify-between gap-2 text-xs font-medium text-gray-500">
+                  <span>Item</span><span>Upcoming qty</span>
+                </div>
+                <ul className="mt-1 max-h-48 divide-y divide-gray-100 overflow-y-auto text-sm">
+                  {upcomingItems.map((item) => (
+                    <li key={item.id} className="flex items-start justify-between gap-3 py-2">
+                      <span className="min-w-0 break-words">{item.name}</span>
+                      <span className="shrink-0 font-semibold tabular-nums text-blue-700">{item.upcoming}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : <p className="mt-2 text-xs text-gray-500">No upcoming items.</p>}
+          </CardContent>
+        </Card>
       </div>
 
       <Card>
