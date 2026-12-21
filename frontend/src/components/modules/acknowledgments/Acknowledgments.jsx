@@ -187,23 +187,23 @@ const Acknowledgments = () => {
       {loading ? (
         <p className="p-8 text-center text-slate-500">Loading…</p>
       ) : (
-        <div className="space-y-6">
-          <section className="space-y-2" data-testid="ack-purchase-needs">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-700">Purchase requirements</h2>
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5" data-testid="acknowledgment-columns">
+          <section className="min-w-0 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-2" data-testid="ack-purchase-needs">
+            <h2 className="flex items-center justify-between gap-2 rounded-lg bg-amber-100 px-3 py-2 text-xs font-bold text-amber-900"><span>Purchase requirements</span><Badge variant="secondary">{visiblePurchases.length}</Badge></h2>
             {!visiblePurchases.length ? (
               <div className="erp-panel p-8 text-center text-slate-500">
                 <ClipboardCheck className="h-10 w-10 mx-auto mb-2 opacity-40" />
                 <p>No open purchase acknowledgments. Partial coverage stays listed until the remaining quantity is zero.</p>
               </div>
             ) : visiblePurchases.map((row) => (
-              <article key={row.key} className="erp-panel p-4" data-testid="ack-need-row">
-                <div className="flex flex-wrap items-start gap-3">
-                  <div className="h-10 w-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+              <article key={row.key} className="erp-panel min-w-0 p-3" data-testid="ack-need-row">
+                <div className="flex flex-wrap items-start gap-2">
+                  <div className="h-8 w-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
                     <Package className="h-5 w-5" />
                   </div>
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 basis-[calc(100%_-_2.5rem)]">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-semibold text-ink">{row.name}</h3>
+                      <h3 className="break-words text-sm font-semibold text-ink">{row.name}</h3>
                       <Badge className={row.status === 'Partially covered'
                         ? 'bg-sky-100 text-sky-800 border-sky-200'
                         : 'bg-amber-100 text-amber-800 border-amber-200'}
@@ -211,7 +211,7 @@ const Acknowledgments = () => {
                         {row.status}
                       </Badge>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2 text-sm">
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-1 mt-2 text-xs">
                       <p>Required <strong>{row.required}</strong></p>
                       <p>Ordered <strong>{row.ordered}</strong></p>
                       <p>On-hand <strong>{row.stock}</strong></p>
@@ -223,6 +223,7 @@ const Acknowledgments = () => {
                     </p>
                   </div>
                   <Button
+                    size="sm"
                     className="text-white"
                     style={{ backgroundColor: '#c84208' }}
                     onClick={() => navigate('/purchases?' + new URLSearchParams({ product: row.productId || row.name, qty: row.remaining, variation: row.variationId || '' }))}
@@ -235,15 +236,15 @@ const Acknowledgments = () => {
             ))}
           </section>
 
-          <Collapsible defaultOpen={false} className="space-y-2" data-testid="ack-low-quantity">
+          <Collapsible defaultOpen className="min-w-0 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-2" data-testid="ack-low-quantity">
             <CollapsibleTrigger
-              className="group w-full erp-panel px-4 py-3 flex items-center gap-3 text-left hover:bg-slate-50"
+              className="group w-full rounded-lg bg-rose-100 px-3 py-2 flex items-center gap-2 text-left hover:bg-rose-50"
               data-testid="ack-low-quantity-toggle"
             >
-              <div className="h-10 w-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+              <div className="h-8 w-8 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
                 <AlertTriangle className="h-5 w-5" />
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-[calc(100%_-_2.5rem)]">
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-700">Low quantity</h2>
                 <p className="text-xs text-slate-500">
                   On-hand less than {LOW_QUANTITY_THRESHOLD}
@@ -259,24 +260,25 @@ const Acknowledgments = () => {
               {!lowQuantityRows.length ? (
                 <p className="erp-panel p-4 text-sm text-slate-500">No tracked items below quantity {LOW_QUANTITY_THRESHOLD}.</p>
               ) : lowQuantityRows.map((row) => (
-                <article key={row.key} className="erp-panel p-4" data-testid="ack-low-qty-row">
-                  <div className="flex flex-wrap items-start gap-3">
-                    <div className="h-10 w-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                <article key={row.key} className="erp-panel min-w-0 p-3" data-testid="ack-low-qty-row">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <div className="h-8 w-8 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
                       <Package className="h-5 w-5" />
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 basis-[calc(100%_-_2.5rem)]">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-semibold text-ink">{row.name}</h3>
+                        <h3 className="break-words text-sm font-semibold text-ink">{row.name}</h3>
                         <Badge className="bg-rose-100 text-rose-800 border-rose-200">Low quantity</Badge>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-2 text-sm">
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-1 mt-2 text-xs">
                         <p>On-hand <strong className="text-rose-700">{row.stock}</strong></p>
                         <p>Alert below <strong>{row.threshold}</strong></p>
                         {row.sku ? <p>SKU <strong>{row.sku}</strong></p> : null}
                       </div>
                     </div>
                     <Button
-                      className="text-white"
+                      size="sm"
+                    className="text-white"
                       style={{ backgroundColor: '#c84208' }}
                       onClick={() => navigate('/purchases?' + new URLSearchParams({ product: row.productId || row.name, qty: row.restockQty, variation: row.variationId || '' }))}
                     >
@@ -288,16 +290,16 @@ const Acknowledgments = () => {
             </CollapsibleContent>
           </Collapsible>
 
-          <section className="space-y-2" data-testid="ack-late-orders">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-700">Late orders</h2>
+          <section className="min-w-0 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-2" data-testid="ack-late-orders">
+            <h2 className="flex items-center justify-between gap-2 rounded-lg bg-rose-100 px-3 py-2 text-xs font-bold text-rose-900"><span>Late orders</span><Badge variant="secondary">{lateOrders.length}</Badge></h2>
             {!lateOrders.length ? (
               <p className="erp-panel p-4 text-sm text-slate-500">No overdue open orders.</p>
             ) : lateOrders.map((row) => (
-              <article key={row.key} className="erp-panel p-4 flex flex-wrap items-start gap-3">
+              <article key={row.key} className="erp-panel min-w-0 p-3 flex flex-wrap items-start gap-2">
                 <Clock className="h-5 w-5 text-rose-600 mt-0.5" />
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{row.orderId} · {row.customerName || 'Customer'}</p>
-                  <p className="text-sm text-slate-600">
+                <div className="min-w-0 flex-1 basis-[calc(100%_-_2.5rem)]">
+                  <p className="break-words text-sm font-semibold">{row.orderId} · {row.customerName || 'Customer'}</p>
+                  <p className="text-xs leading-relaxed text-slate-600">
                     Expected {formatDate(row.dueDate)} · {row.overdueDays} day{row.overdueDays === 1 ? '' : 's'} overdue · {row.status}
                   </p>
                 </div>
@@ -306,16 +308,16 @@ const Acknowledgments = () => {
             ))}
           </section>
 
-          <section className="space-y-2" data-testid="ack-customer-balances">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-700">Payment reminders</h2>
+          <section className="min-w-0 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-2" data-testid="ack-customer-balances">
+            <h2 className="flex items-center justify-between gap-2 rounded-lg bg-sky-100 px-3 py-2 text-xs font-bold text-sky-900"><span>Payment reminders</span><Badge variant="secondary">{visibleBalances.length}</Badge></h2>
             {!visibleBalances.length ? (
               <p className="erp-panel p-4 text-sm text-slate-500">No overdue customer balances right now.</p>
             ) : visibleBalances.map((row) => (
-              <article key={row.key} className="erp-panel p-4 flex flex-wrap items-start gap-3" data-testid="ack-balance-row">
+              <article key={row.key} className="erp-panel min-w-0 p-3 flex flex-wrap items-start gap-2" data-testid="ack-balance-row">
                 <Receipt className="h-5 w-5 text-sky-700 mt-0.5" />
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{row.customerName}</p>
-                  <p className="text-sm text-slate-600">
+                <div className="min-w-0 flex-1 basis-[calc(100%_-_2.5rem)]">
+                  <p className="break-words text-sm font-semibold">{row.customerName}</p>
+                  <p className="text-xs leading-relaxed text-slate-600">
                     Overall balance {formatCurrency(row.outstanding)}
                     {row.dueDate ? ` · oldest due ${formatDate(row.dueDate)}` : ''}
                     {row.overdueDays ? ` · ${row.overdueDays} day${row.overdueDays === 1 ? '' : 's'} overdue` : ''}
@@ -324,6 +326,7 @@ const Acknowledgments = () => {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button
+                    size="sm"
                     className="text-white"
                     style={{ backgroundColor: '#25D366' }}
                     onClick={() => sendBalanceReminder(row)}
@@ -331,7 +334,7 @@ const Acknowledgments = () => {
                   >
                     <Bell className="h-4 w-4 mr-1" />Reminder
                   </Button>
-                  <Button variant="outline" onClick={() => openReschedule(row)}>
+                  <Button variant="outline" size="sm" onClick={() => openReschedule(row)}>
                     <CalendarClock className="h-4 w-4 mr-1" />Reschedule
                   </Button>
                 </div>
@@ -339,17 +342,17 @@ const Acknowledgments = () => {
             ))}
           </section>
 
-          <section className="space-y-2" data-testid="ack-po-delivery">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-700">Purchase order reminders</h2>
+          <section className="min-w-0 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-2" data-testid="ack-po-delivery">
+            <h2 className="flex items-center justify-between gap-2 rounded-lg bg-orange-100 px-3 py-2 text-xs font-bold text-orange-900"><span>Purchase order reminders</span><Badge variant="secondary">{visiblePos.length}</Badge></h2>
             <p className="text-xs text-slate-500">Shown from 2 days before the expected delivery date until the PO is received.</p>
             {!visiblePos.length ? (
               <p className="erp-panel p-4 text-sm text-slate-500">No purchase orders due in the next 2 days.</p>
             ) : visiblePos.map((row) => (
-              <article key={row.key} className="erp-panel p-4 flex flex-wrap items-start gap-3" data-testid="ack-po-row">
+              <article key={row.key} className="erp-panel min-w-0 p-3 flex flex-wrap items-start gap-2" data-testid="ack-po-row">
                 <Truck className="h-5 w-5 text-amber-700 mt-0.5" />
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{row.poNumber} · {row.vendorName}</p>
-                  <p className="text-sm text-slate-600">
+                <div className="min-w-0 flex-1 basis-[calc(100%_-_2.5rem)]">
+                  <p className="break-words text-sm font-semibold">{row.poNumber} · {row.vendorName}</p>
+                  <p className="text-xs leading-relaxed text-slate-600">
                     Expected {formatDate(row.expectedDeliveryDate)}
                     {row.daysUntil > 0 ? ` · in ${row.daysUntil} day${row.daysUntil === 1 ? '' : 's'}` : row.daysUntil === 0 ? ' · due today' : ` · ${Math.abs(row.daysUntil)} day${Math.abs(row.daysUntil) === 1 ? '' : 's'} overdue`}
                     {row.totalAmount ? ` · ${formatCurrency(row.totalAmount)}` : ''}
@@ -357,6 +360,7 @@ const Acknowledgments = () => {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button
+                    size="sm"
                     className="text-white"
                     style={{ backgroundColor: '#25D366' }}
                     onClick={() => sendPoReminder(row)}
@@ -364,7 +368,7 @@ const Acknowledgments = () => {
                   >
                     <Bell className="h-4 w-4 mr-1" />Reminder
                   </Button>
-                  <Button variant="outline" onClick={() => openReschedule(row)}>
+                  <Button variant="outline" size="sm" onClick={() => openReschedule(row)}>
                     <CalendarClock className="h-4 w-4 mr-1" />Reschedule
                   </Button>
                 </div>
