@@ -21,7 +21,6 @@ export default function InvoiceHeader({ invoice, company, linkedOrders, balance 
             </div>
             <div>
               <h1>{title}</h1>
-              <p className="company-sub">Pakistan Largest Printing Company</p>
               <p className="tagline">{company.tagline || 'Professional Printing & Advertising Services'}</p>
               <p className="contact-line">{company.address}{company.address && <br />}<strong className="mono">{company.phone}</strong>{company.phone && (company.email || company.website) ? ' · ' : ''}
                 {company.email}{company.email && company.website ? ' · ' : ''}<strong>{company.website}</strong>
