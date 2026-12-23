@@ -38,7 +38,8 @@ export function useLiveRefresh(topic, load, intervalMs, key) {
       try {
         const cached = getLiveSnapshot(key);
         const token = tokenStorage.getToken();
-        const response = await ordersAPI.getRevision().catch(() => null);
+        // Nothing on screen yet: load right away. The next poll records the revision.
+        const response = cached ? await ordersAPI.getRevision().catch(() => null) : null;
         if (stopped || token !== tokenStorage.getToken()) return;
         const revision = response?.data?.revision;
         if (!dirty && cached && revision == null) return;
