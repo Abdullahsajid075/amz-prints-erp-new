@@ -52,10 +52,10 @@ async function loadSessionUsers() {
 }
 
 function clearSessionUserCache() {
-  clearCache('auth:order-sync-users');
+  clearCache('auth:session-users');
 }
 
-async function validateToken(token, cacheUsers = false) {
+async function validateToken(token) {
   if (!token) return null;
   let payload;
   try {
@@ -66,22 +66,16 @@ async function validateToken(token, cacheUsers = false) {
   if (!payload || (payload.exp && Date.now() > payload.exp)) return null;
   const payloadId = String(payload.id || '').toLowerCase();
 
-  try {
-    const users = cacheUsers
-      ? await cachedRead('auth:order-sync-users', loadSessionUsers, 15000)
-      : await loadSessionUsers();
-    return users.find((u) => {
-      if (!isActiveUser(u)) return false;
-      const ids = [u.id, u.username, u.email]
-        .map((v) => String(v || '').trim().toLowerCase())
-        .filter(Boolean);
-      return ids.includes(payloadId);
-    }) || null;
-  } catch (error) {
-    // A failed background database read should back off instead of ending a staff session.
-    if (cacheUsers) throw error;
-    return null;
-  }
+  // Every request checks the session, so share one short read of the users table.
+  // A failed read throws: it must not look like an expired session and log staff out.
+  const users = await cachedRead('auth:session-users', loadSessionUsers, 15000);
+  return users.find((u) => {
+    if (!isActiveUser(u)) return false;
+    const ids = [u.id, u.username, u.email]
+      .map((v) => String(v || '').trim().toLowerCase())
+      .filter(Boolean);
+    return ids.includes(payloadId);
+  }) || null;
 }
 
 async function handleLogin(body = {}) {

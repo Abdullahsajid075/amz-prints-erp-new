@@ -36,32 +36,73 @@ function invoiceOrderRefs(inv) {
   return collectOrderIds({}, inv);
 }
 
+function groupBy(rows, keysOf) {
+  const map = new Map();
+  rows.forEach((row, position) => {
+    new Set(keysOf(row)).forEach((key) => {
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(position);
+    });
+  });
+  return map;
+}
+
+const customerKeyOf = (row) => [String(row.customer_id || '')];
+const phoneKeyOf = (row) => [phoneKey(row.customer_phone || row.party_phone || row.customerPhone)].filter(Boolean);
+
+/**
+ * Lookup tables shared by every customer's ledger. Without them each customer
+ * rescanned all orders for each invoice, which blocked the whole API for
+ * seconds once there were a few hundred orders.
+ */
+function buildLedgerIndex(orders, invoices, payments) {
+  const liveOrders = (orders || []).filter((row) => row && !isQuotation(row));
+  const liveInvoices = (invoices || []).filter((row) => row && !isCancelledStatus(row.status));
+  const allPayments = (payments || []).filter(Boolean);
+  const refs = liveInvoices.map((inv) => invoiceOrderRefs(inv).map(String));
+  const table = (rows) => ({ rows, byCustomer: groupBy(rows, customerKeyOf), byPhone: groupBy(rows, phoneKeyOf) });
+  return {
+    orders: {
+      ...table(liveOrders),
+      byRef: groupBy(liveOrders, (o) => [o.order_id, o.id].filter(Boolean).map(String)),
+    },
+    invoices: { ...table(liveInvoices), refs, byRef: groupBy(liveInvoices.map((_, i) => refs[i]), (list) => list) },
+    payments: table(allPayments),
+  };
+}
+
+function customerPositions(table, customer) {
+  const cid = String(customer.id || '');
+  const phone = phoneKey(customer.phone);
+  return new Set([
+    ...((cid && table.byCustomer.get(cid)) || []),
+    ...((phone && table.byPhone.get(phone)) || []),
+  ]);
+}
+
+const rowsAt = (table, positions) => [...positions].sort((a, b) => a - b).map((i) => table.rows[i]);
+
 function computeCustomerLedger(customer, orders, invoices, payments, opts = {}) {
-  const realOrders = (orders || []).filter((o) =>
-    !isQuotation(o) && !isCancelledStatus(o.status) && belongsToCustomer(o, customer)
-  );
+  const index = (opts && opts.index) || buildLedgerIndex(orders, invoices, payments);
+  const realOrders = rowsAt(index.orders, customerPositions(index.orders, customer))
+    .filter((o) => !isCancelledStatus(o.status));
   const orderKeys = new Set();
   realOrders.forEach((o) => {
     if (o.order_id) orderKeys.add(String(o.order_id));
     if (o.id) orderKeys.add(String(o.id));
   });
-  const invs = (invoices || []).filter((inv) => {
-    if (isCancelledStatus(inv.status)) return false;
-    const refs = invoiceOrderRefs(inv).map((ref) => String(ref));
-    const ownedByThisOrder = refs.some((ref) => orderKeys.has(ref));
-    if (ownedByThisOrder) return true;
-    if (refs.length) {
-      const otherOwner = (orders || []).some((o) =>
-        !isQuotation(o)
-        && !belongsToCustomer(o, customer)
-        && (refs.includes(String(o.order_id || '')) || refs.includes(String(o.id || '')))
-      );
-      if (otherOwner) return false;
-    }
-    return belongsToCustomer(inv, customer);
+  const ownedPositions = new Set();
+  orderKeys.forEach((key) => (index.invoices.byRef.get(key) || []).forEach((i) => ownedPositions.add(i)));
+  customerPositions(index.invoices, customer).forEach((i) => {
+    // An invoice linked to someone else's order belongs to that customer.
+    const otherOwner = index.invoices.refs[i].some((ref) => (index.orders.byRef.get(ref) || [])
+      .some((position) => !belongsToCustomer(index.orders.rows[position], customer)));
+    if (!otherOwner) ownedPositions.add(i);
   });
-  const pays = (payments || []).filter((p) => belongsToCustomer(p, customer)
-    || String(p.customer_id || '') === String(customer.id || ''));
+  const invs = rowsAt(index.invoices, ownedPositions);
+  const payPositions = customerPositions(index.payments, customer);
+  if (!customer.id) (index.payments.byCustomer.get('') || []).forEach((i) => payPositions.add(i));
+  const pays = rowsAt(index.payments, payPositions);
 
   const invoiced = {};
   invs.forEach((inv) => {
@@ -174,9 +215,9 @@ function computeCustomerLedger(customer, orders, invoices, payments, opts = {}) 
 }
 
 function computeCompanyReceivables(orders, invoices, customers, payments) {
-  const pay = payments || [];
+  const index = buildLedgerIndex(orders, invoices, payments);
   return (customers || []).reduce(
-    (sum, c) => sum + computeCustomerLedger(c, orders, invoices, pay, { statement: false }).outstanding,
+    (sum, c) => sum + computeCustomerLedger(c, orders, invoices, payments, { statement: false, index }).outstanding,
     0
   );
 }
@@ -208,6 +249,7 @@ module.exports = {
   isCancelledStatus,
   invoiceTotalDue,
   belongsToCustomer,
+  buildLedgerIndex,
   computeCustomerLedger,
   computeCompanyReceivables,
   purchaseOutstanding,

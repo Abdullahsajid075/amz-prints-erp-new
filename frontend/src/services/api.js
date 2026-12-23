@@ -80,6 +80,8 @@ export const productsAPI = {
     return productsAPI.getAll();
   }),
   getAll: (params) => gasRequest('GET', '/products', withToken({ params })),
+  /** Names, prices and stock for form pickers. Never save these rows back: photos are left out. */
+  getForPicker: () => gasRequest('GET', '/products', withToken({ params: { photos: 0 } })),
   getById: (id) => gasRequest('GET', `/products/${id}`, withToken()),
   create: (data) => gasRequest('POST', '/products', withToken({ data })),
   update: (id, data) => gasRequest('PUT', `/products/${id}`, withToken({ data })),

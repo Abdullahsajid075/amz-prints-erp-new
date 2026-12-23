@@ -1,4 +1,4 @@
-const { computeCustomerLedger } = require('../lib/ledger');
+const { buildLedgerIndex, computeCustomerLedger, computeCompanyReceivables } = require('../lib/ledger');
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -45,5 +45,26 @@ const parkedCredit = computeCustomerLedger(
 );
 assert(parkedCredit.invoiceOutstanding === 3000, `invoice due should stay visible, got ${parkedCredit.invoiceOutstanding}`);
 assert(parkedCredit.outstanding === 0, `unallocated credit offsets AR, got ${parkedCredit.outstanding}`);
+
+const reassigned = computeCustomerLedger(
+  { id: 'c1', credit_balance: 0 },
+  [{ id: 'o9', order_id: 'ORD-9', customer_id: 'c2', total_amount: 700, balance_amount: 700, doc_type: 'Order' }],
+  [{ id: 'i9', customer_id: 'c1', order_id: 'ORD-9', total: 700, paid: 0, previous_balance: 0 }],
+  []
+);
+assert(reassigned.outstanding === 0, "an invoice for another customer's order is not this customer's due");
+
+const manyCustomers = Array.from({ length: 400 }, (_, i) => ({ id: `c${i}`, phone: `0300${1000000 + i}`, credit_balance: 0 }));
+const manyOrders = Array.from({ length: 1000 }, (_, i) => ({
+  id: `order_${i}`, order_id: `ORD-${i}`, customer_id: `c${i % 400}`, total_amount: 100, balance_amount: 80, doc_type: 'Order',
+}));
+const manyInvoices = manyOrders.slice(0, 800).map((o, i) => ({
+  id: `inv_${i}`, order_id: o.order_id, order_ids: [o.order_id], customer_id: o.customer_id, total: 100, paid: 50,
+}));
+const startedAt = Date.now();
+assert(computeCompanyReceivables(manyOrders, manyInvoices, manyCustomers, []) === 800 * 50 + 200 * 80, 'receivables at volume');
+assert(Date.now() - startedAt < 2000, 'balances must not rescan every order for every customer');
+const shared = buildLedgerIndex(manyOrders, manyInvoices, []);
+assert(computeCustomerLedger(manyCustomers[0], [], [], [], { index: shared }).outstanding === 180, 'shared index');
 
 console.log('ledger tests ok');
