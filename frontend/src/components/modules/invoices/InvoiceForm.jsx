@@ -1,3 +1,4 @@
+import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import ProductPicker from '@/components/shared/ProductPicker';
 import AppLoader from '@/components/shared/AppLoader';
 import { preparePaymentChime } from '@/utils/paymentSound';
@@ -16,11 +17,11 @@ import { invoicesAPI, customersAPI, productsAPI, settingsAPI, ordersAPI } from '
 import { notifyOrderEvent, printPaymentSlip, openWhatsAppChat, buildWhatsAppAppUrl, fillTemplate, resolveWhatsAppTemplate, buildTemplateVars, DEFAULT_WHATSAPP_TEMPLATES, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
-import { formatCurrency, formatDate } from '@/utils/helpers';
+import { formatCurrency, formatDate, invoiceBalanceDue } from '@/utils/helpers';
 import { isCancelledOrderStatus } from '@/utils/constants';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
 import { useBrand } from '@/context/BrandContext';
-import { ArrowLeft, Save, Plus, Trash2, PackagePlus, Receipt, User, GripVertical, X } from 'lucide-react';
+import { ArrowLeft, Save, Plus, Trash2, PackagePlus, Receipt, User, GripVertical, X, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 
 const emptyItem = () => ({
@@ -168,7 +169,8 @@ const InvoiceForm = () => {
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(!isEdit);
   const [pageLoading, setPageLoading] = useState(isEdit);
-  const [originalPaid, setOriginalPaid] = useState(0);
+  const [savedInvoice, setSavedInvoice] = useState(null);
+  const [receiveOpen, setReceiveOpen] = useState(false);
   const [customerCredit, setCustomerCredit] = useState(0);
   const [applyCredit, setApplyCredit] = useState(0);
   const [openOrders, setOpenOrders] = useState([]);
@@ -265,7 +267,7 @@ const InvoiceForm = () => {
         notes: inv.notes || '',
         shareToken: inv.shareToken || '',
       });
-      setOriginalPaid(Number(inv.paidAmount) || 0);
+      setSavedInvoice(inv);
       setLoaded(true);
     } catch (err) {
       console.error(err);
@@ -589,8 +591,8 @@ const InvoiceForm = () => {
       toast.error('Missing invoice id — refresh and try again (will not create duplicate)');
       return;
     }
-    const previousPayment = isEdit ? Number(originalPaid) || 0 : orderAdvanceTotal;
-    const playChime = Number(formData.paidAmount) > previousPayment ? preparePaymentChime() : undefined;
+    const receivedNow = isEdit ? 0 : Math.max(0, (Number(formData.paidAmount) || 0) - orderAdvanceTotal);
+    const playChime = receivedNow > 0 ? preparePaymentChime() : undefined;
     setSaving(true);
     let waWindow = null;
     try {
@@ -613,7 +615,8 @@ const InvoiceForm = () => {
         tax,
         discount: Number(formData.discount) || 0,
         previousBalance,
-        paidAmount: Number(formData.paidAmount) || 0,
+        // Saved invoices take money only through Receive Payment.
+        paidAmount: isEdit ? undefined : Number(formData.paidAmount) || 0,
         applyCredit: isEdit ? 0 : Math.max(0, Number(applyCredit) || 0),
         notes: formData.notes || '',
         subtotal,
@@ -641,83 +644,21 @@ const InvoiceForm = () => {
       let res;
       if (isEdit) {
         res = await invoicesAPI.update(invoiceId, payload);
-        playChime?.();
         toast.success('Invoice updated');
-        const data = { ...payload, ...(res.data || {}) };
-        const prevPaid = Number(originalPaid) || 0;
-        const nextPaid = Number(payload.paidAmount) || 0;
-        const receivedDelta = Math.max(0, nextPaid - prevPaid);
-        if (receivedDelta > 0) {
-          try {
-            await printPaymentSlip({
-              type: 'inflow',
-              party: payload.customerName,
-              partyPhone: payload.customerPhone,
-              amount: receivedDelta,
-              totalAmount: grandTotal,
-              balanceDue: balance,
-              method: 'Invoice payment',
-              category: 'Invoice Payment',
-              reference: payload.invoiceNumber,
-              date: payload.date,
-              notes: `Invoice ${payload.invoiceNumber}`,
-              shareToken: data.shareToken || payload.shareToken,
-              orderId: payload.orderId,
-            }, company || {});
-            await notifyOrderEvent({
-              event: 'payment_received',
-              order: {
-                customerName: payload.customerName,
-                customerPhone: payload.customerPhone,
-                customerEmail: payload.customerEmail,
-                orderId: payload.orderId,
-                totalAmount: grandTotal,
-                balanceAmount: balance,
-              },
-              invoice: {
-                ...data,
-                invoiceNumber: payload.invoiceNumber,
-                date: payload.date,
-                totalAmount: grandTotal,
-                paidAmount: nextPaid,
-                balanceAmount: balance,
-              },
-              payment: {
-                party: payload.customerName,
-                partyPhone: payload.customerPhone,
-                partyEmail: payload.customerEmail,
-                amount: receivedDelta,
-                method: 'Invoice payment',
-                reference: payload.invoiceNumber,
-                type: 'inflow',
-                balanceDue: balance,
-              },
-              sendEmail: true,
-              forceWhatsApp: true,
-              pendingWindow: waWindow,
-            });
-            waWindow = null;
-            toast.message('Payment receipt printed + WhatsApp');
-          } catch (postErr) {
-            console.error(postErr);
-            toast.message('Invoice saved — payment notify failed');
-          }
-        }
       } else {
         res = await invoicesAPI.create(payload);
         playChime?.();
         toast.success(`Invoice ${payload.invoiceNumber || res.data?.invoiceNumber || ''} created. Linked orders are eligible for delivery and were not marked Delivered.`);
         const data = { ...payload, ...(res.data || {}) };
         try {
-          await sendInvoiceWhatsApp(data, grandTotal, balance, Number(payload.paidAmount) || 0, waWindow);
+          await sendInvoiceWhatsApp(data, grandTotal, balance, Number(formData.paidAmount) || 0, waWindow);
           waWindow = null;
-          const paidNow = Number(payload.paidAmount) || 0;
-          if (paidNow > 0) {
+          if (receivedNow > 0) {
             await printPaymentSlip({
               type: 'inflow',
               party: payload.customerName,
               partyPhone: payload.customerPhone,
-              amount: paidNow,
+              amount: receivedNow,
               totalAmount: grandTotal,
               balanceDue: balance,
               method: 'Invoice payment',
@@ -740,7 +681,7 @@ const InvoiceForm = () => {
       }
       if (waWindow) {
         const data = { ...payload, ...(res?.data || {}) };
-        await sendInvoiceWhatsApp(data, grandTotal, balance, Number(payload.paidAmount) || 0, waWindow);
+        await sendInvoiceWhatsApp(data, grandTotal, balance, Number(formData.paidAmount) || 0, waWindow);
         waWindow = null;
       }
       const id = res.data?.id || invoiceId;
@@ -1051,12 +992,35 @@ const InvoiceForm = () => {
                   </div>
                 </div>
                 <div>
-                  <Label className="text-xs">Paid Amount</Label>
-                  <Input type="number" min="0" step="0.01" value={formData.paidAmount} onChange={(e) => setFormData((f) => ({ ...f, paidAmount: parseFloat(e.target.value) || 0 }))} data-testid="paid-input" />
-                  {orderAdvanceTotal > 0.009 ? (
-                    <p className="text-[11px] text-emerald-700 mt-1">Includes {formatCurrency(orderAdvanceTotal)} received when the order was booked.</p>
+                  <Label className="text-xs">{isEdit ? 'Paid Amount' : 'Received now'}</Label>
+                  {isEdit ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <p className="font-bold text-xl text-emerald-700" data-testid="paid-amount">{formatCurrency(formData.paidAmount || 0)}</p>
+                      {savedInvoice && invoiceBalanceDue(savedInvoice) > 0.009 && !/cancel|void/i.test(savedInvoice.status || '') && (
+                        <Button type="button" size="sm" variant="outline" className="text-emerald-700 border-emerald-200" onClick={() => setReceiveOpen(true)} data-testid="receive-payment-button">
+                          <Wallet className="h-4 w-4 mr-1" />Receive Payment
+                        </Button>
+                      )}
+                    </div>
                   ) : (
-                    <p className="text-[11px] text-slate-500 mt-1">Add linked orders to bring in booking payments automatically.</p>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={Math.max(0, Number(((formData.paidAmount || 0) - orderAdvanceTotal).toFixed(2)))}
+                      onChange={(e) => {
+                        const cash = Math.max(0, parseFloat(e.target.value) || 0);
+                        setFormData((f) => ({ ...f, paidAmount: orderAdvanceTotal + cash }));
+                      }}
+                      data-testid="paid-input"
+                    />
+                  )}
+                  {orderAdvanceTotal > 0.009 ? (
+                    <p className="text-[11px] text-emerald-700 mt-1">{formatCurrency(orderAdvanceTotal)} already received on the order is added by itself.</p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      {isEdit ? 'To fix a wrong payment, an admin cancels it on the Payments page and enters it again.' : 'Payments received on linked orders are added by themselves.'}
+                    </p>
                   )}
                 </div>
                 <div>
@@ -1112,6 +1076,16 @@ const InvoiceForm = () => {
         </div>
         </DndContext>
       </form>
+      <ReceivePaymentDialog
+        invoice={receiveOpen ? savedInvoice : null}
+        onClose={() => setReceiveOpen(false)}
+        onSaved={({ invoice }) => {
+          if (!invoice) return;
+          const added = (Number(invoice.paidAmount) || 0) - (Number(savedInvoice?.paidAmount) || 0);
+          setSavedInvoice(invoice);
+          setFormData((current) => ({ ...current, paidAmount: (Number(current.paidAmount) || 0) + added }));
+        }}
+      />
     </div>
   );
 };

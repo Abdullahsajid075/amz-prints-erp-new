@@ -181,6 +181,8 @@ export async function gasRequest(method, path, options = {}) {
   try {
     resultPair = await fetchOnce(url.toString(), init);
   } catch (err) {
+    // A save may have reached the server before the connection broke. Repeating it could record a payment twice.
+    if (httpMethod !== 'GET') throw err;
     await new Promise((r) => setTimeout(r, 350));
     resultPair = await fetchOnce(url.toString(), init);
   }

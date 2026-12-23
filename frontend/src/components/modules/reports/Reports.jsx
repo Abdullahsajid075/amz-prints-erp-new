@@ -1,3 +1,4 @@
+import { isSpending } from '@/utils/paymentRows';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -114,7 +115,7 @@ const Reports = () => {
       const income = filteredOrders.reduce((s, o) => s + orderAmt(o), 0);
       const expenseSum = filteredExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
       const paymentOutSum = paymentList
-        .filter((p) => String(p.type || '').toLowerCase() === 'outflow' && inRange(p.date, dateRange.from, dateRange.to))
+        .filter((p) => isSpending(p) && inRange(p.date, dateRange.from, dateRange.to))
         .reduce((s, p) => s + Number(p.amount || 0), 0);
       // Prefer expenses sheet; if empty, fall back to payment outflows for daily audit
       const auditExpenses = expenseSum > 0 ? expenseSum : paymentOutSum;
@@ -127,7 +128,7 @@ const Reports = () => {
       });
       if (!Object.keys(expenseByCat).length) {
         paymentList
-          .filter((p) => String(p.type || '').toLowerCase() === 'outflow' && inRange(p.date, dateRange.from, dateRange.to))
+          .filter((p) => isSpending(p) && inRange(p.date, dateRange.from, dateRange.to))
           .forEach((p) => {
             const cat = p.category || p.party || 'Payment Out';
             expenseByCat[cat] = (expenseByCat[cat] || 0) + Number(p.amount || 0);

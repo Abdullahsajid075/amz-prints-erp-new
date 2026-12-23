@@ -1,4 +1,3 @@
-import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -19,7 +18,7 @@ import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import { openWhatsAppChat, fillTemplate, buildTemplateVars, resolveWhatsAppTemplate, notifyOrderEvent } from '@/services/notifications';
 import { orderIsDeliveredWithBalance, openUrduBalanceWhatsApp } from '@/utils/customerHelpers';
-import { finishPaymentRecording } from '@/utils/paymentActions';
+import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { useLiveOrderData } from '@/context/LiveOrdersContext';
 import { Plus, Search, RefreshCw, Eye, Edit, Copy, Trash2, User, Phone, Mail, MapPin, Calendar, Package, FileText, X, Printer, Receipt, Truck, Link2, Bell, StickyNote, Wallet, Link, Globe, CheckCircle2 } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
@@ -90,8 +89,6 @@ const OrdersList = () => {
   const [sort, setSort] = useState({ field: 'date', dir: 'desc' });
   const [company, setCompany] = useState({});
   const [paymentOrder, setPaymentOrder] = useState(null);
-  const [paymentData, setPaymentData] = useState({ amount: '', method: 'Cash', notes: '' });
-  const [paymentSaving, setPaymentSaving] = useState(false);
   const [statusBusyId, setStatusBusyId] = useState('');
   const [addInvoicePick, setAddInvoicePick] = useState(null);
   const [addInvoiceBusy, setAddInvoiceBusy] = useState(false);
@@ -333,64 +330,15 @@ const OrdersList = () => {
   );
 
   const openPayment = (order) => {
-    if (!order?.invoiceId) {
-      toast.error('Create the invoice first — advance and payments are recorded on the invoice');
+    if (isCancelledOrderStatus(order.status)) {
+      toast.error('A cancelled order cannot receive payment');
       return;
     }
-    const balance = Math.max(0, orderDisplayTotal(order) - Number(order.advancePayment || 0));
-    if (!(balance > 0)) {
+    if (!(orderBalanceDue(order) > 0)) {
       toast.message('This order is already fully paid');
       return;
     }
     setPaymentOrder(order);
-    setPaymentData({ amount: balance, method: 'Cash', notes: '' });
-  };
-
-  const saveOrderPayment = async (e) => {
-    e.preventDefault();
-    if (!paymentOrder) return;
-    const amount = Number(paymentData.amount) || 0;
-    const balance = Math.max(0, orderDisplayTotal(paymentOrder) - Number(paymentOrder.advancePayment || 0));
-    if (!(amount > 0)) {
-      toast.error('Enter a valid amount');
-      return;
-    }
-    setPaymentSaving(true);
-    try {
-      const playChime = preparePaymentChime();
-      const res = await ordersAPI.pay(paymentOrder.id, {
-        amount,
-        method: paymentData.method,
-        notes: paymentData.notes,
-        date: new Date().toISOString().slice(0, 10),
-      });
-      const data = res.data || {};
-      playChime?.();
-      await finishPaymentRecording(data.payment || data, {
-        company,
-        extras: {
-          customerName: paymentOrder.customerName,
-          customerPhone: paymentOrder.customerPhone,
-          customerEmail: paymentOrder.customerEmail,
-          reference: paymentOrder.orderId,
-          balanceDue: data.order?.balanceAmount ?? Math.max(0, balance - Math.min(amount, balance)),
-          totalAmount: orderDisplayTotal(paymentOrder),
-        },
-        notify: true,
-        sendEmail: false,
-      });
-      if (Number(data.extra) > 0) {
-        toast.message(`Extra ${formatCurrency(data.extra)} saved as customer credit`);
-      }
-      const invNo = data.invoice?.invoiceNumber || data.invoice?.invoiceNo;
-      toast.success(invNo ? `Payment recorded on invoice ${invNo}` : 'Payment recorded on invoice');
-      setPaymentOrder(null);
-      fetchOrders();
-    } catch (err) {
-      toast.error(err?.response?.data?.message || err?.message || 'Payment could not be recorded');
-    } finally {
-      setPaymentSaving(false);
-    }
   };
 
   const handleWhatsApp = async (order) => {
@@ -580,7 +528,7 @@ const OrdersList = () => {
         <div class="totals">
           <div><span>Subtotal</span><span>${formatCurrency(full.totalAmount || 0)}</span></div>
           <div><span>Advance</span><span>${formatCurrency(full.advancePayment || 0)}</span></div>
-          <div class="grand"><span>Balance Due</span><span>${formatCurrency((full.totalAmount || 0) - (full.advancePayment || 0))}</span></div>
+          <div class="grand"><span>Balance Due</span><span>${formatCurrency(orderBalanceDue(full))}</span></div>
         </div>
         <div class="footer">Thank you for your business! · ${company.name || 'AMZ Prints'} · ${company.website || ''}</div>
         <script>window.onload = () => { window.print(); setTimeout(() => window.close(), 300); };</script>
@@ -779,7 +727,7 @@ const OrdersList = () => {
             <Button size="icon" variant="outline" className="h-8 w-8 rounded-lg bg-white/50" title="Print" onClick={() => handlePrint(order)} data-testid={`print-order-${order.id}`}>
               <Printer className="h-3.5 w-3.5" />
             </Button>
-            <Button size="icon" variant="outline" className="h-8 w-8 rounded-lg bg-white/50 text-emerald-700" title="Record payment on invoice" onClick={() => openPayment(order)} data-testid={`pay-order-${order.id}`}>
+            <Button size="icon" variant="outline" className="h-8 w-8 rounded-lg bg-white/50 text-emerald-700" title="Receive payment" onClick={() => openPayment(order)} data-testid={`pay-order-${order.id}`}>
               <Wallet className="h-3.5 w-3.5" />
             </Button>
             {!isLockedOrder(order) && (
@@ -933,7 +881,7 @@ const OrdersList = () => {
                               </Button>
                             </>
                           ) : null}
-                          <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-700" onClick={() => openPayment(order)} title="Record payment on invoice"><Wallet className="h-4 w-4" /></Button>
+                          <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-700" onClick={() => openPayment(order)} title="Receive payment"><Wallet className="h-4 w-4" /></Button>
                           <Button size="icon" variant="ghost" className="h-8 w-8 text-green-600" onClick={() => handleWhatsApp(order)} title="WhatsApp"><WhatsAppIcon className="h-4 w-4" /></Button>
                           {needsDesignDocsReminder(order) && (
                             <>
@@ -1084,7 +1032,7 @@ const OrdersList = () => {
                 <div className="grid grid-cols-3 gap-4">
                   <div><p className="text-xs text-white/80 mb-1">Total</p><p className="text-xl font-bold text-white">{formatCurrency(viewOrder.totalAmount || 0)}</p></div>
                   <div><p className="text-xs text-white/80 mb-1">Received</p><p className="text-xl font-bold text-white">{formatCurrency(viewOrder.advancePayment || 0)}</p></div>
-                  <div><p className="text-xs text-white/80 mb-1">Balance</p><p className="text-xl font-bold text-white">{formatCurrency((viewOrder.totalAmount || 0) - (viewOrder.advancePayment || 0))}</p></div>
+                  <div><p className="text-xs text-white/80 mb-1">Balance</p><p className="text-xl font-bold text-white">{formatCurrency(orderBalanceDue(viewOrder))}</p></div>
                 </div>
                 {(viewOrder.paymentMethod || viewOrder.paymentStatus || viewOrder.orderSource) && (
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3 pt-3 border-t border-white/20 text-white/95 text-sm">
@@ -1171,7 +1119,7 @@ const OrdersList = () => {
                   </>
                 ) : null}
                 <Button variant="outline" className="text-emerald-700 border-emerald-200" onClick={() => openPayment(viewOrder)}>
-                  <Wallet className="h-4 w-4 mr-1" />Pay on invoice
+                  <Wallet className="h-4 w-4 mr-1" />Receive Payment
                 </Button>
                 {!isLockedOrder(viewOrder) && (
                   <Button style={{ backgroundColor: '#c84208' }} className="text-white" onClick={() => { setViewOpen(false); navigate(`/orders/${viewOrder.id}/edit`); }} data-testid="edit-from-dialog-button">
@@ -1184,48 +1132,14 @@ const OrdersList = () => {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!paymentOrder} onOpenChange={(open) => { if (!open && !paymentSaving) setPaymentOrder(null); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Record payment on invoice</DialogTitle>
-            <DialogDescription>
-              {paymentOrder?.orderId} · {paymentOrder?.customerName}
-              {paymentOrder?.invoiceNumber
-                ? ` — will be recorded on invoice ${paymentOrder.invoiceNumber}`
-                : ' — linked to this customer\'s unpaid invoice if one exists, otherwise a new invoice is created'}
-            </DialogDescription>
-          </DialogHeader>
-          {paymentOrder && (
-            <form onSubmit={saveOrderPayment} className="space-y-4">
-              <div className="rounded-lg bg-emerald-50 border border-emerald-100 p-3 text-sm">
-                <div className="flex justify-between"><span>Order total</span><strong>{formatCurrency(orderDisplayTotal(paymentOrder))}</strong></div>
-                <div className="flex justify-between mt-1"><span>Balance due</span><strong className="text-emerald-700">{formatCurrency(Math.max(0, orderDisplayTotal(paymentOrder) - Number(paymentOrder.advancePayment || 0)))}</strong></div>
-              </div>
-              <div>
-                <label className="text-sm font-medium">Amount</label>
-                <Input type="number" min="0.01" step="0.01" value={paymentData.amount} onChange={(e) => setPaymentData((p) => ({ ...p, amount: e.target.value }))} required autoFocus />
-              </div>
-              <div>
-                <label className="text-sm font-medium">Payment method</label>
-                <Select value={paymentData.method} onValueChange={(method) => setPaymentData((p) => ({ ...p, method }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="Cash">Cash</SelectItem><SelectItem value="Bank Transfer">Bank Transfer</SelectItem><SelectItem value="Card">Card</SelectItem><SelectItem value="Cheque">Cheque</SelectItem></SelectContent>
-                </Select>
-              </div>
-              <div>
-                <label className="text-sm font-medium">Note</label>
-                <Input value={paymentData.notes} onChange={(e) => setPaymentData((p) => ({ ...p, notes: e.target.value }))} placeholder="Receipt / transfer reference" />
-              </div>
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setPaymentOrder(null)} disabled={paymentSaving}>Cancel</Button>
-                <Button type="submit" className="text-white" style={{ backgroundColor: '#c84208' }} disabled={paymentSaving}>
-                  <Wallet className="h-4 w-4 mr-1" />{paymentSaving ? 'Saving…' : 'Record & print receipt'}
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
+      <ReceivePaymentDialog
+        order={paymentOrder && { ...paymentOrder, totalAmount: orderDisplayTotal(paymentOrder), balanceAmount: orderBalanceDue(paymentOrder) }}
+        onClose={() => setPaymentOrder(null)}
+        onSaved={({ order }) => {
+          fetchOrders();
+          if (order) setViewOrder((current) => (current?.id === order.id ? { ...current, ...order } : current));
+        }}
+      />
 
       <Dialog open={!!addInvoicePick} onOpenChange={(open) => { if (!open && !addInvoiceBusy) setAddInvoicePick(null); }}>
         <DialogContent className="max-w-md">
