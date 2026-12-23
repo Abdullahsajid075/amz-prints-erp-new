@@ -138,7 +138,7 @@ const DeliverySlip = () => {
     ${barcodeBlock(barcode, { height: 38 })}
   </section>
 </main>
-${printOnLoadScript(700)}
+${printOnLoadScript(60)}
 </body></html>`;
 
     const res = printHtml(html, { width: 390, height: 720, fallbackPopup: true });
