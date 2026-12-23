@@ -7,7 +7,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import InvoiceScanStrip, { InvoicePaymentCard } from './InvoiceScanStrip';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { invoicesAPI } from '@/services/api';
+import { customersAPI, invoicesAPI } from '@/services/api';
 import { notifyOrderEvent, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
 import { formatCurrency, invoiceOrderIds, invoiceLineItems } from '@/utils/helpers';
@@ -28,6 +28,7 @@ const InvoiceView = ({ isPublic = false }) => {
     ? null
     : getLiveSnapshot('invoices')?.value.find((inv) => String(inv.id) === String(invoiceId)) || null));
   const [loading, setLoading] = useState(!invoice);
+  const [accountDue, setAccountDue] = useState(0);
 
   const template = brand?.invoice?.template || 'bold';
   const accent = primary || '#c84208';
@@ -37,6 +38,10 @@ const InvoiceView = ({ isPublic = false }) => {
   const showStamp = brand?.invoice?.showStamp !== false;
   const showSignature = brand?.invoice?.showSignature !== false;
   const terms = brand?.invoice?.terms || 'Payment due within 30 days. All disputes subject to local jurisdiction.';
+
+  function pendingBalance() {
+    return Math.max(0, Number(invoice?.totalAmount || 0) + Number(invoice?.previousBalance || 0) - Number(invoice?.paidAmount || 0));
+  }
 
   const load = useCallback(async () => {
     try {
@@ -61,6 +66,19 @@ const InvoiceView = ({ isPublic = false }) => {
     load();
   }, [load]);
 
+  // What the customer still owes on other bills. Shown to staff and on the print, never added to this invoice.
+  const customerId = invoice?.customerId || '';
+  const ownBalance = pendingBalance();
+  useEffect(() => {
+    setAccountDue(0);
+    if (isPublic || !customerId || customerId === 'cust_walkin') return undefined;
+    let cancelled = false;
+    customersAPI.getById(customerId)
+      .then((res) => { if (!cancelled) setAccountDue(Number(res.data?.outstanding) || 0); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isPublic, customerId, ownBalance]);
+
   const handlePrint = () => {
     const title = documentFileName({
       docType: 'Invoice',
@@ -76,8 +94,6 @@ const InvoiceView = ({ isPublic = false }) => {
     toast.success('Shareable link copied!');
   };
 
-  const pendingBalance = () =>
-    Math.max(0, Number(invoice?.totalAmount || 0) + Number(invoice?.previousBalance || 0) - Number(invoice?.paidAmount || 0));
 
   const shareOnWhatsApp = async () => {
     const pendingWindow = openBlankWhatsAppTab();
@@ -163,6 +179,7 @@ const InvoiceView = ({ isPublic = false }) => {
     return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
   })();
   const balance = pendingBalance();
+  const otherDue = /cancel|void/i.test(String(invoice.status || '')) ? 0 : Math.max(0, accountDue - balance);
   const items = invoiceLineItems(invoice);
   const linkedOrders = invoiceOrderIds(invoice);
   const itemCount = items.length;
@@ -206,7 +223,7 @@ const InvoiceView = ({ isPublic = false }) => {
               </Button>
             )}
             {balance > 0 && (
-              <Button variant="outline" onClick={sendReminder} className="text-amber-700 border-amber-300" data-testid="remind-invoice-button">
+              <Button variant="outline" onClick={sendReminder} data-testid="remind-invoice-button">
                 <WhatsAppIcon className="h-4 w-4 mr-2" />
                 Reminder
               </Button>
@@ -239,7 +256,7 @@ const InvoiceView = ({ isPublic = false }) => {
       {template === 'bold' ? (
         <InvoiceRedesign
           invoice={invoice} company={company} items={items} linkedOrders={linkedOrders}
-          balance={balance} terms={terms} showStamp={showStamp} showSignature={showSignature}
+          balance={balance} otherDue={otherDue} terms={terms} showStamp={showStamp} showSignature={showSignature}
           showQR={showQR} verifyUrl={verifyUrl} websiteUrl={websiteUrl}
         />
       ) : (
@@ -346,6 +363,18 @@ const InvoiceView = ({ isPublic = false }) => {
                 {formatCurrency(balance)}
               </span>
             </div>
+            {otherDue > 0.009 && (
+              <>
+                <div className="flex justify-between py-1" data-testid="invoice-other-due">
+                  <span className="text-xs text-gray-600">Balance on other bills</span>
+                  <span className="text-xs font-semibold">{formatCurrency(otherDue)}</span>
+                </div>
+                <div className="flex justify-between py-1">
+                  <span className="text-xs font-bold">Total Account Balance</span>
+                  <span className="text-xs font-bold">{formatCurrency(balance + otherDue)}</span>
+                </div>
+              </>
+            )}
           </div>
         </div>
 

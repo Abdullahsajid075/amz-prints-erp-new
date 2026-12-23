@@ -181,11 +181,12 @@ function computeCustomerLedger(customer, orders, invoices, payments, opts = {}) 
     if (!(amt > 0)) return;
     const t = String(p.type || 'inflow').toLowerCase();
     const outflow = t === 'outflow' || t === 'out';
-    const adjustment = t === 'adjustment' || t === 'credit_applied';
+    // Using saved credit is not new money: it was counted when it was received.
+    if (/adjustment|credit_applied/.test(t) || /advance applied|credit applied/i.test(String(p.category || ''))) return;
     statement.push({
       date: p.date || '',
       type: outflow ? 'debit' : 'credit',
-      particular: p.notes || p.category || (adjustment ? 'Advance applied' : (outflow ? 'Payment out' : 'Payment received')),
+      particular: p.notes || p.category || (outflow ? 'Payment out' : 'Payment received'),
       reference: p.ref_id || p.id || '',
       invoiceNumber: '',
       orderId: '',
@@ -201,6 +202,24 @@ function computeCustomerLedger(customer, orders, invoices, payments, opts = {}) 
     running += num(line.debit) - num(line.credit);
     line.balance = running;
   });
+  // Older records can lack a payment entry (or have one that is on no bill).
+  // Say so in a line, so the statement ends on the same balance as every other screen.
+  const gap = Number((running - (invoiceOutstanding + orphanOutstanding - credit)).toFixed(2));
+  if (Math.abs(gap) > 0.009) {
+    statement.push({
+      date: statement.length ? statement[statement.length - 1].date : '',
+      type: gap > 0 ? 'credit' : 'debit',
+      particular: gap > 0 ? 'Paid earlier (no payment entry found)' : 'Payment entries not on any bill',
+      reference: '',
+      invoiceNumber: '',
+      orderId: '',
+      debit: gap > 0 ? 0 : -gap,
+      credit: gap > 0 ? gap : 0,
+      method: '',
+      notes: '',
+      balance: running - gap,
+    });
+  }
 
   return {
     totalBilled: invoiceBilled + orphanBilled,

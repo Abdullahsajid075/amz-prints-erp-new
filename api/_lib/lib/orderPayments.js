@@ -11,6 +11,7 @@ const { supabase } = require('../db');
 const { id, today, nowTime, num } = require('./util');
 const { asArray, collectOrderIds, invoiceStatusFromPaid, posReceiptRef, userLabel } = require('./helpers');
 const { isCancelledStatus } = require('./ledger');
+const { readAll } = require('./readAll');
 
 const CENT = 0.009;
 const WALK_IN = 'cust_walkin';
@@ -624,28 +625,55 @@ function invoiceMismatch(invoice, orders) {
   };
 }
 
-async function readAll(table, columns) {
-  const rows = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase.from(table).select(columns).order('id').range(from, from + 999);
-    if (error) throw error;
-    rows.push(...(data || []));
-    if (!data || data.length < 1000) return rows;
-  }
+/**
+ * Older versions copied a customer's open balance onto each new invoice while
+ * the old bill stayed open. Find what is still due in both places.
+ */
+function doubledBalances(orders, invoices) {
+  const live = invoices.filter((invoice) => !isCancelledStatus(invoice.status));
+  const billed = new Set(live.flatMap((invoice) => collectOrderIds({}, invoice).map(String)));
+  const bills = [
+    ...live.map((row) => ({ row, name: row.invoice_no || row.id, due: invoiceRemaining(row) })),
+    ...orders.filter((order) => !isCancelledStatus(order.status) && !/quotation/i.test(order.doc_type || '')
+      && !orderKeys(order).some((key) => billed.has(key)))
+      .map((row) => ({ row, name: row.order_id || row.id, due: num(row.balance_amount) })),
+  ].filter((bill) => bill.due > CENT);
+  const madeAt = (row) => String(row.created_at || row.date || '');
+  return live.filter((invoice) => invoice.customer_id && num(invoice.previous_balance) > CENT && invoiceRemaining(invoice) > CENT)
+    .map((invoice) => {
+      const older = bills.filter(({ row }) => row !== invoice
+        && String(row.customer_id || '') === String(invoice.customer_id) && madeAt(row) < madeAt(invoice));
+      const counted = round(Math.min(num(invoice.previous_balance), older.reduce((sum, bill) => sum + bill.due, 0)));
+      return counted > CENT && {
+        kind: 'previous',
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.invoice_no || invoice.id,
+        date: invoice.date || '',
+        madeAt: madeAt(invoice),
+        customerName: invoice.customer_name || '',
+        previousBalance: num(invoice.previous_balance),
+        counted,
+        otherBills: older.map((bill) => bill.name),
+        orders: [],
+      };
+    }).filter(Boolean)
+    // Newest first: each correction lowers what the older ones are compared with.
+    .sort((a, b) => b.madeAt.localeCompare(a.madeAt));
 }
 
 async function listMismatches() {
   const [orders, invoices] = await Promise.all([
-    readAll('orders', 'id,order_id,customer_id,total_amount,advance_payment,balance_amount,status'),
-    readAll('invoices', 'id,invoice_no,date,customer_id,customer_name,order_id,order_ids,total,previous_balance,paid,status,payment_history'),
+    readAll('orders', 'id,order_id,date,created_at,doc_type,customer_id,total_amount,advance_payment,balance_amount,status'),
+    readAll('invoices', 'id,invoice_no,date,created_at,customer_id,customer_name,order_id,order_ids,total,previous_balance,paid,status,payment_history'),
   ]);
   const byKey = new Map(orders.flatMap((order) => orderKeys(order).map((key) => [key, order])));
-  return invoices.map((invoice) => {
+  const differing = invoices.map((invoice) => {
     const linked = [...new Set(collectOrderIds({}, invoice).map((key) => byKey.get(String(key))).filter(Boolean))]
       .filter((order) => !isCancelledStatus(order.status)
         && (!invoice.customer_id || !order.customer_id || String(order.customer_id) === String(invoice.customer_id)));
     return invoiceMismatch(invoice, linked);
   }).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return [...doubledBalances(orders, invoices), ...differing];
 }
 
 /** Administrator states the right paid amount for an invoice on the mismatch list. */

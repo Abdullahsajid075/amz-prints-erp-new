@@ -20,7 +20,7 @@ function from(name) {
     is(key, value) { filters.push((row) => (row[key] ?? null) === value); return query; },
     gte(key, value) { filters.push((row) => row[key] != null && String(row[key]) >= String(value)); return query; },
     in(key, list) { filters.push((row) => list.map(String).includes(String(row[key]))); return query; },
-    ilike(key, value) { filters.push((row) => String(row[key] || '').toLowerCase() === String(value).toLowerCase()); return query; },
+    ilike(key, value) { filters.push((row) => String(row[key] || '').toLowerCase() === String(value).replace(/\\([\\%_])/g, '$1').toLowerCase()); return query; },
     order: () => query,
     limit(count) { window = [0, count - 1]; return query; },
     range(first, last) { window = [first, last]; return query; },
@@ -45,7 +45,8 @@ function from(name) {
     let match = rows.filter((row) => filters.every((test) => test(row)));
     if (action === 'update') match.forEach((row) => Object.assign(row, structuredClone(values)));
     if (action === 'delete') tables[name] = rows.filter((row) => !match.includes(row));
-    if (window) match = match.slice(window[0], window[1] + 1);
+    // Supabase never returns more than 1000 rows at once.
+    match = window ? match.slice(window[0], Math.min(window[1] + 1, window[0] + 1000)) : match.slice(0, 1000);
     match = structuredClone(match);
     return { data: single ? match[0] || null : match, error: null };
   }
@@ -60,12 +61,14 @@ require.cache[dbPath] = {
 const { dispatch } = require('../routes/dispatch');
 const { clearCache } = require('../lib/memoCache');
 
-const tokenFor = (id) => Buffer.from(JSON.stringify({ id })).toString('base64url');
+const { makeToken } = require('../lib/auth');
 
-async function call(method, path, body = {}, user = 'boss') {
+const tokenFor = (id) => makeToken({ id });
+
+async function call(method, path, body = {}, user = 'boss', token = user ? tokenFor(user) : '') {
   let answer;
   const res = { headersSent: false, setHeader() {}, status() { return this; }, json(value) { answer = value; return value; } };
-  await dispatch({ method, query: { path, token: tokenFor(user) }, headers: {}, body: structuredClone(body) }, res);
+  await dispatch({ method, query: { path, token }, headers: {}, body: structuredClone(body) }, res);
   return answer;
 }
 
@@ -113,6 +116,136 @@ async function ledger() {
 }
 
 const tests = {
+  async 'only a session signed by this server is accepted'() {
+    const [text, signature] = tokenFor('boss').split('.');
+    const forged = Buffer.from(JSON.stringify({ id: 'boss', exp: Date.now() + 1e6 })).toString('base64url');
+    for (const bad of [text, forged, `${forged}.${signature}`, `${text}.`, `${text}.${signature}x`, '', 'x.y.z']) {
+      assert.equal((await call('GET', '/orders', {}, '', bad))._status, 401, bad);
+    }
+    assert.equal((await call('GET', '/auth/me')).id, 'boss');
+    const { issueCustomerToken } = require('../lib/helpers');
+    assert.equal((await call('GET', '/orders', {}, '', issueCustomerToken({ id: 'boss' })))._status, 401);
+    assert.equal((await call('POST', '/public/customer/me', { token: tokenFor('c1') }, ''))._status, 401);
+    assert.equal((await call('POST', '/public/customer/me', { token: issueCustomerToken({ id: 'c1' }) }, '')).customer.id, 'c1');
+  },
+  async 'staff passwords are hashed, hidden and still work'() {
+    Object.assign(row('users', 'boss'), { password: 'old-pass' });
+    const login = (username, password) => call('POST', '/auth/login', { username, password }, '');
+    assert.equal((await login('boss', 'wrong'))._status, 401);
+    assert.equal((await login('boss', 'old-pass')).user.id, 'boss');
+    assert.match(row('users', 'boss').password, /^scrypt\$/);
+    const again = await login('boss', 'old-pass');
+    assert.equal((await call('GET', '/auth/me', {}, '', again.token)).id, 'boss');
+    assert.equal((await login('boss', row('users', 'boss').password))._status, 401);
+    const made = await ok('POST', '/users', { username: 'new', password: 'secret1', role: 'Sales' });
+    assert.equal(made.password, undefined);
+    assert.equal((await ok('GET', '/users')).some((item) => 'password' in item), false);
+    assert.equal((await login('new', 'secret1')).user.id, made.id);
+    await ok('PUT', `/users/${made.id}`, { password: 'secret2' });
+    assert.equal((await login('new', 'secret1'))._status, 401);
+    assert.equal((await login('new', 'secret2')).user.id, made.id);
+    await refused(403, 'GET', '/users', {}, 'sales');
+    await refused(403, 'PUT', '/users/sales', { role: 'Super Admin' }, 'sales');
+    await refused(409, 'DELETE', '/users/boss');
+    await refused(409, 'PUT', '/users/boss', { role: 'Sales' });
+  },
+  async 'the first password opens only an empty system'() {
+    const login = (password) => call('POST', '/auth/login', { username: 'admin', password }, '');
+    assert.equal((await login('admin123'))._status, 401);
+    tables.users.push({ id: 'user_admin', username: 'admin', role: 'Super Admin', status: 'Active', password: 'own-pass' });
+    assert.equal((await login('admin123'))._status, 401);
+    assert.equal((await login('own-pass')).user.id, 'user_admin');
+    process.env.DEFAULT_ADMIN_PASSWORD = 'way-back-in';
+    try {
+      assert.equal((await login('way-back-in')).user.id, 'user_admin');
+    } finally {
+      delete process.env.DEFAULT_ADMIN_PASSWORD;
+    }
+    tables.users = [];
+    assert.equal((await login('admin123')).user.id, 'user_admin');
+  },
+  async 'website forms cannot take over or rewrite a saved customer'() {
+    await newOrder(5000);
+    const saved = structuredClone(row('customers', 'c1'));
+    const join = { name: 'Someone', phone: '+92 300 0000001', email: 'x@example.com', password: 'secret1' };
+    await refused(409, 'POST', '/public/customer/register', join, '');
+    await ok('POST', '/public/lead', { name: 'Someone', phone: '03000000001', details: 'Need cards' }, '');
+    const now = row('customers', 'c1');
+    assert.deepEqual([now.name, now.notes, now.portal_password], [saved.name, saved.notes, saved.portal_password]);
+    assert.equal(tables.crm_notes.length, 1);
+    await refused(403, 'POST', '/customers/c1/portal-password', { password: 'given-by-shop' }, 'sales');
+    await ok('POST', '/customers/c1/portal-password', { password: 'given-by-shop' });
+    const inside = await ok('POST', '/public/customer/login', { phone: '0300-0000001', password: 'given-by-shop' }, '');
+    assert.equal(inside.customer.id, 'c1');
+    const fresh = await ok('POST', '/public/customer/register', { ...join, phone: '03110000000' }, '');
+    assert.equal((await ok('POST', '/public/customer/me', { token: fresh.token }, '')).orders.length, 0);
+    await refused(400, 'POST', '/public/customer/register', { ...join, phone: '03110000000', email: 'y@example.com' }, '');
+  },
+  async 'a new invoice leaves older dues on their own bill'() {
+    await ok('POST', '/invoices', { ...customer, items: lines(1000), totalAmount: 1000 });
+    await ok('POST', '/invoices', { ...customer, items: lines(500), totalAmount: 500, previousBalance: 1000 });
+    assert.deepEqual(await ledger(), [1500, 0]);
+    const [first, second] = tables.invoices;
+    assert.match(first.invoice_no, /^INV-\d{4}-\d{5}$/);
+    assert.notEqual(first.invoice_no, second.invoice_no);
+    await refused(409, 'POST', '/invoices', { ...customer, items: lines(5), totalAmount: 5, invoiceNumber: first.invoice_no });
+  },
+  async 'an old balance on two bills is listed and corrected once'() {
+    const old = { customer_id: 'c1', customer_name: 'Test', paid: 0, status: 'Unpaid', payment_history: [], order_ids: [] };
+    tables.invoices = [
+      { ...old, id: 'i1', invoice_no: 'A', total: 1000, previous_balance: 0, created_at: '2026-01-01' },
+      { ...old, id: 'i2', invoice_no: 'B', total: 500, previous_balance: 1000, created_at: '2026-01-02' },
+      { ...old, id: 'i3', invoice_no: 'C', total: 200, previous_balance: 2500, created_at: '2026-01-03' },
+    ];
+    assert.deepEqual(await ledger(), [5200, 0]);
+    let list = await ok('GET', '/payments/mismatches');
+    assert.deepEqual(list.map((item) => [item.invoiceNumber, item.counted]), [['C', 2500], ['B', 1000]]);
+    for (const item of list) await ok('PUT', `/invoices/${item.invoiceId}`, { previousBalance: item.previousBalance - item.counted });
+    list = await ok('GET', '/payments/mismatches');
+    assert.deepEqual([list.length, await ledger()], [0, [1700, 0]]);
+  },
+  async 'a payment covers the older balance printed on its invoice'() {
+    tables.invoices = [{
+      id: 'i1', invoice_no: 'A', customer_id: 'c1', total: 500, previous_balance: 300, paid: 0, status: 'Unpaid', payment_history: [], order_ids: [],
+    }];
+    await ok('POST', '/customers/c1/payment', { amount: 800 });
+    assert.deepEqual([bill(), credit(), await ledger()], [[500, 800, 'Paid'], 0, [0, 0]]);
+  },
+  async 'a customer payment naming an order goes to that order'() {
+    await newOrder(700);
+    const order = await newOrder(1000);
+    const saved = await ok('POST', '/customers/c1/payment', { amount: 400, linkedOrderId: order.orderId });
+    assert.equal(saved.allocations[0].allocated, 400);
+    assert.deepEqual([money(order), credit(), await ledger()], [[1000, 400, 600], 0, [1300, 0]]);
+  },
+  async 'using saved credit does not count as new money in the statement'() {
+    await ok('POST', '/customers/c1/payment', { amount: 1000 });
+    await ok('POST', '/invoices', { ...customer, items: lines(1500), totalAmount: 1500, applyCredit: 1000 });
+    const { statement, outstanding } = await ok('GET', '/customers/c1/ledger');
+    assert.equal(outstanding, 500);
+    assert.equal(statement.at(-1).balance, 500);
+  },
+  async 'totals stay right after 1000 rows'() {
+    for (let i = 0; i < 1205; i += 1) {
+      tables.orders.push({ id: `o${i}`, order_id: `ORD-${i}`, customer_id: 'c1', total_amount: 10, advance_payment: 0, balance_amount: 10, status: 'Printing', doc_type: 'Order', date: '2026-01-01' });
+    }
+    assert.deepEqual(await ledger(), [12050, 0]);
+    assert.equal((await ok('GET', '/orders')).length, 1205);
+    assert.equal((await ok('GET', '/reports')).summary.receivables, 12050);
+  },
+  async 'a billed order or an active customer cannot be deleted'() {
+    const order = await newOrder(900);
+    await ok('POST', `/orders/${order.id}/invoice`);
+    await refused(409, 'DELETE', `/orders/${order.id}`);
+    await refused(409, 'DELETE', '/customers/c1');
+  },
+  async 'a guessed invoice number shows no customer'() {
+    await ok('POST', '/invoices', { ...customer, items: lines(1000), totalAmount: 1000 });
+    const { invoice_no: no, share_token: share } = tables.invoices[0];
+    const shown = await ok('GET', `/public/verify/${no}`, {}, '');
+    assert.deepEqual([shown.verified, shown.customerName, shown.shareToken], [true, undefined, undefined]);
+    assert.equal((await ok('GET', `/public/verify/${share}`, {}, '')).customerName, 'Test');
+  },
   async 'advance is one receipt and follows the order onto its invoice'() {
     const order = await newOrder(10000, 3000);
     assert.deepEqual(receipts(), [3000]);

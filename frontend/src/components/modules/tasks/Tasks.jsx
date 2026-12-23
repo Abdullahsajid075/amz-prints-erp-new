@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   DndContext,
@@ -66,7 +67,7 @@ function ymd(value) {
 function isOverdue(task) {
   const d = ymd(task.deadline);
   if (!d || task.status === 'Completed' || task.status === 'Cancelled') return false;
-  return d < new Date().toISOString().slice(0, 10);
+  return d < todayKey();
 }
 
 function TaskCard({ task, onEdit, onDelete, overlay }) {
@@ -198,7 +199,7 @@ const Tasks = () => {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayKey();
     return tasks.filter((t) => {
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
       if (employeeFilter !== 'all' && t.assigneeId !== employeeFilter) return false;

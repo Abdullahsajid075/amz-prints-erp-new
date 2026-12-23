@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -41,7 +42,7 @@ const TYPES = [
 ];
 
 const empty = {
-  date: new Date().toISOString().split('T')[0],
+  get date() { return todayKey(); },
   type: 'inflow',
   category: 'Invoice Payment',
   method: 'Cash',
@@ -332,7 +333,7 @@ const Payments = () => {
     if (isOut) {
       try {
         await expensesAPI.create({
-          date: payment.date || new Date().toISOString().slice(0, 10),
+          date: payment.date || todayKey(),
           category: payment.category || 'Payment Out',
           amount: Number(payment.amount) || 0,
           description: `Payment Out · ${payment.party || ''} · Ref ${payment.reference || ''}`.trim(),
@@ -599,28 +600,28 @@ const Payments = () => {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="erp-kpi flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#10B981' }}>
+          <div className="hidden sm:flex shrink-0 w-11 h-11 rounded-xl items-center justify-center" style={{ backgroundColor: '#10B981' }}>
             <TrendingUp className="h-5 w-5 text-white" />
           </div>
-          <div><p className="text-[10px] uppercase tracking-[0.12em] text-slate-500 font-bold">Money In</p><p className="font-display text-lg font-bold text-emerald-700">{formatCurrency(stats.inflow)}</p></div>
+          <div><p className="text-[10px] uppercase tracking-[0.12em] text-slate-500 font-bold">Money In</p><p className="font-display text-[15px] sm:text-lg font-bold text-emerald-700">{formatCurrency(stats.inflow)}</p></div>
         </div>
         <div className="erp-kpi flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#EF4444' }}>
+          <div className="hidden sm:flex shrink-0 w-11 h-11 rounded-xl items-center justify-center" style={{ backgroundColor: '#EF4444' }}>
             <TrendingDown className="h-5 w-5 text-white" />
           </div>
-          <div><p className="text-[10px] uppercase tracking-[0.12em] text-slate-500 font-bold">Money Out</p><p className="font-display text-lg font-bold text-rose-600">{formatCurrency(stats.outflow)}</p></div>
+          <div><p className="text-[10px] uppercase tracking-[0.12em] text-slate-500 font-bold">Money Out</p><p className="font-display text-[15px] sm:text-lg font-bold text-rose-600">{formatCurrency(stats.outflow)}</p></div>
         </div>
         <div className="erp-kpi flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#c84208' }}>
+          <div className="hidden sm:flex shrink-0 w-11 h-11 rounded-xl items-center justify-center" style={{ backgroundColor: '#c84208' }}>
             <Wallet className="h-5 w-5 text-white" />
           </div>
-          <div><p className="text-[10px] uppercase tracking-[0.12em] text-slate-500 font-bold">Net Balance</p><p className={`font-display text-lg font-bold ${stats.net >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>{formatCurrency(stats.net)}</p></div>
+          <div><p className="text-[10px] uppercase tracking-[0.12em] text-slate-500 font-bold">Net Balance</p><p className={`font-display text-[15px] sm:text-lg font-bold ${stats.net >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>{formatCurrency(stats.net)}</p></div>
         </div>
         <div className="erp-kpi flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#1C2430' }}>
+          <div className="hidden sm:flex shrink-0 w-11 h-11 rounded-xl items-center justify-center" style={{ backgroundColor: '#1C2430' }}>
             <CreditCard className="h-5 w-5 text-white" />
           </div>
-          <div><p className="text-[10px] uppercase tracking-[0.12em] text-slate-500 font-bold">Transactions</p><p className="font-display text-lg font-bold text-ink">{stats.count}</p></div>
+          <div><p className="text-[10px] uppercase tracking-[0.12em] text-slate-500 font-bold">Transactions</p><p className="font-display text-[15px] sm:text-lg font-bold text-ink">{stats.count}</p></div>
         </div>
       </div>
 
@@ -659,8 +660,8 @@ const Payments = () => {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table>
-                  <thead><tr>
+                <table className="max-md:block">
+                  <thead className="max-md:hidden"><tr>
                     <th>Date</th>
                     <th>Type</th>
                     <th>Category</th>
@@ -670,29 +671,29 @@ const Payments = () => {
                     <th className="!text-right">Amount</th>
                     <th className="!text-right">Actions</th>
                   </tr></thead>
-                  <tbody>
+                  <tbody className="max-md:block">
                     {sorted.map(p => {
                       const isIn = p.type === 'inflow';
                       const action = paymentAction(p, cancelledIds);
                       const T = isIn ? ArrowDownLeft : ArrowUpRight;
                       return (
-                        <tr key={p.id} className="border-b hover:bg-orange-50/50" data-testid={`payment-row-${p.id}`}>
-                          <td className="py-3 px-3 text-sm text-gray-600">{formatDate(p.date)}</td>
-                          <td className="py-3 px-3">
+                        <tr key={p.id} className="border-b hover:bg-orange-50/50 max-md:grid max-md:grid-cols-[1fr_auto] max-md:py-2 max-md:[&>td]:!border-0" data-testid={`payment-row-${p.id}`}>
+                          <td className="py-3 px-3 text-sm text-gray-600 whitespace-nowrap max-md:!py-1 max-md:order-5 max-md:self-center">{formatDate(p.date)}</td>
+                          <td className="py-3 px-3 max-md:hidden">
                             <div className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-semibold ${isIn ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
                               <T className="h-3 w-3" />{isIn ? 'In' : 'Out'}
                             </div>
                           </td>
-                          <td className="py-3 px-3 text-sm">
-                            {p.category}
+                          <td className="py-3 px-3 text-sm max-md:!py-1 max-md:order-3 max-md:text-slate-600">
+                            {p.category}<span className="md:hidden"> · {p.method}</span>
                             {action === 'cancelled' && <Badge className="ml-2 bg-rose-100 text-rose-800" title={p.notes}>Cancelled</Badge>}
                             {(action === 'cancelled' || p.category === 'Payment Cancelled') && <p className="text-[11px] text-slate-500 max-w-[240px]">{p.notes}</p>}
                           </td>
-                          <td className="py-3 px-3 text-sm font-medium">{p.party}</td>
-                          <td className="py-3 px-3 text-xs" style={{ color: '#c84208' }}>{displayPaymentRef(p) || '-'}</td>
-                          <td className="py-3 px-3"><Badge variant="outline" className="text-xs gap-1"><Building className="h-3 w-3" />{p.method}</Badge></td>
-                          <td className={`py-3 px-3 text-right font-bold ${isIn ? 'text-emerald-700' : 'text-rose-600'}`}>{isIn ? '+' : '-'}{formatCurrency(p.amount)}</td>
-                          <td className="py-3 px-3 text-right">
+                          <td className="py-3 px-3 text-sm font-medium max-md:!py-1 max-md:order-1">{p.party}</td>
+                          <td className="py-3 px-3 text-xs max-md:!py-1 max-md:order-4 max-md:text-right" style={{ color: '#c84208' }}>{displayPaymentRef(p) || '-'}</td>
+                          <td className="py-3 px-3 max-md:hidden"><Badge variant="outline" className="text-xs gap-1"><Building className="h-3 w-3" />{p.method}</Badge></td>
+                          <td className={`py-3 px-3 text-right font-bold whitespace-nowrap max-md:!py-1 max-md:order-2 ${isIn ? 'text-emerald-700' : 'text-rose-600'}`}>{isIn ? '+' : '-'}{formatCurrency(p.amount)}</td>
+                          <td className="py-3 px-3 text-right max-md:!py-0 max-md:order-6">
                             <div className="flex items-center gap-1 justify-end">
                               <Button size="icon" variant="ghost" title="Print slip" onClick={() => reprint(p)}>
                                 <Printer className="h-4 w-4" />

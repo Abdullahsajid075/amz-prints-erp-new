@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import ProductPicker from '@/components/shared/ProductPicker';
 import AppLoader from '@/components/shared/AppLoader';
@@ -53,8 +54,8 @@ const emptyInvoice = {
   customerEmail: '',
   customerPhone: '',
   customerAddress: '',
-  date: new Date().toISOString().split('T')[0],
-  dueDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
+  get date() { return todayKey(); },
+  get dueDate() { return todayKey(Date.now() + 30 * 86400000); },
   items: [emptyItem()],
   taxRate: 0,
   discount: 0,
@@ -201,10 +202,7 @@ const InvoiceForm = () => {
 
   const loadInvoice = useCallback(async () => {
     if (!isEdit) {
-      setFormData({
-        ...emptyInvoice,
-        invoiceNumber: `INV-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
-      });
+      setFormData({ ...emptyInvoice });
       setLoaded(true);
       return;
     }
@@ -216,7 +214,7 @@ const InvoiceForm = () => {
         if (!d) return '';
         const s = String(d);
         if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-        try { return new Date(d).toISOString().slice(0, 10); } catch { return ''; }
+        try { return todayKey(new Date(d)); } catch { return ''; }
       };
       let rawItems = inv.items;
       if (typeof rawItems === 'string') {
@@ -519,6 +517,7 @@ const InvoiceForm = () => {
       || DEFAULT_WHATSAPP_TEMPLATES.invoice_generated;
     let text = fillTemplate(template, vars);
     if (!text) text = fillTemplate(DEFAULT_WHATSAPP_TEMPLATES.invoice_generated, vars);
+    if (otherDue > 0.009) text = `${text}\n\nBalance on older bills: ${formatCurrency(otherDue)}`;
     if (invoiceUrl && !text.includes(invoiceUrl)) {
       text = `${text}\n\nInvoice link: ${invoiceUrl}`;
     }
@@ -540,9 +539,9 @@ const InvoiceForm = () => {
   const tax = (subtotal * (formData.taxRate || 0)) / 100;
   const total = subtotal + tax - (formData.discount || 0);
   const linkedOrderBalance = Object.values(formData.orderBalances || {}).reduce((sum, amount) => sum + amount, 0);
-  const previousBalance = isEdit
-    ? Number(formData.previousBalance || 0)
-    : Math.max(0, Number(formData.previousBalance || 0) - linkedOrderBalance - customerCredit);
+  const previousBalance = isEdit ? Number(formData.previousBalance || 0) : 0;
+  // Older dues stay on their own bills. Shown here for information only.
+  const otherDue = isEdit ? 0 : Math.max(0, Number(formData.previousBalance || 0) - linkedOrderBalance - customerCredit);
   const grandTotal = total + previousBalance;
   const creditUse = isEdit ? 0 : Math.max(0, Number(applyCredit) || 0);
   const orderAdvanceTotal = Object.values(formData.orderAdvances || {}).reduce((s, n) => s + (Number(n) || 0), 0);
@@ -648,7 +647,7 @@ const InvoiceForm = () => {
       } else {
         res = await invoicesAPI.create(payload);
         playChime?.();
-        toast.success(`Invoice ${payload.invoiceNumber || res.data?.invoiceNumber || ''} created. Linked orders are eligible for delivery and were not marked Delivered.`);
+        toast.success(`Invoice ${res.data?.invoiceNumber || payload.invoiceNumber} created. Linked orders are eligible for delivery and were not marked Delivered.`);
         const data = { ...payload, ...(res.data || {}) };
         try {
           await sendInvoiceWhatsApp(data, grandTotal, balance, Number(formData.paidAmount) || 0, waWindow);
@@ -663,9 +662,9 @@ const InvoiceForm = () => {
               balanceDue: balance,
               method: 'Invoice payment',
               category: 'Invoice Payment',
-              reference: payload.invoiceNumber,
+              reference: data.invoiceNumber,
               date: payload.date,
-              notes: `Invoice ${payload.invoiceNumber}`,
+              notes: `Invoice ${data.invoiceNumber}`,
               shareToken: data.shareToken || payload.shareToken,
               orderId: payload.orderId,
             }, company || {});
@@ -755,6 +754,14 @@ const InvoiceForm = () => {
                 onCustomersChange={(c) => setCustomers((prev) => [c, ...prev.filter((x) => x.id !== c.id)])}
                 onChange={selectCustomer}
               />
+              {formData.customerId && otherDue > 0.009 && (
+                <div className="p-3 rounded-lg bg-yellow-50 border border-yellow-200" data-testid="other-dues">
+                  <p className="text-sm font-bold text-amber-900">
+                    Balance on older bills: {formatCurrency(otherDue)}
+                  </p>
+                  <p className="text-xs text-yellow-800 mt-0.5">It stays on those bills and is not added to this invoice.</p>
+                </div>
+              )}
               {formData.customerId && previousBalance > 0.009 && (
                 <div className="p-3 rounded-lg bg-yellow-50 border border-yellow-200">
                   <p className="text-sm font-bold text-amber-900">This customer has an outstanding balance.</p>
@@ -791,7 +798,8 @@ const InvoiceForm = () => {
                 <Input
                   value={formData.invoiceNumber}
                   onChange={(e) => setFormData((f) => ({ ...f, invoiceNumber: e.target.value }))}
-                  required
+                  placeholder={isEdit ? '' : 'Given automatically'}
+                  required={isEdit}
                   data-testid="invoice-number-input"
                 />
               </div>
@@ -867,7 +875,7 @@ const InvoiceForm = () => {
         )}
 
         <Card className="border-orange-100/80 shadow-sm rounded-2xl">
-          <CardHeader className="py-3 flex flex-row items-center justify-between space-y-0 gap-2">
+          <CardHeader className="py-3 flex flex-row flex-wrap items-center justify-between space-y-0 gap-2">
             <CardTitle className="text-base">Products *</CardTitle>
             <div className="flex gap-2">
               <Button type="button" size="sm" variant="outline" onClick={goAddProduct}>

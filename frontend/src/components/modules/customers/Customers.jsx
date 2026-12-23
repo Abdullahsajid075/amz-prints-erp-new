@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -29,7 +30,7 @@ import { openBlankWhatsAppTab } from '@/services/notifications';
 import { useAuth } from '@/context/AuthContext';
 import { sortBy } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
-import { Plus, Search, User, TrendingUp, X, Save, BookOpen, Bell, Kanban, ShieldBan, Wallet, QrCode, Camera, IdCard, Download, Edit, Trash2 } from 'lucide-react';
+import { Plus, Search, User, TrendingUp, X, Save, BookOpen, Bell, Kanban, ShieldBan, Wallet, QrCode, Camera, IdCard, Download, Edit, KeyRound, Trash2 } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 
@@ -68,9 +69,12 @@ const Customers = () => {
   const [blockReason, setBlockReason] = useState('');
   const [blockSaving, setBlockSaving] = useState(false);
   const [payCustomer, setPayCustomer] = useState(null);
-  const [payData, setPayData] = useState({ amount: '', method: 'Cash', notes: '', date: new Date().toISOString().slice(0, 10), reference: '' });
+  const [payData, setPayData] = useState({ amount: '', method: 'Cash', notes: '', date: todayKey(), reference: '' });
   const [paySaving, setPaySaving] = useState(false);
   const [imageBusy, setImageBusy] = useState(false);
+  const [webCustomer, setWebCustomer] = useState(null);
+  const [webPassword, setWebPassword] = useState('');
+  const [webSaving, setWebSaving] = useState(false);
   const [qrCustomer, setQrCustomer] = useState(null);
   const [cardCustomer, setCardCustomer] = useState(null);
   const [qrPng, setQrPng] = useState('');
@@ -251,7 +255,7 @@ const Customers = () => {
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this customer?')) return;
     try { await customersAPI.delete(id); toast.success('Deleted'); fetchCustomers(); }
-    catch (err) { console.error(err); toast.error('Failed to delete'); }
+    catch (err) { console.error(err); toast.error(err.response?.data?.message || 'Failed to delete'); }
   };
 
   const sendBalanceRequest = (customer, outstanding) => {
@@ -336,13 +340,27 @@ const Customers = () => {
     }
   };
 
+  const saveWebPassword = async (event) => {
+    event.preventDefault();
+    setWebSaving(true);
+    try {
+      await customersAPI.setPortalPassword(webCustomer.id, webPassword);
+      toast.success(`Website login is ready for ${webCustomer.name}. They sign in with their phone number.`);
+      setWebCustomer(null);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not save the website password');
+    } finally {
+      setWebSaving(false);
+    }
+  };
+
   const openCustomerPayment = (c) => {
     setPayCustomer(c);
     setPayData({
       amount: Number(c.outstanding) > 0 ? c.outstanding : '',
       method: 'Cash',
       notes: '',
-      date: new Date().toISOString().slice(0, 10),
+      date: todayKey(),
       reference: '',
     });
   };
@@ -461,8 +479,8 @@ const Customers = () => {
               </div>
             ) : (
               <div className="overflow-x-auto" data-testid="customer-directory-table">
-                <table className="w-full text-sm">
-                  <thead>
+                <table className="w-full text-sm max-md:block">
+                  <thead className="max-md:hidden">
                     <tr className="text-left text-xs uppercase tracking-wide text-slate-500 border-b">
                       <th className="py-2 px-2">Customer</th>
                       <th className="py-2 px-2">Phone</th>
@@ -472,12 +490,12 @@ const Customers = () => {
                       <th className="py-2 px-2 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="max-md:block">
                     {sorted.map((c) => {
                       const pending = customerHasPendingPayment(c);
                       const blocked = isCustomerBlocked(c);
                       return (
-                        <tr key={c.id} className="border-b last:border-0 hover:bg-orange-50/40" data-testid={`customer-row-${c.id}`}>
+                        <tr key={c.id} className="border-b last:border-0 hover:bg-orange-50/40 max-md:grid max-md:grid-cols-[1fr_auto] max-md:items-center max-md:py-2" data-testid={`customer-row-${c.id}`}>
                           <td className="py-2 px-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <div className="w-8 h-8 rounded-lg overflow-hidden bg-slate-100 shrink-0 flex items-center justify-center text-xs font-bold" style={{ color: '#24211e' }}>
@@ -490,12 +508,12 @@ const Customers = () => {
                               </div>
                             </div>
                           </td>
-                          <td className="py-2 px-2 text-slate-600">{c.phone || '—'}</td>
-                          <td className="py-2 px-2 text-slate-600">{c.city || '—'}</td>
-                          <td className={`py-2 px-2 text-right font-bold ${pending ? 'text-rose-600' : 'text-emerald-700'}`}>{formatCurrency(c.outstanding)}</td>
-                          <td className="py-2 px-2 text-right text-sky-700">{formatCurrency(c.creditBalance)}</td>
-                          <td className="py-2 px-2">
-                            <div className="flex flex-wrap justify-end gap-1">
+                          <td className="py-2 px-2 text-slate-600 max-md:order-3 max-md:py-0.5">{c.phone || '—'}</td>
+                          <td className="py-2 px-2 text-slate-600 max-md:hidden">{c.city || '—'}</td>
+                          <td className={`py-2 px-2 text-right font-bold whitespace-nowrap max-md:order-2 ${pending ? 'text-rose-600' : 'text-emerald-700'}`}><span className="md:hidden block text-[10px] font-semibold uppercase text-slate-500">Balance</span>{formatCurrency(c.outstanding)}</td>
+                          <td className="py-2 px-2 text-right text-sky-700 whitespace-nowrap max-md:order-4 max-md:py-0.5"><span className="md:hidden text-xs">Advance </span>{formatCurrency(c.creditBalance)}</td>
+                          <td className="py-2 px-2 max-md:order-5 max-md:col-span-2 max-md:py-0.5">
+                            <div className="flex flex-wrap justify-end gap-1 max-md:gap-0">
                               <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => openLedger(c)} title="Ledger"><BookOpen className="h-4 w-4" /></Button>
                               <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => openEdit(c)} title="Edit"><Edit className="h-4 w-4" /></Button>
                               <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => openCustomerPayment(c)} title="Payment"><Wallet className="h-4 w-4" /></Button>
@@ -508,6 +526,9 @@ const Customers = () => {
                                 <span className="text-[10px] text-slate-400 self-center px-1">Card locked</span>
                               )}
                               <Button size="sm" variant="ghost" className="h-8 px-2 text-green-600" onClick={() => sendBalanceRequest(c, c.outstanding)} disabled={balanceSending} title="WhatsApp"><WhatsAppIcon className="h-4 w-4" /></Button>
+                              {canUnblock && c.id !== 'cust_walkin' && (
+                                <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => { setWebCustomer(c); setWebPassword(''); }} title="Website login"><KeyRound className="h-4 w-4" /></Button>
+                              )}
                               {blocked && canUnblock ? (
                                 <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => handleUnblock(c)} title="Unblock"><ShieldBan className="h-4 w-4" /></Button>
                               ) : (
@@ -752,6 +773,29 @@ const Customers = () => {
               </DialogFooter>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!webCustomer} onOpenChange={(open) => { if (!open) setWebCustomer(null); }}>
+        <DialogContent className="max-w-md" data-testid="web-password-dialog">
+          <DialogHeader>
+            <DialogTitle>Website login</DialogTitle>
+            <DialogDescription>
+              Set a password for {webCustomer?.name}. They sign in on the website with {webCustomer?.phone || 'their phone number'} and see their orders and balance.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={saveWebPassword} className="space-y-3">
+            <div>
+              <Label htmlFor="web-password">New password *</Label>
+              <Input id="web-password" type="text" autoComplete="off" minLength={6} required value={webPassword} onChange={(e) => setWebPassword(e.target.value)} />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={() => setWebCustomer(null)}>Cancel</Button>
+              <Button type="submit" className="text-white" style={{ backgroundColor: '#c84208' }} disabled={webSaving || !webCustomer?.phone}>
+                {webSaving ? 'Saving…' : 'Save password'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 

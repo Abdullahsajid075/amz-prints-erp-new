@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import { printPaymentSlip, notifyPaymentEvent } from '@/services/notifications';
 import { toast } from 'sonner';
 
@@ -6,7 +7,7 @@ export function normalizeSlipPayment(payment, extras = {}) {
   const p = payment || {};
   return {
     id: p.id,
-    date: p.date || new Date().toISOString().slice(0, 10),
+    date: p.date || todayKey(),
     type: p.type || 'inflow',
     category: p.category || extras.category || 'Invoice Payment',
     party: p.customerName || p.customername || p.party || extras.customerName || '',

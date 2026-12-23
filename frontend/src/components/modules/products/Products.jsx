@@ -385,7 +385,7 @@ const Products = () => {
         title="Products"
         subtitle="Catalog with photos · on-hand quantity from purchases only"
         actions={(
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" className="h-9 rounded-xl">
               <Link to="/warehouse/inventory/settings">Categories, materials & variations</Link>
             </Button>

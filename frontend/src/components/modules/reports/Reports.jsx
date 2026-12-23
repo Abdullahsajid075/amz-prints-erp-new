@@ -409,20 +409,20 @@ const Reports = () => {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="w-12 h-12 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#10B981' }}><TrendingUp className="h-6 w-6 text-white" /></div>
-          <div><p className="text-xs text-gray-500 uppercase font-medium">Total Income</p><p className="text-xl font-bold text-green-700">{formatCurrency(pl.income)}</p></div>
+          <div className="hidden sm:flex shrink-0 w-12 h-12 rounded-lg items-center justify-center" style={{ backgroundColor: '#10B981' }}><TrendingUp className="h-6 w-6 text-white" /></div>
+          <div><p className="text-xs text-gray-500 uppercase font-medium">Total Income</p><p className="text-base sm:text-xl font-bold text-green-700">{formatCurrency(pl.income)}</p></div>
         </CardContent></Card>
         <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="w-12 h-12 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#EF4444' }}><TrendingDown className="h-6 w-6 text-white" /></div>
-          <div><p className="text-xs text-gray-500 uppercase font-medium">Expenses</p><p className="text-xl font-bold text-red-600">{formatCurrency(pl.expenses)}</p></div>
+          <div className="hidden sm:flex shrink-0 w-12 h-12 rounded-lg items-center justify-center" style={{ backgroundColor: '#EF4444' }}><TrendingDown className="h-6 w-6 text-white" /></div>
+          <div><p className="text-xs text-gray-500 uppercase font-medium">Expenses</p><p className="text-base sm:text-xl font-bold text-red-600">{formatCurrency(pl.expenses)}</p></div>
         </CardContent></Card>
         <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="w-12 h-12 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#8B5CF6' }}><ShoppingBag className="h-6 w-6 text-white" /></div>
-          <div><p className="text-xs text-gray-500 uppercase font-medium">Purchases</p><p className="text-xl font-bold">{formatCurrency(pl.purchases)}</p></div>
+          <div className="hidden sm:flex shrink-0 w-12 h-12 rounded-lg items-center justify-center" style={{ backgroundColor: '#8B5CF6' }}><ShoppingBag className="h-6 w-6 text-white" /></div>
+          <div><p className="text-xs text-gray-500 uppercase font-medium">Purchases</p><p className="text-base sm:text-xl font-bold">{formatCurrency(pl.purchases)}</p></div>
         </CardContent></Card>
         <Card><CardContent className="p-4 flex items-center gap-3">
-          <div className="w-12 h-12 rounded-lg flex items-center justify-center" style={{ backgroundColor: pl.profit >= 0 ? (primary || '#c84208') : '#EF4444' }}><DollarSign className="h-6 w-6 text-white" /></div>
-          <div><p className="text-xs text-gray-500 uppercase font-medium">{pl.profit >= 0 ? 'Net Profit' : 'Net Loss'}</p><p className="text-xl font-bold" style={{ color: pl.profit >= 0 ? (primary || '#c84208') : '#EF4444' }}>{formatCurrency(Math.abs(pl.profit))}</p></div>
+          <div className="hidden sm:flex shrink-0 w-12 h-12 rounded-lg items-center justify-center" style={{ backgroundColor: pl.profit >= 0 ? (primary || '#c84208') : '#EF4444' }}><DollarSign className="h-6 w-6 text-white" /></div>
+          <div><p className="text-xs text-gray-500 uppercase font-medium">{pl.profit >= 0 ? 'Net Profit' : 'Net Loss'}</p><p className="text-base sm:text-xl font-bold" style={{ color: pl.profit >= 0 ? (primary || '#c84208') : '#EF4444' }}>{formatCurrency(Math.abs(pl.profit))}</p></div>
         </CardContent></Card>
       </div>
 

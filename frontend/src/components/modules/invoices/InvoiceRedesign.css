@@ -262,6 +262,7 @@
     .sheet-body { padding: 0 16px 20px; }
     .summary { flex-direction: column; }
     .left-col, .right-col { width: 100%; }
+    .invoice-reference-table th, .invoice-reference-table td { padding-inline: 5px; font-size: 11px; }
   }
 
   @media print {

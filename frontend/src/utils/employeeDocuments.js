@@ -2,6 +2,7 @@
  * Employee ID card (2.2" × 3.5"), name badge (65×25 mm), experience letter.
  * Opens print window → Save as PDF from browser print dialog.
  */
+import { todayKey } from '@/utils/today';
 import { barcodeBlock, openPrintWindow, printOnLoadScript } from '@/utils/printHelpers';
 
 const CARD_W = '2.2in';
@@ -225,7 +226,7 @@ export function printExperienceLetter(emp, company = {}, { autoPrint = true } = 
   const c = companyBits(company);
   const code = empCode(emp);
   const verify = employeeVerifyUrl(emp);
-  const today = fmtDate(new Date().toISOString().slice(0, 10));
+  const today = fmtDate(todayKey());
   const from = fmtDate(emp.joinDate);
   const to = emp.endDate ? fmtDate(emp.endDate) : 'present';
   const logo = c.logo

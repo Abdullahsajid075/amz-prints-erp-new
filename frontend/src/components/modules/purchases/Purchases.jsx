@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import { vendorPaymentRequestId } from '@/utils/vendorPaymentAllocation';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -66,7 +67,7 @@ function vendorPreviousPayable(purchases, vendorId, excludeId) {
 
 const emptyPurchase = {
   vendorId: '', vendorInvoiceNumber: '',
-  purchaseDate: new Date().toISOString().split('T')[0],
+  get purchaseDate() { return todayKey(); },
   expectedDeliveryDate: '', actualDeliveryDate: '',
   status: 'Draft',
   linkedOrderId: '',
@@ -140,7 +141,7 @@ const Purchases = () => {
   const [formData, setFormData] = useState(emptyPurchase);
   const [saving, setSaving] = useState(false);
   const [paymentPurchase, setPaymentPurchase] = useState(null);
-  const [paymentData, setPaymentData] = useState({ amount: 0, method: 'Cash', date: new Date().toISOString().split('T')[0], notes: '' });
+  const [paymentData, setPaymentData] = useState({ amount: 0, method: 'Cash', date: todayKey(), notes: '' });
   const [paymentMethods, setPaymentMethods] = useState(['Cash', 'Bank Transfer', 'UPI', 'Card', 'Cheque']);
   const [paying, setPaying] = useState(false);
   const [searchParams] = useSearchParams();
@@ -388,7 +389,7 @@ const Purchases = () => {
         amount: Number(amount),
         vendorName: vendorName || '',
         refId: refId || poNumber || '',
-        date: date || new Date().toISOString().split('T')[0],
+        date: date || todayKey(),
         category: 'Purchase Payment',
         method: method || 'Cash',
         party: vendorName || '',
@@ -456,11 +457,11 @@ const Purchases = () => {
       vendorId: String(vendor.id),
       vendorName: String(vendor.name || '').trim(),
       vendorInvoiceNumber: formData.vendorInvoiceNumber || '',
-      purchaseDate: toDateInputValue(formData.purchaseDate) || new Date().toISOString().split('T')[0],
-      date: toDateInputValue(formData.purchaseDate) || new Date().toISOString().split('T')[0],
+      purchaseDate: toDateInputValue(formData.purchaseDate) || todayKey(),
+      date: toDateInputValue(formData.purchaseDate) || todayKey(),
       expectedDeliveryDate: toDateInputValue(formData.expectedDeliveryDate) || '',
       actualDeliveryDate: formData.status === 'Received'
-        ? (toDateInputValue(formData.actualDeliveryDate) || new Date().toISOString().split('T')[0])
+        ? (toDateInputValue(formData.actualDeliveryDate) || todayKey())
         : (toDateInputValue(formData.actualDeliveryDate) || ''),
       status: normalizePoStatus(formData.status || 'Draft'),
       linkedOrderId: formData.linkedOrderId || '',
@@ -544,7 +545,7 @@ const Purchases = () => {
         totalAmount: row.totalAmount,
         paidAmount: row.paidAmount,
         status: 'Received',
-        actualDeliveryDate: new Date().toISOString().split('T')[0],
+        actualDeliveryDate: todayKey(),
       });
       toast.success('Marked received. Inventory updated from this purchase.');
       if (row.linkedOrderId) toast.info(`Linked order ${row.linkedOrderId} is Ready for Delivery when stock covers it.`);
@@ -578,7 +579,7 @@ const Purchases = () => {
       amount: outstanding,
       requestId: vendorPaymentRequestId(),
       method: paymentMethods[0] || 'Cash',
-      date: new Date().toISOString().split('T')[0],
+      date: todayKey(),
       notes: '',
     });
   };

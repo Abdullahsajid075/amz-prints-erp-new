@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { num, truthy } = require('./util');
+const { issueToken, readToken } = require('./signedToken');
 
 function isAdminRole(user) {
   const role = String(user && user.role || '').trim().toLowerCase();
@@ -144,9 +145,9 @@ function checkPortalPassword(stored, password) {
   const raw = String(stored || '');
   const plain = String(password || '');
   if (!raw || !plain) return false;
-  if (raw === plain) return true;
+  // Anything not in "uuid:sha256" form is a password saved before hashing.
+  if (!/^[0-9a-f-]{36}:[0-9a-f]{64}$/i.test(raw)) return raw === plain;
   const idx = raw.indexOf(':');
-  if (idx < 0) return false;
   const salt = raw.slice(0, idx);
   const hash = raw.slice(idx + 1);
   return hashPortalPassword(password, salt) === hash;
@@ -159,24 +160,15 @@ function portalPasswordFromRow(row) {
 }
 
 function issueCustomerToken(customer) {
-  const payload = {
+  return issueToken('customer', {
     typ: 'customer',
     id: String(customer.id || ''),
     exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
-  };
-  return Buffer.from(JSON.stringify(payload)).toString('base64url');
+  });
 }
 
 function parseCustomerToken(token) {
-  if (!token) return null;
-  try {
-    const payload = JSON.parse(Buffer.from(String(token), 'base64url').toString('utf8'));
-    if (payload.typ !== 'customer') return null;
-    if (payload.exp && Date.now() > payload.exp) return null;
-    return payload;
-  } catch {
-    return null;
-  }
+  return readToken('customer', token);
 }
 
 function sanitizePortalCustomer(c) {

@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import ProductPicker from '@/components/shared/ProductPicker';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -377,7 +378,7 @@ const QuotationForm = ({ printMode = false }) => {
             <div className="text-right">
               <p className="text-4xl font-black tracking-tight" style={{ color: accent }}>QUOTATION</p>
               <p className="text-lg font-semibold mt-2">{form.orderId || 'Draft'}</p>
-              <p className="text-sm text-gray-600">{form.date || new Date().toISOString().slice(0, 10)}</p>
+              <p className="text-sm text-gray-600">{form.date || todayKey()}</p>
             </div>
           </div>
 
