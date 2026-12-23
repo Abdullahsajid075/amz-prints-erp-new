@@ -1,3 +1,5 @@
+import { cashTotals } from './paymentRows.js';
+
 function num(v) {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -127,12 +129,7 @@ export function buildDashboardFromLists({
   const completedOrders = realOrders.filter((o) => /deliver/i.test(String(o.status || ''))).length;
   const pendingOrders = allDatedOrders.filter((o) => !/deliver/i.test(String(o.status || '')) && !isCancelled(o.status)).length;
 
-  const cashIn = paymentRows
-    .filter((p) => !/outflow|^out$/i.test(String(p.type || 'inflow')))
-    .reduce((s, p) => s + num(p.amount), 0);
-  const cashOut = paymentRows
-    .filter((p) => /outflow|^out$/i.test(String(p.type || '')))
-    .reduce((s, p) => s + num(p.amount), 0);
+  const { cashIn, cashOut } = cashTotals(paymentRows);
 
   const fromCustomers = customers.reduce((s, c) => s + Math.max(0, num(c.outstanding)), 0);
   const fromInvoices = invoiceRows.reduce((s, inv) => s + invoiceBalance(inv), 0);

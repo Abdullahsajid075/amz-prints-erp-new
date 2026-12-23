@@ -2,7 +2,6 @@ import AppLoader from '@/components/shared/AppLoader';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { getLiveSnapshot, saveLiveSnapshot, useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { tokenStorage } from '@/services/tokenStorage';
-import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -15,8 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { invoicesAPI } from '@/services/api';
 import { notifyOrderEvent, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
-import { finishPaymentRecording } from '@/utils/paymentActions';
-import { useBrand } from '@/context/BrandContext';
+import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { formatCurrency, formatDate, invoiceOrderIds, invoiceBalanceDue, invoicePendingScore } from '@/utils/helpers';
 import { sortBy, pinFirst } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
@@ -49,8 +47,6 @@ const Invoices = () => {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState({ field: 'date', dir: 'desc' });
   const [paymentInvoice, setPaymentInvoice] = useState(null);
-  const [paymentData, setPaymentData] = useState({ amount: '', method: 'Cash', notes: '', date: new Date().toISOString().slice(0, 10) });
-  const [paymentSaving, setPaymentSaving] = useState(false);
   const [receivablesOpen, setReceivablesOpen] = useState(false);
   const [combineIds, setCombineIds] = useState([]);
   const [combineBusy, setCombineBusy] = useState(false);
@@ -233,17 +229,6 @@ const Invoices = () => {
     }
   };
 
-  const openInvoicePayment = useCallback((invoice) => {
-    const bal = invoiceBalance(invoice);
-    setPaymentInvoice(invoice);
-    setPaymentData({
-      amount: bal > 0 ? bal : '',
-      method: 'Cash',
-      notes: '',
-      date: new Date().toISOString().slice(0, 10),
-    });
-  }, []);
-
   useEffect(() => {
     if (!paymentTarget) return undefined;
     let active = true;
@@ -254,7 +239,7 @@ const Invoices = () => {
         toast.error('This invoice has no payable balance.');
         return;
       }
-      openInvoicePayment(data);
+      setPaymentInvoice(data);
     }).catch(() => {
       if (active) toast.error('Could not open invoice payment.');
     }).finally(() => {
@@ -266,52 +251,7 @@ const Invoices = () => {
       }, { replace: true });
     });
     return () => { active = false; };
-  }, [paymentTarget, openInvoicePayment, setSearchParams]);
-
-  const saveInvoicePayment = async (e) => {
-    e.preventDefault();
-    if (!paymentInvoice) return;
-    const amount = Number(paymentData.amount) || 0;
-    if (!(amount > 0)) {
-      toast.error('Enter a valid amount');
-      return;
-    }
-    setPaymentSaving(true);
-    try {
-      const playChime = preparePaymentChime();
-      const res = await invoicesAPI.pay(paymentInvoice.id, {
-        amount,
-        method: paymentData.method,
-        notes: paymentData.notes,
-        date: paymentData.date,
-      });
-      const data = res.data || {};
-      playChime?.();
-      await finishPaymentRecording(data.payment || data, {
-        company,
-        extras: {
-          customerName: paymentInvoice.customerName,
-          customerPhone: paymentInvoice.customerPhone,
-          customerEmail: paymentInvoice.customerEmail,
-          reference: paymentInvoice.invoiceNumber,
-          balanceDue: data.invoice?.balanceAmount,
-          totalAmount: paymentInvoice.totalAmount,
-        },
-        notify: true,
-        sendEmail: false,
-      });
-      if (Number(data.extra) > 0) {
-        toast.message(`Extra ${formatCurrency(data.extra)} saved as customer credit`);
-      }
-      toast.success('Payment recorded');
-      setPaymentInvoice(null);
-      fetchInvoices();
-    } catch (err) {
-      toast.error(err?.response?.data?.message || err?.message || 'Payment failed');
-    } finally {
-      setPaymentSaving(false);
-    }
-  };
+  }, [paymentTarget, setSearchParams]);
 
   const getStatusBadge = (status) => {
     const map = {
@@ -524,7 +464,7 @@ const Invoices = () => {
                           size="sm"
                           variant="outline"
                           className="h-7 text-[11px] px-2 text-emerald-700 border-emerald-300 hover:bg-emerald-50"
-                          onClick={() => openInvoicePayment(invoice)}
+                          onClick={() => setPaymentInvoice(invoice)}
                           title="Record payment"
                           data-testid={`pay-invoice-${invoice.id}`}
                         >
@@ -612,54 +552,7 @@ const Invoices = () => {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!paymentInvoice} onOpenChange={(open) => { if (!open && !paymentSaving) setPaymentInvoice(null); }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Record Invoice Payment</DialogTitle>
-            <DialogDescription>
-              {paymentInvoice?.invoiceNumber} · {paymentInvoice?.customerName}
-              {paymentInvoice?.orderId ? ` · Order ${paymentInvoice.orderId}` : ''}
-            </DialogDescription>
-          </DialogHeader>
-          {paymentInvoice && (
-            <form onSubmit={saveInvoicePayment} className="space-y-3 mt-2">
-              <div className="text-sm rounded-lg bg-gray-50 p-3">
-                <div className="flex justify-between"><span>Balance due</span><strong>{formatCurrency(invoiceBalance(paymentInvoice))}</strong></div>
-                {(paymentInvoice.paymentHistory?.length > 0) && (
-                  <p className="text-xs text-gray-500 mt-2">{paymentInvoice.paymentHistory.length} previous payment(s) — locked</p>
-                )}
-              </div>
-              <div>
-                <Label>Date</Label>
-                <Input type="date" value={paymentData.date} onChange={(e) => setPaymentData((p) => ({ ...p, date: e.target.value }))} required />
-              </div>
-              <div>
-                <Label>Amount *</Label>
-                <Input type="number" min="0.01" step="0.01" value={paymentData.amount} onChange={(e) => setPaymentData((p) => ({ ...p, amount: e.target.value }))} required autoFocus />
-              </div>
-              <div>
-                <Label>Method</Label>
-                <Select value={paymentData.method} onValueChange={(method) => setPaymentData((p) => ({ ...p, method }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {['Cash', 'Bank Transfer', 'UPI', 'Card', 'Cheque'].map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label>Notes</Label>
-                <Input value={paymentData.notes} onChange={(e) => setPaymentData((p) => ({ ...p, notes: e.target.value }))} placeholder="Receipt / reference" />
-              </div>
-              <DialogFooter className="gap-2">
-                <Button type="button" variant="outline" onClick={() => setPaymentInvoice(null)} disabled={paymentSaving}>Cancel</Button>
-                <Button type="submit" className="text-white" style={{ backgroundColor: '#c84208' }} disabled={paymentSaving}>
-                  <Wallet className="h-4 w-4 mr-1" />{paymentSaving ? 'Saving…' : 'Record & print receipt'}
-                </Button>
-              </DialogFooter>
-            </form>
-          )}
-        </DialogContent>
-      </Dialog>
+      <ReceivePaymentDialog invoice={paymentInvoice} onClose={() => setPaymentInvoice(null)} onSaved={() => fetchInvoices()} />
       <ReceivablesDialog open={receivablesOpen} onOpenChange={setReceivablesOpen} />
     </div>
   );

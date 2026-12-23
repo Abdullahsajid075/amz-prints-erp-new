@@ -57,6 +57,7 @@ export const customersAPI = {
   getLedger: (id) => gasRequest('GET', `/customers/${id}/ledger`, withToken()),
   recordPayment: (id, data) => gasRequest('POST', `/customers/${id}/payment`, withToken({ data })),
   allocate: (id, data) => gasRequest('POST', `/customers/${id}/allocate`, withToken({ data })),
+  refund: (id, data) => gasRequest('POST', `/customers/${id}/refund`, withToken({ data })),
   block: (id, data) => gasRequest('POST', `/customers/${id}/block`, withToken({ data })),
   unblock: (id) => gasRequest('POST', `/customers/${id}/unblock`, withToken()),
   updateStage: (id, stage) => gasRequest('PUT', `/customers/${id}/stage`, withToken({ data: { stage } })),
@@ -118,6 +119,7 @@ export const invoicesAPI = {
   create: (data) => gasRequest('POST', '/invoices', withToken({ data })),
   update: (id, data) => gasRequest('PUT', `/invoices/${id}`, withToken({ data })),
   pay: (id, data) => gasRequest('POST', `/invoices/${id}/payment`, withToken({ data })),
+  correctPaid: (id, data) => syncing('orders')(gasRequest('POST', `/invoices/${id}/correct-paid`, withToken({ data }))),
   deleteChecked: (id, adminPassword) => syncing('orders')(gasRequest('POST', `/invoices/${id}/delete-checked`, withToken({ data: { adminPassword } }))),
   addOrder: async (id, data = {}) => {
     try {
@@ -186,6 +188,8 @@ export const paymentsAPI = {
   create: (data) => gasRequest('POST', '/payments', withToken({ data })),
   update: (id, data) => gasRequest('PUT', `/payments/${id}`, withToken({ data })),
   delete: (id) => gasRequest('DELETE', `/payments/${id}`, withToken()),
+  cancel: (id, reason) => syncing('orders')(gasRequest('POST', `/payments/${id}/cancel`, withToken({ data: { reason } }))),
+  getMismatches: () => gasRequest('GET', '/payments/mismatches', withToken()),
 };
 
 export const quotationsAPI = {

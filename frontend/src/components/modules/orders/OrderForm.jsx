@@ -12,6 +12,7 @@ import { notifyOrderEvent } from '@/services/notifications';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import ProductPicker from '@/components/shared/ProductPicker';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
+import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { ORDER_STATUS, ORDER_STATUS_OPTIONS, isWebsiteOrder, isPendingStatus, normalizeOrderStatus } from '@/utils/constants';
 import { formatCurrency } from '@/utils/helpers';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
@@ -81,6 +82,9 @@ const OrderForm = () => {
   const [clearingPayment, setClearingPayment] = useState(false);
   const [linkedInvoiceId, setLinkedInvoiceId] = useState('');
   const [originalAdvance, setOriginalAdvance] = useState(0);
+  const [receiveOpen, setReceiveOpen] = useState(false);
+  const [savedMoney, setSavedMoney] = useState({ total: 0, balance: 0 });
+  const [linkedInvoiceNumber, setLinkedInvoiceNumber] = useState('');
   const [loaded, setLoaded] = useState(!isEdit);
   const [applyCredit, setApplyCredit] = useState(0);
   const [addDesignerOpen, setAddDesignerOpen] = useState(false);
@@ -171,6 +175,8 @@ const OrderForm = () => {
       setLinkedInvoiceId(o.invoiceId || '');
       setPosSale(String(o.docType).toLowerCase() === 'pos');
       setOriginalAdvance(Number(o.advancePayment) || 0);
+      setSavedMoney({ total: Number(o.totalAmount) || 0, balance: Number(o.balanceAmount) || 0 });
+      setLinkedInvoiceNumber(o.invoiceNumber || '');
       setLoaded(true);
     } catch (error) {
       console.error('Error fetching order:', error);
@@ -455,13 +461,13 @@ const OrderForm = () => {
         deliveryDate: formData.deliveryDate || '',
         deliveryAddress: formData.deliveryAddress || formData.customerAddress || '',
         remarks: formData.remarks || '',
-        advancePayment,
+        // Saved orders take money only through Receive Payment.
+        advancePayment: isEdit ? undefined : advancePayment,
         status: formData.status || ORDER_STATUS.RECEIVED,
         quotationId: formData.quotationId || '',
         trackingNumber: formData.trackingNumber || undefined,
         products: cleanProducts,
         totalAmount,
-        balanceAmount: Math.max(0, totalAmount - advancePayment),
         docType: 'Order',
         applyCredit: isEdit ? 0 : Math.max(0, Number(applyCredit) || 0),
       };
@@ -487,7 +493,6 @@ const OrderForm = () => {
       };
 
       if (isEdit) {
-        const playChime = advancePayment > originalAdvance ? preparePaymentChime() : undefined;
         const updated = await ordersAPI.update(orderId, orderData);
         toast.success('Order updated successfully');
         const server = updated.data || {};
@@ -964,15 +969,24 @@ const OrderForm = () => {
                 <p className="font-bold text-xl" style={{ color: accent }}>{formatCurrency(calculateTotal())}</p>
               </div>
               <div>
-                <Label className="text-xs">Received at booking</Label>
-                <Input
+                <Label className="text-xs">{isEdit ? 'Received' : 'Received at booking'}</Label>
+                {isEdit ? (
+                  <div className="space-y-2">
+                    <p className="font-bold text-xl text-emerald-700" data-testid="advance-received">{formatCurrency(formData.advancePayment)}</p>
+                    {savedMoney.balance > 0 && !/cancel/i.test(originalStatus) && (
+                      <Button type="button" size="sm" variant="outline" className="text-emerald-700 border-emerald-200" onClick={() => setReceiveOpen(true)} data-testid="receive-payment-button">
+                        <Wallet className="h-4 w-4 mr-1" />Receive Payment
+                      </Button>
+                    )}
+                  </div>
+                ) : <Input
                   type="number"
                   min="0"
                   step="0.01"
                   value={formData.advancePayment}
                   onChange={(e) => setFormData((prev) => ({ ...prev, advancePayment: parseFloat(e.target.value) || 0 }))}
                   data-testid="advance-payment-input"
-                />
+                />}
               </div>
               <div className="rounded-xl p-3 bg-gray-50 border border-gray-100">
                 <p className="text-[10px] uppercase tracking-wide text-gray-500">Balance Due</p>
@@ -980,7 +994,9 @@ const OrderForm = () => {
               </div>
             </div>
             <p className="text-xs text-gray-500">
-              Amount received now is stored on the order and added as paid when you create the invoice, so the remaining balance is clear.
+              {isEdit
+                ? 'The same payment shows on the order and its invoice. To fix a wrong payment, an admin cancels it on the Payments page and enters it again.'
+                : 'This payment is saved in Payments and moves to the invoice when it is made.'}
             </p>
           </CardContent>
         </Card>
@@ -1024,6 +1040,19 @@ const OrderForm = () => {
           )}
         </div>
       </form>
+
+      <ReceivePaymentDialog
+        order={receiveOpen ? {
+          ...formData, id: orderId, invoiceNumber: linkedInvoiceNumber, totalAmount: savedMoney.total, balanceAmount: savedMoney.balance,
+        } : null}
+        onClose={() => setReceiveOpen(false)}
+        onSaved={({ order }) => {
+          if (!order) return;
+          setSavedMoney({ total: Number(order.totalAmount) || 0, balance: Number(order.balanceAmount) || 0 });
+          setOriginalAdvance(Number(order.advancePayment) || 0);
+          setFormData((previous) => ({ ...previous, advancePayment: Number(order.advancePayment) || 0 }));
+        }}
+      />
 
       <Dialog open={addDesignerOpen} onOpenChange={setAddDesignerOpen}>
         <DialogContent>

@@ -16,6 +16,10 @@ import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPic
 import { formatCurrency, formatDate } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
 import { displayPaymentRef } from '@/utils/posSale';
+import { cancelledPaymentIds, cashTotals, paymentAction } from '@/utils/paymentRows';
+import { isAdminUser } from '@/utils/customerHelpers';
+import { useAuth } from '@/context/AuthContext';
+import { CancelPaymentDialog, CustomerCredits, PaymentMismatches } from './PaymentCorrections';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import { useBrand } from '@/context/BrandContext';
@@ -100,6 +104,9 @@ function matchRef(row, needle) {
 
 const Payments = () => {
   const { company } = useBrand();
+  const { user } = useAuth();
+  const isAdmin = isAdminUser(user);
+  const [cancelTarget, setCancelTarget] = useState(null);
   const [payments, setPayments] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [methods, setMethods] = useState(['Cash', 'Bank Transfer', 'UPI', 'Card', 'Cheque']);
@@ -173,9 +180,11 @@ const Payments = () => {
     type: (p) => p.type || '',
   }), [filtered, sort]);
 
+  const cancelledIds = useMemo(() => cancelledPaymentIds(payments), [payments]);
+  const cash = cashTotals(filtered);
   const stats = {
-    inflow: filtered.filter(p => p.type === 'inflow').reduce((s, p) => s + (p.amount || 0), 0),
-    outflow: filtered.filter(p => p.type === 'outflow').reduce((s, p) => s + (p.amount || 0), 0),
+    inflow: cash.cashIn,
+    outflow: cash.cashOut,
     count: filtered.length
   };
   stats.net = stats.inflow - stats.outflow;
@@ -307,7 +316,7 @@ const Payments = () => {
     });
     const data = res.data || {};
     const invNo = data.invoice?.invoiceNumber || data.invoice?.invoiceNo;
-    if (invNo) toast.message(`Order linked to invoice ${invNo}`);
+    if (invNo) toast.message(`Recorded on invoice ${invNo}`);
     if (Number(data.extra) > 0) toast.message(`Extra ${formatCurrency(data.extra)} saved as customer credit`);
     return normalizePayment({ ...payload, ...(data.payment || {}) });
   };
@@ -543,10 +552,17 @@ const Payments = () => {
     }
   };
 
+  const refreshAll = () => { loadPayments(); loadCustomers(); };
+
   const handleDelete = async (id) => {
     if (window.confirm('Delete this payment record?')) {
       try { await paymentsAPI.delete(id); toast.success('Payment deleted'); loadPayments(); }
-      catch (err) { console.error(err); toast.error('Failed to delete'); }
+      catch (err) {
+        console.error(err);
+        toast.error(err?.response?.data?.message || 'Failed to delete');
+        // Linked to an invoice after all: it has to be cancelled with a reason.
+        if (err?.response?.status === 409 && isAdmin) setCancelTarget(payments.find((row) => row.id === id) || null);
+      }
     }
   };
 
@@ -562,6 +578,9 @@ const Payments = () => {
           </Button>
         )}
       />
+
+      {isAdmin && <PaymentMismatches onDone={refreshAll} />}
+      <CustomerCredits customers={customers} isAdmin={isAdmin} onDone={refreshAll} />
 
       {unallocated.length > 0 && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2" data-testid="unallocated-payments">
@@ -654,6 +673,7 @@ const Payments = () => {
                   <tbody>
                     {sorted.map(p => {
                       const isIn = p.type === 'inflow';
+                      const action = paymentAction(p, cancelledIds);
                       const T = isIn ? ArrowDownLeft : ArrowUpRight;
                       return (
                         <tr key={p.id} className="border-b hover:bg-orange-50/50" data-testid={`payment-row-${p.id}`}>
@@ -663,7 +683,11 @@ const Payments = () => {
                               <T className="h-3 w-3" />{isIn ? 'In' : 'Out'}
                             </div>
                           </td>
-                          <td className="py-3 px-3 text-sm">{p.category}</td>
+                          <td className="py-3 px-3 text-sm">
+                            {p.category}
+                            {action === 'cancelled' && <Badge className="ml-2 bg-rose-100 text-rose-800" title={p.notes}>Cancelled</Badge>}
+                            {(action === 'cancelled' || p.category === 'Payment Cancelled') && <p className="text-[11px] text-slate-500 max-w-[240px]">{p.notes}</p>}
+                          </td>
                           <td className="py-3 px-3 text-sm font-medium">{p.party}</td>
                           <td className="py-3 px-3 text-xs" style={{ color: '#c84208' }}>{displayPaymentRef(p) || '-'}</td>
                           <td className="py-3 px-3"><Badge variant="outline" className="text-xs gap-1"><Building className="h-3 w-3" />{p.method}</Badge></td>
@@ -676,7 +700,10 @@ const Payments = () => {
                               <Button size="icon" variant="ghost" className="text-green-600" title="WhatsApp" onClick={() => resendWhatsApp(p)}>
                                 <WhatsAppIcon className="h-4 w-4" />
                               </Button>
-                              {!String(p.id).startsWith('vpay_') && (
+                              {action === 'cancel' && isAdmin && (
+                                <Button size="sm" variant="ghost" className="text-red-600" title="Cancel a wrong payment" onClick={() => setCancelTarget(p)} data-testid={`cancel-payment-${p.id}`}>Cancel</Button>
+                              )}
+                              {action === 'edit' && (
                                 <>
                                   <Button size="icon" variant="ghost" onClick={() => openEdit(p)} data-testid={`edit-payment-${p.id}`}><Edit className="h-4 w-4" /></Button>
                                   <Button size="icon" variant="ghost" onClick={() => handleDelete(p.id)} data-testid={`delete-payment-${p.id}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>
@@ -787,9 +814,9 @@ const Payments = () => {
                 </Button>
               </div>
               {formData.linkedLabel ? (
-                <p className="text-[11px] text-emerald-700 mt-1">Linked: {formData.linkedLabel} — saved on that invoice (or a new one if the order has none)</p>
+                <p className="text-[11px] text-emerald-700 mt-1">Linked: {formData.linkedLabel} — this order and its invoice both update</p>
               ) : (
-                <p className="text-[11px] text-gray-500 mt-1">An order payment must go on an invoice. Lookup an order to attach it to this customer&apos;s unpaid invoice, or a new invoice is created. Blank = general cash in.</p>
+                <p className="text-[11px] text-gray-500 mt-1">Look up the order or invoice this payment is for. Blank = general cash in.</p>
               )}
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -843,6 +870,7 @@ const Payments = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <CancelPaymentDialog payment={cancelTarget} onClose={() => setCancelTarget(null)} onDone={refreshAll} />
     </div>
   );
 };

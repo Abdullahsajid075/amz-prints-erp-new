@@ -47,7 +47,7 @@ const DeliverySlip = () => {
     if (!order) return;
     setSaving(true);
     try {
-      await ordersAPI.update(order.id, { ...order, deliveryAddress });
+      await ordersAPI.update(order.id, { deliveryAddress });
       toast.success('Delivery address saved');
       setOrder({ ...order, deliveryAddress });
     } catch (err) {
