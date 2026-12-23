@@ -104,10 +104,10 @@ const POSSettings = () => {
         </div>
         <div className="flex items-center justify-between">
           <div>
-            <Label>Show product calculator</Label>
-            <p className="text-xs text-slate-500">Piece / sq ft helper on the lower POS counter.</p>
+            <Label>Print the slip after every sale</Label>
+            <p className="text-xs text-slate-500">When off, print only when needed with Reprint on the counter.</p>
           </div>
-          <Switch checked={form.showCalculator} onCheckedChange={(v) => setForm((p) => ({ ...p, showCalculator: !!v }))} />
+          <Switch checked={form.autoPrint !== false} onCheckedChange={(v) => setForm((p) => ({ ...p, autoPrint: !!v }))} data-testid="pos-auto-print" />
         </div>
         <div className="flex items-center justify-between">
           <div>
@@ -118,7 +118,9 @@ const POSSettings = () => {
         </div>
         <div>
           <Label>Default payment</Label>
-          <Input className="mt-1 max-w-xs" value={form.defaultPayment} onChange={(e) => setForm((p) => ({ ...p, defaultPayment: e.target.value }))} />
+          <select className="mt-1 block h-9 w-full max-w-xs rounded-md border border-input bg-white px-3 text-sm" aria-label="Default payment" value={form.defaultPayment} onChange={(e) => setForm((p) => ({ ...p, defaultPayment: e.target.value }))}>
+            {['Cash', 'Card', 'Bank Transfer'].map((method) => <option key={method}>{method}</option>)}
+          </select>
         </div>
         <div>
           <Label>Footer line</Label>
@@ -244,7 +246,7 @@ const POSSettings = () => {
       </div>
 
       <div className="rounded-2xl border bg-white p-5 space-y-3">
-        <Label>Services on POS slip (cards)</Label>
+        <Label>Services on POS slip</Label>
         <div className="flex flex-wrap gap-2">
           {(form.slipServices || []).map((s, i) => (
             <Badge key={`${s}-${i}`} variant="outline" className="gap-1 pr-1">

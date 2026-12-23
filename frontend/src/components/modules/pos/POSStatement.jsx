@@ -8,7 +8,7 @@ import { ordersAPI, posRegisterAPI, settingsAPI } from '@/services/api';
 import { formatCurrency, formatDate } from '@/utils/helpers';
 import { useBrand } from '@/context/BrandContext';
 import { mergePosSettings } from '@/utils/moduleSettings';
-import { printPosSlip, saleFromPosOrder } from '@/utils/posSlip';
+import { printPosSlip, printRegisterSlip, saleFromPosOrder } from '@/utils/posSlip';
 import { isPosOrder, orderAmount, parsePosCashier, parsePosMethod, posItemSummary } from '@/utils/posSale';
 import { buildDocumentFilename, formatDateRangeForFilename, downloadFile } from '@/utils/documentFilename';
 import { buildRegisterClosingStatement } from '@/utils/registerClosingStatement';
@@ -69,7 +69,7 @@ const POSStatement = () => {
 
   const totals = useMemo(() => {
     const sales = filtered.reduce((s, o) => s + orderAmount(o), 0);
-    const paid = filtered.reduce((s, o) => s + Number(o.advancePayment || o.paidAmount || orderAmount(o)), 0);
+    const paid = filtered.reduce((s, o) => s + Number(o.advancePayment ?? orderAmount(o)), 0);
     return { count: filtered.length, sales, paid };
   }, [filtered]);
 
@@ -145,7 +145,7 @@ const POSStatement = () => {
     const key = order.id || order.orderId;
     setReprintingId(key);
     try {
-      const res = await printPosSlip(saleFromPosOrder(order), { company, posCfg });
+      const res = await printPosSlip(saleFromPosOrder(order), { company, posCfg, copy: true });
       if (!res.ok) toast.error('Print dialog blocked — allow printing for POS slip');
       else toast.message('POS slip sent to default printer');
     } catch (err) {
@@ -268,6 +268,10 @@ const POSStatement = () => {
                       >
                         <FileSpreadsheet className="h-3.5 w-3.5 mr-1" />
                         Download
+                      </Button>
+                      <Button size="sm" variant="outline" className="ml-1.5 h-8" onClick={() => printRegisterSlip(z, { company })} data-testid={`pos-register-slip-${z.id}`}>
+                        <Printer className="h-3.5 w-3.5 mr-1" />
+                        Print
                       </Button>
                     </td>
                   </tr>

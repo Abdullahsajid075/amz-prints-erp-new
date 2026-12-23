@@ -1,19 +1,12 @@
 import { formatCurrency } from '@/utils/helpers';
-import { barcodeBlock, printHtml, printOnLoadScript, POS_MAJOR_SERVICES, documentFileName, SLIP_QR_CSS } from '@/utils/printHelpers';
-import { buildSlipQrs, slipWebsiteUrl, verifyUrlForSlip } from '@/utils/slipQr';
+import { POS_MAJOR_SERVICES, documentFileName } from '@/utils/printHelpers';
+import { buildSlipQrs, verifyUrlForSlip } from '@/utils/slipQr';
 import { mergePosSettings } from '@/utils/moduleSettings';
-import { parsePosCashier } from '@/utils/posSale';
-import { paymentQrBlockHtml, PAY_QR_CSS } from '@/utils/paymentQr';
-import { THERMAL_SLIP_STYLE } from '@/utils/thermalSlipStyle';
+import { parsePosCashier, parsePosAdjustments } from '@/utils/posSale';
+import { paymentQrBlockHtml } from '@/utils/paymentQr';
+import { printThermalSlip, slipDateTime, slipDue, slipItems, slipRows, slipTotal } from '@/utils/thermalSlip';
+import { slipMoney } from '@/utils/slipMoney';
 import jazzCashLogo from '@/assets/jazzcash.png?inline';
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
 
 export function saleFromPosOrder(order = {}) {
   const remarks = String(order.remarks || order.notes || '');
@@ -27,8 +20,7 @@ export function saleFromPosOrder(order = {}) {
     ...order,
     products,
     totalAmount: total,
-    subtotal: Number(order.subtotal) || total,
-    discount: Number(order.discount) || 0,
+    ...parsePosAdjustments(order),
     receivedAmount: order.receivedAmount != null
       ? Number(order.receivedAmount)
       : (recvMatch ? Number(recvMatch[1]) : Number(order.advancePayment || order.paidAmount || total)),
@@ -58,21 +50,18 @@ export function buildPosWhatsAppReceipt(sale, company = {}) {
     + (Number(sale.discount) > 0 ? `Discount: -${formatCurrency(sale.discount)}\n` : '')
     + `Total: *${formatCurrency(sale.totalAmount)}*\n`
     + `Received: ${formatCurrency(sale.receivedAmount != null ? sale.receivedAmount : sale.totalAmount)}\n`
-    + `Change: ${formatCurrency(sale.changeBack != null ? sale.changeBack : 0)}\n`
+    + (Number(sale.changeBack) > 0 ? `Change: ${formatCurrency(sale.changeBack)}\n` : '')
+    + (Number(sale.balanceAmount) > 0 ? `Balance due: *${formatCurrency(sale.balanceAmount)}*\n` : '')
     + `Pay: ${sale.paymentMethod || 'Cash'}\n`
     + `\nThank you!`
   );
 }
 
-/**
- * 80mm POS thermal slip with website and verification QRs,
- * sent to the default printer via hidden iframe + window.print().
- */
-export async function printPosSlip(sale, { company = {}, posCfg } = {}) {
+/** 80mm POS receipt. `copy` marks a reprint, so one sale cannot pass as two. */
+export async function printPosSlip(sale, { company = {}, posCfg, copy = false } = {}) {
   const cfg = posCfg || mergePosSettings({});
-  const website = slipWebsiteUrl(company);
   const code = sale.orderId || sale.id || `POS-${Date.now().toString().slice(-6)}`;
-  const invoiceUrl = verifyUrlForSlip({
+  const verifyUrl = verifyUrlForSlip({
     shareToken: sale.shareToken,
     invoiceUrl: sale.invoiceUrl,
     orderId: code,
@@ -80,66 +69,91 @@ export async function printPosSlip(sale, { company = {}, posCfg } = {}) {
     reference: sale.reference,
     code,
   });
-  const printTitle = documentFileName({
-    docType: 'POS',
-    customerName: sale.customerName,
-    orderNumber: code,
+  const total = Number(sale.totalAmount || 0);
+  const received = Number(sale.receivedAmount ?? total);
+  const change = Number(sale.changeBack || 0);
+  const discount = Number(sale.discount || 0);
+  const tax = Number(sale.tax || 0);
+  const balance = Number(sale.balanceAmount ?? Math.max(0, total - received));
+  // Money received after the sale (udhaar paid later) shows on a reprint too.
+  const paidLater = Math.max(0, total - balance - (received - change));
+  const money = (amount) => `Rs ${slipMoney(amount)}`;
+
+  return printThermalSlip({
+    company,
+    title: documentFileName({ docType: 'POS', customerName: sale.customerName, orderNumber: code }),
+    heading: 'SALE RECEIPT',
+    copy: copy ? 'DUPLICATE COPY' : '',
+    body: [
+      slipRows([
+        ['Sale no.', code],
+        ['Date', slipDateTime(sale.createdAt || sale.date || new Date())],
+        ['Customer', sale.customerName || 'Walk-in'],
+        ['Phone', sale.customerPhone],
+        ['Cashier', parsePosCashier(sale) || sale.cashier || sale.soldBy],
+        ['Tracking', sale.trackingNumber],
+      ]),
+      slipItems(sale.products || []),
+      discount > 0 || tax > 0 ? slipRows([
+        ['Subtotal', money(total + discount - tax)],
+        ['Discount', discount > 0 ? `- ${money(discount)}` : ''],
+        ['Tax', tax > 0 ? money(tax) : ''],
+      ]) : '',
+      slipTotal('TOTAL', total),
+      slipRows([
+        [`Received (${sale.paymentMethod || 'Cash'})`, money(received)],
+        ['Change', change > 0 ? money(change) : ''],
+        ['Paid later', paidLater > 0.009 ? money(paidLater) : ''],
+      ]),
+      slipDue(balance),
+      paymentQrBlockHtml(company, balance, { jazzCashLogo }),
+    ].join(''),
+    qrs: await buildSlipQrs({ company, verifyUrl }),
+    barcode: code,
+    thanks: 'Thank you for your business',
+    services: cfg.slipServices || POS_MAJOR_SERVICES,
+    footer: cfg.poweredBy,
   });
-  const rows = (sale.products || [])
-    .map(
-      (p) =>
-        `<tr><td>${escapeHtml(p.name)}</td><td class="r">${escapeHtml(p.quantity)}</td><td class="r">${formatCurrency(p.rate)}</td><td class="r">${formatCurrency((Number(p.quantity) || 0) * (Number(p.rate) || 0))}</td></tr>`
-    )
-    .join('');
-  const services = (cfg.slipServices || POS_MAJOR_SERVICES)
-    .map((s) => `<div class="svc-card">${escapeHtml(s)}</div>`)
-    .join('');
-  const qrs = await buildSlipQrs({ company, verifyUrl: invoiceUrl });
-  const received = Number(sale.receivedAmount ?? sale.totalAmount ?? 0);
-  const balance = Number(sale.balanceAmount ?? (Number(sale.totalAmount || 0) - received));
-  const payQrHtml = paymentQrBlockHtml(company, balance, { jazzCashLogo });
-  const html = `<!DOCTYPE html><html><head><title>${escapeHtml(printTitle)}</title>
-      <style>
-        ${SLIP_QR_CSS}
-        ${THERMAL_SLIP_STYLE}
-        ${PAY_QR_CSS}
-      </style></head><body>
-      <div class="hero">
-        <img class="brand-mark" src="${escapeHtml(company.logo || '/amz-erp-icon.png')}" alt="" />
-        <h1>${escapeHtml(company.name || 'Amazon Printing Services')}</h1>
-        <p>${escapeHtml(company.address || 'King Road, Mandi Bahauddin')}</p>
-        <p>${escapeHtml(company.phone || '')} · ${escapeHtml(website.replace(/^https?:\/\//, ''))}</p>
-      </div>
-      <div class="banner">POS RECEIPT</div>
-      ${sale.trackingNumber ? `<div class="track"><div class="lbl">Tracking number</div><div class="val">${escapeHtml(sale.trackingNumber)}</div></div>` : ''}
-      <div class="meta-group">
-      <div class="meta"><span>Sale</span><strong>${escapeHtml(code)}</strong></div>
-      <div class="meta"><span>Customer</span><strong>${escapeHtml(sale.customerName || 'Walk-in')}</strong></div>
-      <div class="meta"><span>Phone</span><strong>${escapeHtml(sale.customerPhone || '—')}</strong></div>
-      <div class="meta"><span>Pay</span><strong>${escapeHtml(sale.paymentMethod || 'Cash')}</strong></div>
-      <div class="meta"><span>Cashier</span><strong>${escapeHtml(parsePosCashier(sale) || sale.cashier || sale.soldBy || 'Cashier')}</strong></div>
-      <div class="meta"><span>Date</span><strong>${escapeHtml(sale.date || new Date().toLocaleString())}</strong></div>
-      </div>
-      <table>
-        <thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amt</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-      ${Number(sale.subtotal) > 0 && Number(sale.discount) > 0
-        ? `<div class="total" style="font-size:13px;font-weight:700"><span>SUBTOTAL</span><span>${formatCurrency(sale.subtotal)}</span></div>
-           <div class="total" style="font-size:13px;font-weight:700"><span>DISCOUNT</span><span>-${formatCurrency(sale.discount)}</span></div>`
-        : ''}
-      <div class="total sale-total"><span>TOTAL</span><span>${formatCurrency(sale.totalAmount)}</span></div>
-      <div class="total received"><span>RECEIVED</span><span>${formatCurrency(sale.receivedAmount != null ? sale.receivedAmount : sale.totalAmount)}</span></div>
-      <div class="total" style="font-size:13px;margin-top:3px"><span>CHANGE</span><span>${formatCurrency(sale.changeBack != null ? sale.changeBack : 0)}</span></div>
-      ${balance > 0 ? `<div class="meta balance"><span>Balance due</span><strong>${formatCurrency(balance)}</strong></div>` : ''}
-      ${payQrHtml}
-      ${qrs.html}
-      ${barcodeBlock(code, { height: 36 })}
-      <div class="thanks">Scan QR to verify this receipt</div>
-      <div class="foot">Customer copy · Thank you for your business</div>
-      ${services ? `<div class="svc-grid">${services}</div>` : ''}
-      <div class="powered">${escapeHtml(cfg.poweredBy || 'Powered By Amazon ERP')}</div>
-      ${printOnLoadScript(700)}
-      </body></html>`;
-  return printHtml(html, { width: 360, height: 900, fallbackPopup: true });
+}
+
+/** Closing (Z) slip for the drawer: what was sold, what should be in cash, what was counted. */
+export function printRegisterSlip(closed = {}, { company = {} } = {}) {
+  const totals = closed.totals || {};
+  const cash = closed.cashMovements || {};
+  const variance = Number(closed.variance || 0);
+  const money = (amount) => `Rs ${slipMoney(amount)}`;
+  return printThermalSlip({
+    company,
+    title: documentFileName({ docType: 'Register-Closing', customerName: closed.closedBy, orderNumber: closed.id }),
+    heading: 'REGISTER CLOSING',
+    body: [
+      slipRows([
+        ['Opened', slipDateTime(closed.openedAt)],
+        ['Opened by', closed.openedBy],
+        ['Closed', slipDateTime(closed.closedAt)],
+        ['Closed by', closed.closedBy],
+      ]),
+      slipTotal(`${totals.count || 0} SALES`, totals.sales),
+      slipRows([
+        ...Object.entries(totals.byMethod || {}).map(([method, amount]) => [`${method} received`, money(amount)]),
+        ['On account (due)', Number(totals.due) > 0 ? money(totals.due) : ''],
+      ]),
+      '<div class="items">',
+      slipRows([
+        ['Opening cash', money(closed.openingFloat)],
+        ['+ Cash sales', money(totals.cashSales)],
+        ['+ Cash in', money(cash.cashIn)],
+        ['- Cash out', money(cash.cashOut)],
+      ]),
+      '</div>',
+      slipTotal('EXPECTED', closed.expectedCash),
+      slipRows([
+        ['Counted cash', money(closed.countedCash)],
+        [variance > 0 ? 'Extra' : 'Short', variance ? money(Math.abs(variance)) : ''],
+        ['Difference', variance ? '' : 'Nil'],
+        ['Note', closed.closeNote],
+      ]),
+      '<div class="sign">Cashier signature</div>',
+    ].join(''),
+  });
 }

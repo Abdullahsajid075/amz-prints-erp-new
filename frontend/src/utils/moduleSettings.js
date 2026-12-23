@@ -36,6 +36,7 @@ export const DEFAULT_POS_SETTINGS = {
   slipServices: POS_MAJOR_SERVICES,
   defaultPayment: 'Cash',
   barcodeScan: true,
+  autoPrint: true,
   stickerWidthMm: 80,
   stickerHeightMm: 40,
   stickerMarginMm: 2,
@@ -163,6 +164,7 @@ export function mergePosSettings(api = {}) {
     slipServices: asStringList(pos.slipServices, POS_MAJOR_SERVICES),
     defaultPayment: pos.defaultPayment || 'Cash',
     barcodeScan: pos.barcodeScan !== false,
+    autoPrint: pos.autoPrint !== false,
     ...sticker,
   };
 }

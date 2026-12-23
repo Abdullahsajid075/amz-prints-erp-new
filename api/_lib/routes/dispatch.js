@@ -2187,27 +2187,32 @@ async function dispatch(req, res) {
       if (!Array.isArray(store.history)) store.history = [];
 
       const shiftTotals = async (openedAt) => {
-        const since = String(openedAt || '').slice(0, 19);
-        const { data: orders } = await supabase.from('orders').select('id,order_id,date,created_at,doc_type,total_amount,advance_payment,payment_method,remarks,status');
+        // Only sales made after this register was opened. Comparing dates alone
+        // counted the first shift's sales again in a second shift that day.
+        const { data: orders, error: ordersError } = await supabase.from('orders')
+          .select('id,order_id,date,created_at,doc_type,total_amount,advance_payment,payment_method,remarks,status')
+          .gte('created_at', openedAt);
+        if (ordersError) throw ordersError;
         const rows = (orders || []).filter((o) => {
           const dt = String(o.doc_type || '').toLowerCase();
           const pos = dt === 'pos' || /pos\s*sale/i.test(String(o.remarks || ''));
-          if (!pos || isCancelledStatus(o.status)) return false;
-          const stamp = String(o.created_at || o.date || '');
-          if (since && stamp < since.slice(0, 10)) return false;
-          return true;
+          return pos && !isCancelledStatus(o.status);
         });
         const byMethod = {};
         let sales = 0;
         let cashSales = 0;
+        let due = 0;
         rows.forEach((o) => {
-          const amt = num(o.total_amount);
-          sales += amt;
+          // The drawer holds what was collected, not what was billed.
+          const amt = num(o.advance_payment);
+          sales += num(o.total_amount);
+          due += Math.max(0, num(o.total_amount) - amt);
+          if (!(amt > 0)) return;
           const method = String(o.payment_method || '').trim() || (/card/i.test(String(o.remarks || '')) ? 'Card' : 'Cash');
           byMethod[method] = (byMethod[method] || 0) + amt;
           if (/^cash$/i.test(method)) cashSales += amt;
         });
-        return { count: rows.length, sales, cashSales, byMethod, tickets: rows.map((o) => o.order_id || o.id) };
+        return { count: rows.length, sales, cashSales, due, byMethod, tickets: rows.map((o) => o.order_id || o.id) };
       };
 
       // Cash In / Cash Out drawer movements recorded against the current
@@ -2302,6 +2307,9 @@ async function dispatch(req, res) {
         }
         const totals = await shiftTotals(store.current.openedAt);
         const cashMovements = cashMovementTotals(store.current);
+        if (body.countedCash == null || String(body.countedCash).trim() === '') {
+          return sendError(res, 'Count the drawer and enter the cash amount before closing.', 400);
+        }
         const countedCash = num(body.countedCash);
         const openingFloat = num(store.current.openingFloat);
         const expectedCash = openingFloat + totals.cashSales + cashMovements.net;
@@ -3084,13 +3092,32 @@ async function dispatch(req, res) {
       }
       if (method === 'POST') {
         const docType = String(body.docType || body.doctype || 'Order').toLowerCase();
+        let posCustomerRow = null;
         if (docType === 'pos') {
-          let posCust = null;
-          if (body.customerId) {
-            const { data } = await supabase.from('customers').select('*').eq('id', body.customerId).maybeSingle();
-            if (data) posCust = mapCustomer(data);
+          // The till sends its own sale id, so a repeated tap or a retry after a
+          // dropped connection finds the saved sale instead of selling twice.
+          const [customerRow, saved, trackingNumber] = await Promise.all([
+            loadCustomer(body.customerId),
+            body.id
+              ? supabase.from('orders').select('*').eq('id', body.id).maybeSingle()
+              : { data: null, error: null },
+            nextTrackingNumber(),
+          ]);
+          if (saved.error) throw saved.error;
+          if (saved.data) return send(res, await withInvoiceMeta(mapOrder(saved.data)));
+          posCustomerRow = customerRow;
+          body.trackingNumber = trackingNumber;
+          const posCust = customerRow ? mapCustomer(customerRow) : await ensureWalkIn();
+          const total = num(body.totalAmount);
+          const received = num(body.advancePayment);
+          if (received < 0 || received > total + 0.009) {
+            return sendError(res, 'The amount paid cannot be more than the bill.', 400);
           }
-          if (!posCust) posCust = await ensureWalkIn();
+          const walkIn = posCust.id === 'cust_walkin'
+            || /^walk(in|ing)$/.test(String(posCust.name || '').toLowerCase().replace(/[\s_-]+/g, ''));
+          if (walkIn && total - received > 0.009) {
+            return sendError(res, 'A walk-in customer must pay in full. Select a saved customer to leave a balance.', 400);
+          }
           body.customerId = posCust.id;
           body.customerName = posCust.name || 'Walk-in';
           if (!body.customerPhone) body.customerPhone = posCust.phone || '';
@@ -3099,10 +3126,10 @@ async function dispatch(req, res) {
           if (cust) body.customerId = cust.id;
         }
         if (body.customerId) {
-          const custRow = await loadCustomer(body.customerId);
+          const custRow = posCustomerRow || await loadCustomer(body.customerId);
           assertCustomerNotBlocked(custRow);
         }
-        body.trackingNumber = await nextTrackingNumber();
+        if (docType !== 'pos') body.trackingNumber = await nextTrackingNumber();
         const row = orderFromBody(body);
         if (docType === 'pos') {
           const soldBy = String(body.soldBy || body.cashier || '').trim();
@@ -3146,26 +3173,27 @@ async function dispatch(req, res) {
           }
           throw error;
         }
-        if (docType === 'pos') {
-          const posRef = posReceiptRef(row.order_id || row.id);
+        if (docType === 'pos' && num(row.advance_payment) > 0) {
           try {
-            await supabase.from('payments').insert({
+            await insertPayment({
               id: id('pay'),
               date: row.date || today(),
               type: 'inflow',
               category: 'POS Sale',
-              ref_id: posRef,
+              ref_id: posReceiptRef(row.order_id || row.id),
               customer_name: row.customer_name || 'Walk-in',
               customer_id: row.customer_id || '',
               party_phone: row.customer_phone || '',
-              amount: num(row.advance_payment || row.total_amount),
+              amount: num(row.advance_payment),
               method: row.payment_method || body.paymentMethod || 'Cash',
               notes: `POS Sale ${row.order_id || row.id}`,
-              balance_due: 0,
+              balance_due: row.balance_amount,
               total_amount: num(row.total_amount),
             });
           } catch (payErr) {
-            console.warn('POS payment row failed', payErr);
+            // The sale is saved; tell the cashier its payment entry is missing.
+            console.error('POS payment row failed', dbErrorMessage(payErr));
+            row._paymentError = `Sale ${row.order_id} was saved, but its payment entry was not. Check it in Payments.`;
           }
         }
         if (cashAdvance > 0) {
@@ -3176,7 +3204,9 @@ async function dispatch(req, res) {
             console.error('order advance receipt', dbErrorMessage(payErr));
           }
         }
-        const mapped = await withInvoiceMeta(mapOrder(row));
+        // A sale saved a moment ago cannot be on an invoice yet.
+        const mapped = docType === 'pos' ? mapOrder(row) : await withInvoiceMeta(mapOrder(row));
+        if (row._paymentError) mapped._paymentError = row._paymentError;
         mapped.creditApplied = num(body.applyCredit);
         if (row._invoiceError) mapped._invoiceError = row._invoiceError;
         if (row._invoiceNo) mapped.invoiceNumber = row._invoiceNo;

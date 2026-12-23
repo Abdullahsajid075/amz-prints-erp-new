@@ -56,6 +56,7 @@ export function buildRegisterClosingStatement(closed, company = {}) {
     `  Transactions:       ${totals.count || 0}`,
     `  Total sales:        ${money(totals.sales)}`,
     `  Cash sales:         ${money(totals.cashSales)}`,
+    ...(Number(totals.due) > 0 ? [`  On account (due):   ${money(totals.due)}`] : []),
     '  By payment method:',
     methodLines,
     '',

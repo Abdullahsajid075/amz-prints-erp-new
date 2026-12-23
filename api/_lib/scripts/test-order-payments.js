@@ -18,6 +18,7 @@ function from(name) {
     delete() { action = 'delete'; return query; },
     eq(key, value) { filters.push((row) => row[key] != null && String(row[key]) === String(value)); return query; },
     is(key, value) { filters.push((row) => (row[key] ?? null) === value); return query; },
+    gte(key, value) { filters.push((row) => row[key] != null && String(row[key]) >= String(value)); return query; },
     in(key, list) { filters.push((row) => list.map(String).includes(String(row[key]))); return query; },
     ilike(key, value) { filters.push((row) => String(row[key] || '').toLowerCase() === String(value).toLowerCase()); return query; },
     order: () => query,
@@ -32,7 +33,7 @@ function from(name) {
     if (action === 'insert') {
       if (failInsert === name) return { data: null, error: { message: 'simulated failure' } };
       if (rows.some((row) => row.id === values.id)) return { data: null, error: { code: '23505', message: 'duplicate key' } };
-      rows.push(structuredClone(values));
+      rows.push({ created_at: new Date().toISOString(), ...structuredClone(values) });
       return { data: [values], error: null };
     }
     if (action === 'upsert') {
@@ -247,6 +248,51 @@ const tests = {
     assert.deepEqual(receipts(), [900]);
     await ok('POST', `/orders/${sale.id}/invoice`);
     assert.deepEqual([bill(), receipts()], [[900, 900, 'Paid'], [900]]);
+  },
+  async 'POS balance goes on the customer account, never on a walk-in'() {
+    const sale = await newOrder(1000, 400, { docType: 'pos', status: 'Delivered' });
+    assert.deepEqual([money(sale), receipts(), await ledger()], [[1000, 400, 600], [400], [600, 0]]);
+    await ok('POST', `/orders/${sale.id}/payment`, { amount: 600 });
+    assert.deepEqual([money(sale), receipts(), await ledger()], [[1000, 1000, 0], [400, 600], [0, 0]]);
+    await newOrder(500, 0, { docType: 'pos' });
+    assert.deepEqual([receipts(), await ledger()], [[400, 600], [500, 0]]);
+    const walkIn = { docType: 'pos', customerId: 'cust_walkin' };
+    const refusedSale = { products: lines(100), totalAmount: 100, advancePayment: 60, ...walkIn };
+    await refused(400, 'POST', '/orders', refusedSale);
+    await refused(400, 'POST', '/orders', { ...refusedSale, advancePayment: 150 });
+    assert.equal(tables.orders.length, 2);
+  },
+  async 'the same POS sale sent twice is saved once'() {
+    const first = await newOrder(300, 300, { docType: 'pos', id: 'order_till_1' });
+    const again = await newOrder(300, 300, { docType: 'pos', id: 'order_till_1' });
+    assert.equal(again.orderId, first.orderId);
+    assert.deepEqual([tables.orders.length, receipts()], [1, [300]]);
+  },
+  async 'a POS sale whose payment entry fails says so'() {
+    failInsert = 'payments';
+    const sale = await newOrder(300, 300, { docType: 'pos' });
+    assert.match(sale._paymentError, /payment entry was not/);
+  },
+  async 'each shift counts only its own sales and the cash collected'() {
+    const pause = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+    const pos = (total, paid, method) => newOrder(total, paid, { docType: 'pos', paymentMethod: method });
+    await ok('POST', '/pos/register/open', { openingFloat: 1000 });
+    await pos(500, 500, 'Cash');
+    await pause();
+    await refused(400, 'POST', '/pos/register/close', { countedCash: '' });
+    const first = await ok('POST', '/pos/register/close', { countedCash: 1500 });
+    assert.equal(first.closed.variance, 0);
+    await pause();
+    await ok('POST', '/pos/register/open', { openingFloat: 1500 });
+    await pos(800, 300, 'Cash');
+    await pos(200, 200, 'Card');
+    await newOrder(900, 900);
+    const { totals } = await ok('GET', '/pos/register');
+    assert.deepEqual([totals.count, totals.sales, totals.cashSales, totals.due], [2, 1000, 300, 500]);
+    assert.deepEqual(totals.byMethod, { Cash: 300, Card: 200 });
+    await refused(400, 'POST', '/pos/register/cash-out', { amount: 1801, reason: 'too much' });
+    const second = await ok('POST', '/pos/register/close', { countedCash: 1700 });
+    assert.deepEqual([second.closed.expectedCash, second.closed.variance], [1800, -100]);
   },
   async 'stale form and copied order'() {
     const order = await newOrder(1000, 200);

@@ -56,6 +56,16 @@ export function parsePosMethod(order = {}) {
   return 'Cash';
 }
 
+/** Discount and tax of a saved sale; the order row keeps them only in its remarks. */
+export function parsePosAdjustments(order = {}) {
+  const remarks = String(order.remarks || order.notes || '');
+  const amount = (pattern) => Number(remarks.match(pattern)?.[1]) || 0;
+  return {
+    discount: Number(order.discount) || amount(/\bDisc\b[^·]*?Rs\s+([\d.]+)/i),
+    tax: Number(order.tax) || amount(/\bTax\s+([\d.]+)/i),
+  };
+}
+
 export function posItemSummary(order = {}, limit = 3) {
   const names = (order.products || [])
     .map((p) => String(p.name || '').trim())
@@ -63,4 +73,31 @@ export function posItemSummary(order = {}, limit = 3) {
   if (!names.length) return '—';
   const head = names.slice(0, limit).join(', ');
   return names.length > limit ? `${head} +${names.length - limit}` : head;
+}
+
+/** Notes a customer is likely to hand over for this bill: the next 100, 500, 1000 and 5000. */
+export function tenderSuggestions(payable) {
+  const bill = Number(payable) || 0;
+  if (bill <= 0) return [];
+  return [...new Set([100, 500, 1000, 5000].map((note) => Math.ceil(bill / note) * note))]
+    .filter((amount) => amount > bill)
+    .sort((a, b) => a - b);
+}
+
+export function isWalkIn(customer = {}) {
+  return customer.id === 'cust_walkin'
+    || /^walk(in|ing)$/.test(String(customer.name || '').toLowerCase().replace(/[\s_-]+/g, ''));
+}
+
+/** What a sale collects now, gives back, and leaves on the customer's account. */
+export function settleTender({ payable, received, method, customer }) {
+  const typed = String(received ?? '').trim();
+  const amount = typed === '' ? payable : Math.max(0, Number(typed) || 0);
+  const round = (n) => Math.round(n * 100) / 100;
+  const due = Math.max(0, round(payable - amount));
+  const change = Math.max(0, round(amount - payable));
+  let problem = '';
+  if (due > 0.009 && isWalkIn(customer)) problem = 'Walk-in must pay in full. Select a customer to leave a balance.';
+  if (change > 0.009 && method !== 'Cash') problem = `${method} payment cannot be more than the bill.`;
+  return { received: amount, due, change, collected: round(amount - change), problem };
 }

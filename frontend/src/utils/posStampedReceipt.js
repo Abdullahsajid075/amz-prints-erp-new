@@ -173,7 +173,7 @@ export function buildStampedReceiptHtml({
     ${barcodeBlock('AMZ-WR', { id: 'stamp-barcode', height: 32 })}
     <div class="center" style="margin-top:8px;font-size:11px;font-weight:800">Scan WR QR · ${escapeHtml(website.replace(/^https?:\/\//, ''))}</div>
     <div class="powered">${escapeHtml(company.poweredBy || 'Powered By Amazon ERP')}</div>
-    ${printOnLoadScript(800)}
+    ${printOnLoadScript(60)}
     </body></html>`;
 }
 

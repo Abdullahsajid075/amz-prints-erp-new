@@ -1,7 +1,5 @@
-/**
- * Shared helpers for thermal / pocket print slips.
- * Barcode via JsBarcode CDN (no npm dep).
- */
+/** Shared helpers for thermal / pocket print slips. */
+import { code128Svg } from './code128.js';
 
 export const POS_MAJOR_SERVICES = [
   'Digital Printing',
@@ -70,38 +68,9 @@ export function printHtml(html, { fallbackPopup = true, width = 360, height = 64
   }
 }
 
-/** CODE128 barcode block — loads JsBarcode then prints. */
+/** CODE128 barcode block, drawn in the page itself so printing never waits for a download. */
 export function barcodeBlock(code, { id = 'barcode', height = 36 } = {}) {
-  const safe = String(code || 'AMZ').replace(/[<>&"']/g, '');
-  return `
-    <div class="barcode-wrap">
-      <svg id="${id}"></svg>
-    </div>
-    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"><\/script>
-    <script>
-      (function(){
-        function draw(){
-          try {
-            if (window.JsBarcode) {
-              JsBarcode("#${id}", ${JSON.stringify(safe)}, {
-                format: "CODE128",
-                width: 1.15,
-                height: ${height},
-                displayValue: true,
-                fontSize: 10,
-                margin: 0,
-                background: "#ffffff",
-                lineColor: "#000000"
-              });
-            }
-          } catch (e) {}
-        }
-        if (document.readyState === "complete") draw();
-        else window.addEventListener("load", draw);
-        setTimeout(draw, 200);
-      })();
-    <\/script>
-  `;
+  return `<div class="barcode-wrap">${code128Svg(String(code || 'AMZ'), { id, height })}</div>`;
 }
 
 /** ~1 inch printed QR on thermal / A5 / A4 slips. */

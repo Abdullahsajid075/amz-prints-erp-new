@@ -51,12 +51,17 @@ class PageErrorBoundary extends Component {
 const MainLayout = () => {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  // The till opens without the sidebar, so products get the space.
+  const [posSidebar, setPosSidebar] = useState(false);
   const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const location = useLocation();
   const { user, canAccessModule } = useAuth();
 
+  const isPos = isPosRoute(location.pathname);
+
   const toggleSidebar = () => {
-    if (desktop) setDesktopCollapsed((collapsed) => !collapsed);
+    if (desktop && isPos) setPosSidebar((open) => !open);
+    else if (desktop) setDesktopCollapsed((collapsed) => !collapsed);
     else setMobileMenu((open) => !open);
   };
   const closeMobileMenu = () => setMobileMenu(false);
@@ -80,8 +85,7 @@ const MainLayout = () => {
     return () => window.removeEventListener('keydown', handleEscape);
   }, [mobileMenu]);
 
-  const isPos = isPosRoute(location.pathname);
-  const sidebarOpen = desktop ? !desktopCollapsed : mobileMenu;
+  const sidebarOpen = desktop ? (isPos ? posSidebar : !desktopCollapsed) : mobileMenu;
   const originModule = useMemo(() => moduleForPath(location.pathname), [location.pathname]);
 
   return (
