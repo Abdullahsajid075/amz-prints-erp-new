@@ -75,7 +75,7 @@ const Acknowledgments = () => {
       clearGasCache();
       const [ordRes, prodRes, poRes, invRes, custRes, vendRes] = await Promise.all([
         ordersAPI.getAll(),
-        productsAPI.getAll(),
+        productsAPI.getForPicker(),
         purchasesAPI.getAll().catch(() => ({ data: [] })),
         invoicesAPI.getAll().catch(() => ({ data: [] })),
         customersAPI.getAll().catch(() => ({ data: [] })),

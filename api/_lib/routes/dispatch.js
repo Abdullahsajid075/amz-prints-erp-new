@@ -25,6 +25,7 @@ const {
   isServiceProduct, productTracksInventory, posReceiptRef,
 } = require('../lib/helpers');
 const {
+  buildLedgerIndex,
   computeCustomerLedger,
   computeCompanyReceivables,
   computeVendorOutstanding,
@@ -68,9 +69,9 @@ function expenseIsApproved(row) {
   return true;
 }
 
-function attachCustomerLedger(row, orders, invoices, payments) {
+function attachCustomerLedger(row, orders, invoices, payments, index) {
   const api = mapCustomer(row);
-  const led = computeCustomerLedger(row, orders || [], invoices || [], payments || []);
+  const led = computeCustomerLedger(row, orders || [], invoices || [], payments || [], { statement: false, index });
   api.outstanding = led.outstanding;
   api.creditBalance = led.creditBalance;
   api.payable = led.payable;
@@ -2069,7 +2070,7 @@ async function dispatch(req, res) {
 
     // Auth required
     const orderSyncRead = method === 'GET' && (path === '/orders/sync' || path === '/orders/revision');
-    const user = await validateToken(token, orderSyncRead);
+    const user = await validateToken(token);
     if (!user) return sendError(res, 'Unauthorized', 401);
 
     if (method === 'GET' && path === '/auth/me') return send(res, sanitizeUser(user));
@@ -2456,7 +2457,8 @@ async function dispatch(req, res) {
             dbSelectSafe('invoices', LEAN_INVOICE_COLS),
             dbSelectSafe('payments', LEAN_PAYMENT_COLS),
           ]);
-          return (data || []).map((c) => attachCustomerLedger(c, orders || [], invoices || [], payments || []));
+          const index = buildLedgerIndex(orders, invoices, payments);
+          return (data || []).map((c) => attachCustomerLedger(c, orders, invoices, payments, index));
         }, 20000);
         return send(res, result);
       }
@@ -2803,8 +2805,12 @@ async function dispatch(req, res) {
         // product) is identical for every authenticated user. getProductsRaw
         // shares one short-lived cached read with the public catalog feed
         // below instead of each re-querying the same table separately.
-        const rows = await getProductsRaw();
-        return send(res, rows.map(mapProduct));
+        const products = (await getProductsRaw()).map(mapProduct);
+        // Order and invoice forms only need names and prices, not embedded photos.
+        if (req.query.photos === '0') {
+          return send(res, products.map((product) => ({ ...product, image: '', photo: '', images: [] })));
+        }
+        return send(res, products);
       }
       if (path === '/products/publish-website' && (method === 'POST' || method === 'PUT')) {
         const { data, error } = await supabase.from('products').select('*');

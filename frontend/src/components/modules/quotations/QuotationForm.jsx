@@ -67,7 +67,7 @@ const QuotationForm = ({ printMode = false }) => {
 
   const loadCatalog = useCallback(async () => {
     try {
-      const res = await productsAPI.getAll();
+      const res = await productsAPI.getForPicker();
       setCatalog(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error(err);

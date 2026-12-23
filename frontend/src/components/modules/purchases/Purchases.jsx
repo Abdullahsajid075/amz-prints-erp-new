@@ -153,7 +153,7 @@ const Purchases = () => {
         purchasesAPI.getAll(),
         vendorsAPI.getAll(),
         ordersAPI.getAll(),
-        productsAPI.getAll(),
+        productsAPI.getForPicker(),
       ]);
       setPurchases((Array.isArray(pRes.data) ? pRes.data : []).map(normalizePurchase));
       setVendors(vRes.data || []);

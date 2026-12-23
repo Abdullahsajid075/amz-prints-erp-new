@@ -108,7 +108,7 @@ const OrderForm = () => {
 
   const fetchCatalog = useCallback(async () => {
     try {
-      const response = await productsAPI.getAll();
+      const response = await productsAPI.getForPicker();
       setCatalog(Array.isArray(response.data) ? response.data : []);
     } catch (error) {
       console.error(error);

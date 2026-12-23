@@ -13,6 +13,7 @@ import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
 import { formatCurrency, invoiceOrderIds, invoiceLineItems } from '@/utils/helpers';
 import { documentFileName, printIsolatedNode } from '@/utils/printHelpers';
 import { useBrand } from '@/context/BrandContext';
+import { getLiveSnapshot } from '@/hooks/useLiveRefresh';
 import { ERP_LEGAL_NAME } from '@/utils/erpApps';
 import { ArrowLeft, Printer, Copy, Download, CheckCircle2, Edit } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
@@ -22,8 +23,11 @@ const InvoiceView = ({ isPublic = false }) => {
   const navigate = useNavigate();
   const { invoiceId, shareToken } = useParams();
   const { brand, company, primary } = useBrand();
-  const [invoice, setInvoice] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // Opened from the invoice list: show that copy at once while the latest one loads.
+  const [invoice, setInvoice] = useState(() => (isPublic
+    ? null
+    : getLiveSnapshot('invoices')?.value.find((inv) => String(inv.id) === String(invoiceId)) || null));
+  const [loading, setLoading] = useState(!invoice);
 
   const template = brand?.invoice?.template || 'bold';
   const accent = primary || '#c84208';
