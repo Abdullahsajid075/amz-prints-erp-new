@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from '@dnd-kit/core';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import CardMenu from '@/components/shared/CardMenu';
+import { DraggableOrder, DragPreview, StageColumn, StageCount } from './OrderBoard';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -33,14 +35,10 @@ const ORDER_SORT_OPTS = [
   { value: 'totalAmount', label: 'Amount' },
 ];
 
-/** Light background and count colour of each status column. */
-const COLUMN_STYLE = {
-  [ORDER_STATUS.PENDING]: { panel: 'border-amber-200 bg-amber-50', dot: 'bg-amber-500' },
-  [ORDER_STATUS.RECEIVED]: { panel: 'border-blue-200 bg-blue-50', dot: 'bg-blue-500' },
-  [ORDER_STATUS.DESIGNING]: { panel: 'border-purple-200 bg-purple-50', dot: 'bg-purple-500' },
-  [ORDER_STATUS.PROOF_APPROVAL]: { panel: 'border-pink-200 bg-pink-50', dot: 'bg-pink-500' },
-  [ORDER_STATUS.PRINTING]: { panel: 'border-cyan-200 bg-cyan-50', dot: 'bg-cyan-500' },
-  [ORDER_STATUS.READY]: { panel: 'border-green-200 bg-green-50', dot: 'bg-green-500' },
+/** The column under the pointer; near an edge, the one the card overlaps most. */
+const findDropStage = (args) => {
+  const under = pointerWithin(args);
+  return under.length ? under : rectIntersection(args);
 };
 
 const COMPLETED_STATUSES = ['Delivered', 'Cancelled'];
@@ -102,6 +100,12 @@ const OrdersList = () => {
   const [paymentOrder, setPaymentOrder] = useState(null);
   const [statusBusyId, setStatusBusyId] = useState('');
   const [addInvoicePick, setAddInvoicePick] = useState(null);
+  const [draggedOrder, setDraggedOrder] = useState(null);
+  // A long press starts a drag on touch, so a normal swipe still scrolls the board.
+  const dragSensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+  );
   const [addInvoiceBusy, setAddInvoiceBusy] = useState(false);
   const [catalog, setCatalog] = useState([]);
 
@@ -200,7 +204,16 @@ const OrdersList = () => {
     } catch { toast.error('Failed to delete order'); }
   };
 
-  const changeOrderStatus = async (order, status) => {
+  const dropOnStage = ({ active, over }) => {
+    setDraggedOrder(null);
+    const order = allOrders.find((o) => String(o.id) === String(active.id));
+    const stage = over?.data.current?.stage;
+    if (!order || !stage || normalizeOrderStatus(order.status) === stage) return;
+    changeOrderStatus(order, stage);
+  };
+
+  /** `isUndo` puts an order back without messaging the customer again. */
+  const changeOrderStatus = async (order, status, { isUndo = false } = {}) => {
     if (!order?.id || String(order.status) === String(status)) return;
     if (/^delivered$/i.test(String(status)) || /^closed$/i.test(String(status))) {
       const gate = canManuallyDeliver(order, catalog);
@@ -209,15 +222,21 @@ const OrdersList = () => {
         return;
       }
     }
+    const canUndo = !isUndo && OPEN_ORDER_STATUSES.includes(status) && isOpenOrder(order);
+    const showStatus = (next) => setOrders((prev) => prev.map((o) => (String(o.id) === String(order.id) ? { ...o, status: next } : o)));
     setStatusBusyId(order.id);
+    showStatus(status);
     try {
       const res = await ordersAPI.updateStatus(order.id, status);
       const updated = res.data || { ...order, status };
-      setOrders((prev) => prev.map((o) => (String(o.id) === String(order.id) ? { ...o, status } : o)));
       if (viewOrder && String(viewOrder.id) === String(order.id)) {
         setViewOrder((prev) => ({ ...prev, status }));
       }
-      toast.success(`Status → ${status}`);
+      toast.success(`${order.orderId || 'Order'} → ${status}`, canUndo ? {
+        duration: 12000,
+        action: { label: 'Undo', onClick: () => changeOrderStatus({ ...order, status }, order.status, { isUndo: true }) },
+      } : undefined);
+      if (isUndo) return;
       if (/cancel/i.test(String(status)) && updated.invoiceSync?.message) {
         toast.message(updated.invoiceSync.message);
       }
@@ -238,6 +257,7 @@ const OrdersList = () => {
           : 'Status WhatsApp opened — tap Send');
       }
     } catch (err) {
+      showStatus(order.status);
       toast.error(err?.response?.data?.message || 'Could not update status');
     } finally {
       setStatusBusyId('');
@@ -713,18 +733,18 @@ const OrdersList = () => {
             <span>{formatDate(order.date)}</span>
             <span>Due {formatDate(order.deliveryDate)}</span>
           </p>
-          <div className="order-glass-money !my-2 !flex flex-wrap justify-between !gap-x-1.5 !gap-y-1 !px-2.5 sm:!px-1.5 !py-1.5">
+          <div className="order-glass-money !my-2 !flex flex-wrap justify-between !gap-x-1.5 !gap-y-1 !px-2 !py-1.5">
             <div>
               <p className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Total</p>
-              <p className="text-[13px] sm:text-[11px] font-bold" style={{ color: '#c84208' }}>{formatCardCurrency(orderDisplayTotal(order))}</p>
+              <p className="text-xs font-bold" style={{ color: '#c84208' }}>{formatCardCurrency(orderDisplayTotal(order))}</p>
             </div>
             <div>
               <p className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Received</p>
-              <p className="text-[13px] sm:text-[11px] font-bold text-emerald-700">{formatCardCurrency(order.advancePayment || 0)}</p>
+              <p className="text-xs font-bold text-emerald-700">{formatCardCurrency(order.advancePayment || 0)}</p>
             </div>
             <div>
               <p className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Balance</p>
-              <p className="text-[13px] sm:text-[11px] font-bold text-ink">{formatCardCurrency(orderBalanceDue(order))}</p>
+              <p className="text-xs font-bold text-ink">{formatCardCurrency(orderBalanceDue(order))}</p>
             </div>
           </div>
           {isPendingWebsiteOrder(order) && (
@@ -793,51 +813,44 @@ const OrdersList = () => {
       <div>
         <div className="mb-3">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-700">In Progress ({inProgress.length})</h2>
-          <p className="text-[11px] text-gray-500 mt-0.5">One column for each status. Change an order's status to move it to another column.</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">Drag a card to another column to change its stage. On a phone, press and hold the card first.</p>
         </div>
         {loading ? (
           <div className="text-center py-8 text-gray-500">Loading...</div>
         ) : inProgress.length === 0 ? (
           <Card><CardContent className="p-8 text-center text-gray-500 text-sm">No in-progress orders.</CardContent></Card>
         ) : (
-          <>
+          <DndContext
+            sensors={dragSensors}
+            collisionDetection={findDropStage}
+            onDragStart={({ active }) => setDraggedOrder(allOrders.find((o) => String(o.id) === String(active.id)) || null)}
+            onDragEnd={dropOnStage}
+            onDragCancel={() => setDraggedOrder(null)}
+          >
             <div className="mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6" data-testid="order-status-counts">
               {columns.map(({ status, orders: list }) => (
-                <button
-                  key={status}
-                  type="button"
-                  onClick={() => showColumn(status)}
-                  className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left ${COLUMN_STYLE[status].panel}`}
-                >
-                  <span className={`h-2 w-2 shrink-0 rounded-full ${COLUMN_STYLE[status].dot}`} />
-                  <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{status}</span>
-                  <span className="text-base font-bold leading-none text-ink">{list.length}</span>
-                </button>
+                <StageCount key={status} stage={status} count={list.length} onClick={() => showColumn(status)} />
               ))}
             </div>
-            <div className="flex items-start gap-2.5 overflow-x-auto pb-2 max-sm:snap-x max-sm:snap-mandatory" data-testid="order-board">
+            <div className="flex gap-3 overflow-x-auto pb-4" data-testid="order-board">
               {columns.map(({ status, orders: list }) => (
-                <section
-                  key={status}
-                  id={`order-column-${status}`}
-                  aria-label={`${status}: ${list.length} orders`}
-                  className={`flex max-h-[75vh] flex-col rounded-xl border max-sm:w-[86%] max-sm:shrink-0 max-sm:snap-start ${
-                    list.length ? 'sm:min-w-[228px] sm:flex-1' : 'sm:w-[132px] sm:shrink-0'
-                  } ${COLUMN_STYLE[status].panel}`}
-                  data-testid={`order-column-${status}`}
-                >
-                  <h3 className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-ink">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${COLUMN_STYLE[status].dot}`} />
-                    <span className="min-w-0 flex-1 truncate">{status}</span>
-                    <span className="rounded-full bg-white px-2 py-0.5">{list.length}</span>
-                  </h3>
-                  <div className="min-h-0 space-y-2 overflow-y-auto px-2 pb-2">
-                    {list.length ? list.map(renderCard) : <p className="py-4 text-center text-xs text-slate-500">No orders</p>}
-                  </div>
-                </section>
+                <StageColumn key={status} stage={status} count={list.length}>
+                  {list.map((order) => (
+                    <DraggableOrder key={order.id} id={order.id} disabled={!!statusBusyId}>{renderCard(order)}</DraggableOrder>
+                  ))}
+                </StageColumn>
               ))}
             </div>
-          </>
+            <DragOverlay dropAnimation={null}>
+              {draggedOrder && (
+                <DragPreview
+                  title={draggedOrder.orderId}
+                  subtitle={draggedOrder.customerName}
+                  stage={normalizeOrderStatus(draggedOrder.status)}
+                />
+              )}
+            </DragOverlay>
+          </DndContext>
         )}
       </div>
 
