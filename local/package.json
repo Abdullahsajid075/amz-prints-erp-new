@@ -1,0 +1,17 @@
+{
+  "name": "amz-erp-local",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AMZ ERP on an office computer: its own database, plus a backup to a Supabase project",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "express": "4.21.2",
+    "pg": "8.16.3",
+    "qrcode": "1.5.4"
+  }
+}

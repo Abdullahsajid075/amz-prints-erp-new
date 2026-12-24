@@ -1,0 +1,250 @@
+/** Runs the prepared program (local/out/app) against made-up "online" and "backup" databases. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, execFileSync } = require('node:child_process');
+const { after, before, test } = require('node:test');
+const pg = require('pg');
+const { connect, parseConnection } = require('../lib/sources');
+
+const APP = process.env.AMZ_ERP_APP || path.join(__dirname, '..', 'out', 'app');
+const exe = process.platform === 'win32' ? '.exe' : '';
+const BIN = path.join(APP, 'runtime', 'postgres', 'bin');
+const NODE = process.platform === 'win32' ? path.join(APP, 'runtime', 'node.exe') : process.execPath;
+const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'amz erp ')); // the space is on purpose
+const CLOUD = path.join(WORK, 'cloud');
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+let cloudPort;
+let online;
+let backup;
+
+const freePort = () => new Promise((resolve) => {
+  const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+});
+const cloudUrl = (name, password = 'pw') => `postgresql://postgres:${password}@127.0.0.1:${cloudPort}/${name}`;
+const ctl = (...args) => execFileSync(path.join(BIN, `pg_ctl${exe}`), args, { stdio: 'ignore' });
+
+class Office {
+  constructor(name) { this.name = name; this.data = path.join(WORK, name); }
+
+  async start() {
+    this.port ??= await freePort();
+    fs.mkdirSync(this.data, { recursive: true });
+    const file = path.join(this.data, 'config.json');
+    this.child = spawn(NODE, [path.join(APP, 'server.js')], { env: { ...process.env, AMZ_ERP_DATA: this.data, AMZ_ERP_PORT: String(this.port) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    this.log = '';
+    this.child.stdout.on('data', (d) => { this.log += d; });
+    this.child.stderr.on('data', (d) => { this.log += d; });
+    for (let i = 0; i < 240; i += 1) {
+      if (this.log.includes('is ready')) { this.config = JSON.parse(fs.readFileSync(file, 'utf8')); return this; }
+      if (this.child.exitCode != null) break;
+      await wait(250);
+    }
+    throw new Error(`did not start: ${this.log}`);
+  }
+
+  async stop() {
+    const gone = new Promise((resolve) => { this.child.once('exit', resolve); });
+    await this.local('stop');
+    await gone;
+  }
+
+  async local(action, body = {}, headers = { 'x-erp-local': '1' }) {
+    const res = await fetch(`http://127.0.0.1:${this.port}/local/api/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    return { status: res.status, ...await res.json() };
+  }
+
+  status() { return fetch(`http://127.0.0.1:${this.port}/local/api/status`).then((r) => r.json()); }
+
+  async erp(method, apiPath, body) {
+    const url = new URL(`http://127.0.0.1:${this.port}/api`);
+    url.searchParams.set('path', apiPath);
+    if (this.token) url.searchParams.set('token', this.token);
+    const res = await fetch(url, { method, headers: { 'content-type': 'text/plain' }, body: body && JSON.stringify(body) });
+    return res.json();
+  }
+
+  async login(username, password) {
+    const answer = await this.erp('POST', '/auth/login', { username, password });
+    this.token = answer.token;
+    return answer;
+  }
+}
+
+const PHOTO = `data:image/png;base64,${'iVBORw0KGgo'.repeat(18000)}`;
+
+before(async () => {
+  cloudPort = await freePort();
+  const passwordFile = path.join(WORK, 'pw');
+  fs.writeFileSync(passwordFile, 'pw');
+  execFileSync(path.join(BIN, `initdb${exe}`), ['-D', CLOUD, '-U', 'postgres', '-E', 'UTF8', '--locale=C', '--auth=scram-sha-256', `--pwfile=${passwordFile}`], { stdio: 'ignore' });
+  ctl('start', '-D', CLOUD, '-w', '-l', path.join(WORK, 'cloud.log'), '-o', `-p ${cloudPort} -c listen_addresses=127.0.0.1 -c unix_socket_directories= -c fsync=off`);
+  const root = new pg.Client(cloudUrl('postgres'));
+  await root.connect();
+  await root.query('create database online');
+  await root.query('create database backup');
+  await root.query('create role anon; create role authenticated; create role service_role bypassrls;');
+  await root.end();
+  online = new pg.Client(cloudUrl('online'));
+  await online.connect();
+  const api = path.join(APP, 'api');
+  for (const name of ['schema.sql', ...fs.readdirSync(path.join(api, 'migrations')).sort().map((n) => `migrations/${n}`)]) {
+    await online.query(fs.readFileSync(path.join(api, name), 'utf8'));
+  }
+  // The live database has drifted from the repository before; the copy must cope.
+  await online.query(`
+    drop index orders_short_tracking_unique;
+    alter table customers add column old_note text;
+    create table old_ledger (id bigint primary key, amount numeric(12,2));
+    insert into old_ledger values (1, 10.50), (9007199254740993, 2.25);
+    update users set password = 'Office#2026' where id = 'user_admin';
+    insert into customers (id, name, phone, credit_balance, old_note)
+      select 'c' || i, case when i = 7 then E'علی "Traders"\\t\\\\ نیا' else 'Customer ' || i end, '0300' || i, 0.10 + i, 'n' || i from generate_series(1, 1500) i;
+    insert into orders (id, order_id, date, customer_id, customer_name, total_amount, advance_payment, balance_amount, tracking_number, products)
+      select 'o' || i, 'ORD-' || i, '2026-12-20', 'c' || (i % 1500 + 1), 'Customer', 12345678901234567.89, 0, 100, '12ABC', '[{"name":"Card","quantity":2,"rate":50.5}]'
+      from generate_series(1, 1200) i;
+    insert into settings (key, value) values ('company', '{"name":"AMZ"}'), ('odd', '"[]"');
+  `);
+  await online.query("insert into products (id, name, full_description, image, images) values ('p1', 'Mug', 'White mug', $1, $2)", [PHOTO, JSON.stringify([PHOTO])]);
+  backup = new pg.Client(cloudUrl('backup'));
+  await backup.connect();
+  await backup.query('create table public.orders (mine int); insert into public.orders values (5)');
+});
+
+after(async () => {
+  for (const office of [first, second]) if (office.child && office.child.exitCode == null) await office.stop().catch(() => office.child.kill());
+  await online?.end();
+  await backup?.end();
+  ctl('stop', '-D', CLOUD, '-m', 'fast', '-w');
+  fs.rmSync(WORK, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+});
+
+test('the real Supabase pooler presents a certificate this program trusts', { skip: !process.env.CHECK_SUPABASE_TLS }, async () => {
+  const settings = parseConnection('postgresql://postgres.nosuchproject:x@aws-0-eu-west-1.pooler.supabase.com:5432/postgres');
+  await assert.rejects(connect(settings), (error) => !/certificate|self.signed/i.test(error.message) && (console.log(error.message), true));
+});
+
+const first = new Office('first');
+const second = new Office('second');
+
+test('connection strings as the Supabase dashboard shows them', () => {
+  const url = 'postgresql://postgres.abcd:[YOUR-PASSWORD]@aws-0-eu-west-1.pooler.supabase.com:6543/postgres';
+  const got = parseConnection(url, 'p@ss/w#rd');
+  assert.equal(got.password, 'p@ss/w#rd');
+  assert.equal(got.port, 5432);
+  assert.ok(got.ssl.ca.includes('BEGIN CERTIFICATE'));
+  assert.equal(parseConnection('postgresql://u:a%40b@h/db').password, 'a@b');
+  assert.throws(() => parseConnection(url), /password/);
+  assert.throws(() => parseConnection('postgresql://postgres:x@db.abcd.supabase.co:5432/postgres'), /Session pooler/);
+  assert.throws(() => parseConnection('https://abcd.supabase.co'), /postgresql/);
+});
+
+test('first start asks for setup and closes the published password', async () => {
+  await first.start();
+  const page = await fetch(`http://127.0.0.1:${first.port}/`);
+  assert.ok(page.url.endsWith('/local/'));
+  assert.equal((await fetch(`http://127.0.0.1:${first.port}/api?path=/orders`)).status, 503);
+  assert.equal((await first.local('import', {}, {})).status, 403);
+  const foreign = await new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: first.port, path: '/local/api/status', headers: { host: 'evil.example' } }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject);
+  });
+  assert.equal(foreign, 403);
+});
+
+test('wrong password, then a complete copy of the online data', async () => {
+  const wrong = await first.local('import', { connection: cloudUrl('online', '[YOUR-PASSWORD]'), password: 'no' });
+  assert.match(wrong.error, /password ghalat/i);
+  const empty = await first.local('import', { connection: cloudUrl('postgres') });
+  assert.match(empty.error, /ERP ka data nahi mila/);
+  const done = await first.local('import', { connection: cloudUrl('online', '[YOUR-PASSWORD]'), password: 'pw' });
+  assert.equal(done.error, undefined);
+  assert.equal(done.counts.orders, 1200);
+  assert.equal(done.counts.customers, 1501);
+  assert.equal(done.counts.old_ledger, 2);
+  assert.match(done.warnings.join(), /orders_short_tracking_unique/);
+});
+
+test('the ERP works on the copied data', async () => {
+  assert.ok((await first.login('admin', 'admin123')).token == null, 'published password must not work');
+  assert.ok((await first.login('admin', 'Office#2026')).token);
+  const customers = await first.erp('GET', '/customers');
+  assert.equal(customers.length, 1501);
+  assert.ok(customers.some((c) => c.name === 'علی "Traders"\t\\ نیا'));
+  assert.equal((await first.erp('GET', '/orders')).length, 1200);
+  const products = await first.erp('GET', '/products');
+  assert.equal(products[0].image, PHOTO);
+  const page = await (await fetch(`http://127.0.0.1:${first.port}/orders`)).text();
+  assert.ok(page.includes('/local/notice.js') && page.includes('id="root"'));
+  assert.ok((await (await fetch(`http://127.0.0.1:${first.port}/local/qr?data=x`)).text()).startsWith('<svg'));
+});
+
+test('only changes go to the backup, and nothing else there is touched', async () => {
+  const done = await first.local('setBackup', { connection: cloudUrl('backup') });
+  assert.equal(done.error, undefined);
+  assert.ok(done.sent > 2700);
+  assert.equal((await first.local('backupNow')).sent, 0);
+  const made = await first.erp('POST', '/customers', { name: 'New Shop', phone: '03111234567' });
+  assert.ok(made.id);
+  const next = await first.local('backupNow');
+  assert.equal(next.sent, 1);
+  assert.equal((await backup.query("select count(*)::int n from erp_backup.rows where table_name='customers' and deleted_at is null")).rows[0].n, 1502);
+  assert.equal((await backup.query('select mine from public.orders')).rows[0].mine, 5);
+  await first.erp('DELETE', `/customers/${made.id}`);
+  const last = await first.local('backupNow');
+  assert.equal(last.removed, 1);
+  assert.equal((await backup.query('select data->>\'name\' n from erp_backup.rows where deleted_at is not null')).rows[0].n, 'New Shop');
+  const blocked = await first.local('import', { connection: cloudUrl('backup') });
+  assert.match(blocked.error, /backup wala Supabase/);
+});
+
+test('data survives a restart', async () => {
+  await first.stop();
+  await first.start();
+  assert.ok((await first.login('admin', 'Office#2026')).token);
+  assert.equal((await first.erp('GET', '/customers')).length, 1501);
+  const { backup: state } = await first.status();
+  assert.equal(state.connected, true);
+});
+
+test('another computer restores the backup exactly and cannot overwrite it by accident', async () => {
+  await second.start();
+  const done = await second.local('restoreCloud', { connection: cloudUrl('backup') });
+  assert.equal(done.error, undefined);
+  assert.equal(done.counts.customers, 1501);
+  assert.ok((await second.login('admin', 'Office#2026')).token);
+
+  const refused = await second.local('setBackup', { connection: cloudUrl('backup') });
+  assert.equal(refused.code, 'OTHER_BACKUP');
+  const taken = await second.local('setBackup', { connection: cloudUrl('backup'), takeOver: true });
+  assert.equal(taken.error, undefined);
+  assert.match((await first.local('backupNow')).error, /kisi aur computer/);
+
+  // Row by row, the backup equals the online original.
+  const sum = (sql) => `select md5(string_agg(d, '|' order by d collate "C")) as sum from (${sql}) x(d)`;
+  for (const table of ['customers', 'orders', 'products', 'settings', 'old_ledger', 'users']) {
+    // Sign-in may replace a plain password by its hash, so that one field is left out.
+    const { rows: [a] } = await online.query(sum(`select (to_jsonb(t) - 'password')::text from public.${table} t`));
+    const { rows: [b] } = await backup.query(sum(`select (data - 'password')::text from erp_backup.rows where table_name = '${table}' and deleted_at is null`));
+    assert.ok(a.sum);
+    assert.equal(b.sum, a.sum, table);
+  }
+});
+
+test('the daily file restores, and a damaged one is refused without losing data', async () => {
+  let files = [];
+  for (let i = 0; i < 40 && !files.length; i += 1) { await wait(500); files = (await second.status()).files; }
+  const daily = files.find((f) => f.name.startsWith('daily-'));
+  assert.ok(daily);
+  const folder = path.join(second.data, 'backups');
+  const good = fs.readFileSync(path.join(folder, daily.name));
+  fs.writeFileSync(path.join(folder, 'daily-2000-01-01.erpbackup'), good.subarray(0, good.length - 2000));
+  assert.match((await second.local('restoreFile', { name: 'daily-2000-01-01.erpbackup' })).error, /kharab/);
+  assert.match((await second.local('restoreFile', { name: '../config.json' })).error, /nahi mili/);
+  await second.erp('DELETE', '/customers/c1');
+  const done = await second.local('restoreFile', { name: daily.name });
+  assert.equal(done.error, undefined);
+  assert.equal((await second.erp('GET', '/customers')).length, 1501);
+});
