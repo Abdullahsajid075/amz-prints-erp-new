@@ -34,7 +34,7 @@ async function startPostgres(config) {
     try {
       await run(path.join(PG_BIN, `initdb${exe}`), [
         '-D', fresh, '-U', 'postgres', '-E', 'UTF8',
-        '--locale-provider=builtin', '--locale=C.UTF-8', '--lc-collate=C', '--lc-ctype=C', '--lc-messages=C',
+        '--locale-provider=builtin', '--builtin-locale=C.UTF-8', '--locale=C',
         '--auth=scram-sha-256', `--pwfile=${passwordFile}`,
       ], { windowsHide: true });
     } finally {

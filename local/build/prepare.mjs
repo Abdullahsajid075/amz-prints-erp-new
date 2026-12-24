@@ -103,6 +103,9 @@ for (const [url, name, tarball, inside, sum] of VENDOR) {
 }
 swap('https://api.qrserver.com/v1/create-qr-code/', '/local/qr');
 
+// notice.js sends this button to the setup page.
+swap('Download & Install Office ERP', 'Setup aur Backup');
+
 const RUNTIME = path.join(OUT, 'runtime');
 for (const [name, url, algorithm, sum] of DOWNLOADS[target]) {
   const file = await download(name, url, algorithm, sum);
