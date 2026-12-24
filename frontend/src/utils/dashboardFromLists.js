@@ -101,6 +101,23 @@ export function asApiList(res) {
   return [];
 }
 
+/** One row per day of the asked period, so a quiet day shows as zero. */
+function dailySales(orders, from, to) {
+  const days = [];
+  for (let at = Date.parse(`${from}T00:00:00Z`); at <= Date.parse(`${to}T00:00:00Z`) && days.length < 31; at += 86_400_000) {
+    const key = new Date(at).toISOString().slice(0, 10);
+    days.push({ key, day: Number(key.slice(8)), sales: 0, orders: 0 });
+  }
+  const index = Object.fromEntries(days.map((d) => [d.key, d]));
+  orders.forEach((o) => {
+    const day = index[dateKey(o.date)];
+    if (!day) return;
+    day.sales += orderTotal(o);
+    day.orders += 1;
+  });
+  return days;
+}
+
 export function buildDashboardFromLists({
   orders = [],
   invoices = [],
@@ -209,7 +226,10 @@ export function buildDashboardFromLists({
       cashIn,
       cashOut,
       cashNet: cashIn - cashOut,
-      activeCustomers: customers.length,
+      // For a period: the customers who ordered in it, not everyone on file.
+      activeCustomers: from || to
+        ? new Set(realOrders.map((o) => o.customerId || o.customerPhone || o.customerName).filter(Boolean)).size
+        : customers.length,
       fulfillmentRate,
       collectionRate,
       from: from || '',
@@ -220,6 +240,7 @@ export function buildDashboardFromLists({
     attention,
     charts: {
       monthlySales: months,
+      dailySales: from && to ? dailySales(realOrders, from, to) : [],
       orderStatus: Object.keys(statusMap).map((name) => ({ name, value: statusMap[name] })),
     },
   };

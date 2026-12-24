@@ -353,6 +353,23 @@ function buildMonthlySales(orders, expenses) {
   return months;
 }
 
+/** One row per day of the asked period, so a quiet day shows as zero. */
+function buildDailySales(orders, from, to) {
+  const days = [];
+  for (let at = Date.parse(`${from}T00:00:00Z`); at <= Date.parse(`${to}T00:00:00Z`) && days.length < 31; at += 86400000) {
+    const key = new Date(at).toISOString().slice(0, 10);
+    days.push({ key, day: Number(key.slice(8)), sales: 0, orders: 0 });
+  }
+  const index = Object.fromEntries(days.map((d) => [d.key, d]));
+  orders.forEach((o) => {
+    const day = index[dateKey(o.date)];
+    if (!day) return;
+    day.sales += num(o.total_amount);
+    day.orders += 1;
+  });
+  return days;
+}
+
 async function ensureWalkIn() {
   const { data } = await supabase.from('customers').select('*').eq('id', 'cust_walkin').maybeSingle();
   if (data) return mapCustomer(data);
@@ -2196,7 +2213,10 @@ async function dispatch(req, res) {
         cashIn,
         cashOut,
         cashNet: cashIn - cashOut,
-        activeCustomers: (customers || []).length,
+        // For a period: the customers who ordered in it, not everyone on file.
+        activeCustomers: from || to
+          ? new Set(realOrders.map((o) => o.customer_id || o.customer_phone || o.customer_name).filter(Boolean)).size
+          : (customers || []).length,
         fulfillmentRate,
         collectionRate,
         from: from || '',
@@ -2220,6 +2240,7 @@ async function dispatch(req, res) {
           recentExpenses: expenseRows.slice(-6).reverse().map(mapExpense).filter(Boolean),
           charts: {
             monthlySales: buildMonthlySales(orders || [], expenses || []),
+            dailySales: from && to ? buildDailySales(realOrders, from, to) : [],
             orderStatus: Object.keys(statusMap).map((name) => ({ name, value: statusMap[name] })),
           },
           attention,
