@@ -10,6 +10,9 @@ go to a second Supabase project every 5 minutes.
   uninstalling.
 - **Online backup:** the `erp_backup` schema of the Supabase project. Supabase does not
   publish it on its web API. Deleted records are kept there, marked with a date.
+- **Moving the online ERP:** the setup page can fill an empty Supabase project with this
+  computer's data and the full schema. `SUPABASE_URL` and `SUPABASE_API_KEY` of the online
+  API are then changed by hand in Hostinger.
 - **Separate from the online ERP:** nothing syncs back. Orders from the website and
   links sent to customers use the online ERP.
 - **Other office computers:** off by default. It can be turned on only when staff

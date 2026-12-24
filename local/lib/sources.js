@@ -66,6 +66,8 @@ async function connect(settings) {
   client.on('error', (error) => console.error('remote database connection', error.message));
   await client.connect();
   await client.query('set timezone to UTC');
+  // Supabase stops a statement after 2 minutes, which a slow office connection can need for a batch of photos.
+  await client.query('set statement_timeout to 0');
   return client;
 }
 
@@ -201,66 +203,74 @@ async function matchShape(client, shape) {
   }
 }
 
-/** Replaces all ERP data here with the source's, or changes nothing at all. */
-async function replaceAll(pool, source, onProgress = () => {}) {
+/**
+ * Fills an ERP database with the source's data, replacing what is there.
+ * The caller opens and ends the transaction, so either everything changes or nothing.
+ */
+async function fill(client, source, onProgress) {
   const shape = (await source.shape()).filter((entry) => !DERIVED.includes(entry.table));
   if (!shape.some((entry) => entry.table === 'orders') || !shape.some((entry) => entry.table === 'customers')) {
     throw new UserError('Is database mein ERP ka data nahi mila (orders aur customers ki tables nahi hain).');
   }
-  const client = await pool.connect();
   const counts = {};
   const warnings = [];
+  await client.query('set local session_replication_role = replica');
+  await matchShape(client, shape);
+  // An index the live database may never have been given must not block the copy.
+  const { rows: indexes } = await client.query(`
+    select i.indexrelid::regclass::text as name, pg_get_indexdef(i.indexrelid) as sql from pg_index i
+    join pg_class c on c.oid = i.indrelid
+    where c.relnamespace = 'public'::regnamespace and i.indisunique and not i.indisprimary
+      and not exists (select 1 from pg_constraint k where k.conindid = i.indexrelid)`);
+  for (const index of indexes) await client.query(`drop index ${index.name}`);
+  for (const { table } of await readShape(client)) await client.query(`delete from public.${q(table)}`);
+  for (const { table, cols } of shape) {
+    const names = cols.map((col) => q(col.name)).join(', ');
+    counts[table] = 0;
+    onProgress(table, 0);
+    for await (const batch of source.batches(table)) {
+      const { rowCount } = await client.query(
+        `insert into public.${q(table)} (${names}) select ${names} from jsonb_populate_recordset(null::public.${q(table)}, $1::jsonb)`,
+        [batch.json],
+      );
+      if (batch.count != null && rowCount !== batch.count) throw new Error(`${table}: ${batch.count} rows sent, ${rowCount} saved`);
+      counts[table] += rowCount;
+      onProgress(table, counts[table]);
+    }
+  }
+  for (const [i, index] of indexes.entries()) {
+    await client.query(`savepoint index_${i}`);
+    try {
+      await client.query(index.sql);
+    } catch (error) {
+      await client.query(`rollback to savepoint index_${i}`);
+      warnings.push(`${index.name}: ${error.message}`);
+    }
+  }
+  // Open ERP screens compare this number to decide whether to reload.
+  await client.query('update public.erp_order_revision set revision = revision + 1');
+  await client.query(`insert into public.erp_order_changes select id, (select revision from public.erp_order_revision) from public.orders
+    on conflict (order_id) do update set revision = excluded.revision`);
+  await client.query("notify pgrst, 'reload schema'");
+  return { counts, warnings };
+}
+
+async function replaceAll(pool, source, onProgress = () => {}) {
+  const client = await pool.connect();
   try {
     await client.query('begin');
-    await client.query('set local session_replication_role = replica');
-    await matchShape(client, shape);
-    // An index the live database may never have been given must not block the copy.
-    const { rows: indexes } = await client.query(`
-      select i.indexrelid::regclass::text as name, pg_get_indexdef(i.indexrelid) as sql from pg_index i
-      join pg_class c on c.oid = i.indrelid
-      where c.relnamespace = 'public'::regnamespace and i.indisunique and not i.indisprimary
-        and not exists (select 1 from pg_constraint k where k.conindid = i.indexrelid)`);
-    for (const index of indexes) await client.query(`drop index ${index.name}`);
-    for (const { table } of await readShape(client)) await client.query(`delete from public.${q(table)}`);
-    for (const { table, cols } of shape) {
-      const names = cols.map((col) => q(col.name)).join(', ');
-      counts[table] = 0;
-      onProgress(table, 0);
-      for await (const batch of source.batches(table)) {
-        const { rowCount } = await client.query(
-          `insert into public.${q(table)} (${names}) select ${names} from jsonb_populate_recordset(null::public.${q(table)}, $1::jsonb)`,
-          [batch.json],
-        );
-        if (batch.count != null && rowCount !== batch.count) throw new Error(`${table}: ${batch.count} rows sent, ${rowCount} saved`);
-        counts[table] += rowCount;
-        onProgress(table, counts[table]);
-      }
-    }
-    for (const [i, index] of indexes.entries()) {
-      await client.query(`savepoint index_${i}`);
-      try {
-        await client.query(index.sql);
-      } catch (error) {
-        await client.query(`rollback to savepoint index_${i}`);
-        warnings.push(`${index.name}: ${error.message}`);
-      }
-    }
-    // Open ERP screens compare this number to decide whether to reload.
-    await client.query('update public.erp_order_revision set revision = revision + 1');
-    await client.query(`insert into public.erp_order_changes select id, (select revision from public.erp_order_revision) from public.orders
-      on conflict (order_id) do update set revision = excluded.revision`);
-    await client.query("notify pgrst, 'reload schema'");
+    const result = await fill(client, source, onProgress);
     await client.query('commit');
+    return result;
   } catch (error) {
     await client.query('rollback').catch(() => {});
     throw error;
   } finally {
     client.release();
   }
-  return { counts, warnings };
 }
 
 module.exports = {
   BATCH, UserError, parseConnection, toUrl, explain, connect, readShape,
-  postgresSource, cloudSource, fileSource, writeFile, replaceAll, q,
+  postgresSource, cloudSource, fileSource, writeFile, replaceAll, fill, q,
 };

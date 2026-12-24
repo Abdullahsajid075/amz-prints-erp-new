@@ -9,6 +9,7 @@ const {
   UserError, connect, parseConnection, toUrl, explain, postgresSource, cloudSource, fileSource, writeFile, replaceAll,
 } = require('./sources');
 const { pushBackup } = require('./backup');
+const { shiftOnline } = require('./shift');
 
 const BACKUP_EVERY = 5 * 60 * 1000;
 const KEEP_DAILY = 14;
@@ -143,6 +144,21 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
         config.backupUrl = toUrl(settings);
         saveConfig(config);
         return result;
+      });
+    },
+    async shiftOnline({ connection, password }) {
+      if (!config.ready) throw new UserError('Pehle ERP ka purana data is computer par layein.');
+      const settings = parseConnection(connection, password);
+      return exclusive('Naye Supabase par shift', async (progress) => {
+        const remote = await connect(settings);
+        const local = await pool.connect();
+        try {
+          const source = await postgresSource(local);
+          try { return { ...await shiftOnline(remote, source, progress), project: projectName(settings) }; } finally { await source.close(); }
+        } finally {
+          local.release();
+          await remote.end().catch(() => {});
+        }
       });
     },
     async backupNow() {

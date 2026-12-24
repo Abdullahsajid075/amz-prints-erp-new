@@ -77,6 +77,26 @@
     </details>
   </section>
 
+  <section id="shiftBox" hidden>
+    <h2>Online ERP aur website ko naye Supabase par shift karna</h2>
+    <p class="soft">Is computer ka saara ERP data naye Supabase project mein jata hai, aur online ERP phir wahan se chalta hai. Project khali hona chahiye. Purane Supabase mein kuch nahi badalta.</p>
+    <details><summary>Naye Supabase par shift karein</summary>
+      <form data-action="shiftOnline">
+        <div class="slot"></div>
+        <button>Data shift karein</button>
+      </form>
+    </details>
+    <div id="shiftDone" hidden>
+      <p><b>Data shift ho gaya. Ab online ERP ko naye project se jorein:</b></p>
+      <ol>
+        <li>Hostinger mein <b>api.amzprints.com</b> ki Node.js app kholein, phir <b>Environment variables</b>.</li>
+        <li><b>SUPABASE_URL</b> ki value yeh kar dein: <code id="newUrl"></code></li>
+        <li><b>SUPABASE_API_KEY</b> mein naye project ki <b>secret</b> (service_role) key dalein. Woh <a id="newKey" target="_blank" rel="noopener">yahan</a> milti hai. Yeh key kisi ko na bhejein.</li>
+        <li>Save karein aur app restart karein. Baqi values waisi hi rehne dein.</li>
+      </ol>
+    </div>
+  </section>
+
   <section id="lanBox" hidden>
     <h2>Office ke doosre computer aur phone</h2>
     <p id="lanState"></p>
@@ -127,6 +147,7 @@ async function refresh() {
   $('backupBox').hidden = !ready;
   if (ready && !$('emptyBox').hidden) $('importBox').open = false;
   $('emptyBox').hidden = ready;
+  $('shiftBox').hidden = !ready;
   $('fileBox').hidden = !files.length;
   $('dataTitle').textContent = ready ? 'Data dobara lana ya backup wapas lana' : 'ERP ka data kahan se lana hai?';
   $('dataNote').textContent = ready ? 'Is se is computer ka mojooda data badal jata hai. Pehle us ki ek file khud ban jati hai.' : 'Ek tareeqa chunein.';
@@ -164,7 +185,12 @@ document.querySelectorAll('form').forEach((form) => form.addEventListener('submi
     }
     form.reset();
     if (answer.counts) {
-      show('Data aa gaya. Ginti yeh hai:', true);
+      show(action === 'shiftOnline' ? 'Data naye Supabase mein pohanch gaya. Ginti yeh hai:' : 'Data aa gaya. Ginti yeh hai:', true);
+      if (action === 'shiftOnline') {
+        $('newUrl').textContent = `https://${answer.project}.supabase.co`;
+        $('newKey').href = `https://supabase.com/dashboard/project/${encodeURIComponent(answer.project)}/settings/api-keys`;
+        $('shiftDone').hidden = false;
+      }
       const table = document.createElement('table');
       Object.entries(answer.counts).filter(([, n]) => n).forEach(([name, n]) => { const row = table.insertRow(); row.insertCell().textContent = name; row.insertCell().textContent = n; });
       $('result').append(table);

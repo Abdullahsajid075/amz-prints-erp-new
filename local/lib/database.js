@@ -73,6 +73,11 @@ function localPool(config, port) {
   return pool;
 }
 
+function schemaFiles() {
+  const migrations = fs.readdirSync(path.join(API_DIR, 'migrations')).filter((name) => name.endsWith('.sql')).sort();
+  return ['schema.sql', ...migrations.map((name) => `migrations/${name}`)];
+}
+
 /** The roles Supabase provides, then the repository's own schema files, each run once per content. */
 async function applySchema(pool, config) {
   const client = await pool.connect();
@@ -96,8 +101,7 @@ async function applySchema(pool, config) {
       );
     `);
     await client.query(`alter role authenticator password ${client.escapeLiteral(config.databasePassword)}`);
-    const migrations = fs.readdirSync(path.join(API_DIR, 'migrations')).filter((name) => name.endsWith('.sql')).sort();
-    const files = ['schema.sql', ...migrations.map((name) => `migrations/${name}`)];
+    const files = schemaFiles();
     const { rows } = await client.query('select name, hash from erp_local.schema_files');
     const done = new Map(rows.map((row) => [row.name, row.hash]));
     const fresh = done.size === 0;
@@ -159,4 +163,6 @@ async function startPostgrest(config, databasePort) {
   throw new Error('The ERP database service did not start.');
 }
 
-module.exports = { startPostgres, stopPostgres, localPool, applySchema, startPostgrest };
+module.exports = {
+  schemaFiles, startPostgres, stopPostgres, localPool, applySchema, startPostgrest,
+};

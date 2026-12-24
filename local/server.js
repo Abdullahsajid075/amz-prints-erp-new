@@ -79,8 +79,11 @@ async function main() {
     process.env.SUPABASE_API_KEY = rest.key;
     // Without this the API would accept its published first password.
     process.env.DEFAULT_ADMIN_PASSWORD = config.recoveryPassword;
+    // Photos come from this computer's own database; no need for a second copy of them.
+    process.env.ERP_CACHE_DIR = 'off';
     const api = require(path.join(API_DIR, '_lib', 'app.js'));
     const { clearCache } = require(path.join(API_DIR, '_lib', 'lib', 'memoCache.js'));
+    const { clearPhotos } = require(path.join(API_DIR, '_lib', 'lib', 'photoCache.js'));
     const express = require('express');
     const { createControl } = require('./lib/control');
 
@@ -88,7 +91,7 @@ async function main() {
       front.close(() => open().catch((error) => { console.error(error); stop(1); }));
       front.closeAllConnections();
     };
-    const control = createControl({ config, pool, onDataReplaced: () => clearCache(), stop: () => stop(), reopen });
+    const control = createControl({ config, pool, onDataReplaced: () => { clearCache(); clearPhotos(); }, stop: () => stop(), reopen });
     const site = express();
     site.disable('x-powered-by');
     site.use('/local', control.router);

@@ -86,6 +86,10 @@ before(async () => {
   await root.connect();
   await root.query('create database online');
   await root.query('create database backup');
+  // Like the "postgres" user of a real Supabase project: owner of the database, but no superuser.
+  await root.query("create role mover login password 'pw' createrole bypassrls");
+  await root.query('grant set on parameter session_replication_role to mover');
+  await root.query('create database live owner mover');
   await root.query('create role anon; create role authenticated; create role service_role bypassrls;');
   await root.end();
   online = new pg.Client(cloudUrl('online'));
@@ -198,6 +202,34 @@ test('only changes go to the backup, and nothing else there is touched', async (
   assert.equal((await backup.query('select data->>\'name\' n from erp_backup.rows where deleted_at is not null')).rows[0].n, 'New Shop');
   const blocked = await first.local('import', { connection: cloudUrl('backup') });
   assert.match(blocked.error, /backup wala Supabase/);
+});
+
+test('an empty project becomes the online database, and one in use is refused', async () => {
+  const live = `postgresql://mover:pw@127.0.0.1:${cloudPort}/live`;
+  const used = await first.local('shiftOnline', { connection: cloudUrl('backup') });
+  assert.match(used.error, /pehle se tables/);
+  const done = await first.local('shiftOnline', { connection: live });
+  assert.equal(done.error, undefined);
+  assert.equal(done.counts.orders, 1200);
+  assert.match((await first.local('shiftOnline', { connection: live })).error, /pehle se tables/);
+  const db = new pg.Client(live);
+  await db.connect();
+  try {
+    for (const table of ['customers', 'orders', 'products', 'old_ledger']) {
+      const sql = `select md5(string_agg(d, '|' order by d collate "C")) as sum from (select to_jsonb(t)::text from public.${table} t) x(d)`;
+      assert.equal((await db.query(sql)).rows[0].sum, (await online.query(sql)).rows[0].sum, table);
+    }
+    const { rows } = await db.query(`select c.relname, c.relrowsecurity as rls,
+      has_table_privilege('anon', c.oid, 'select') as anon, has_table_privilege('service_role', c.oid, 'select,insert,update,delete') as server
+      from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'`);
+    assert.ok(rows.length > 18);
+    for (const row of rows) assert.deepEqual({ ...row, relname: '' }, { relname: '', rls: true, anon: false, server: true }, row.relname);
+    const { rows: [fn] } = await db.query("select has_function_privilege('anon', 'erp_order_feed(bigint, boolean)', 'execute') as anon, has_function_privilege('service_role', 'erp_order_feed(bigint, boolean)', 'execute') as server");
+    assert.deepEqual(fn, { anon: false, server: true });
+    // The ERP's own triggers work there afterwards.
+    await db.query("insert into customers (id, name, phone) values ('zz', 'Test', '03001234567')");
+    assert.equal((await db.query("select customer_code from customers where id = 'zz'")).rows[0].customer_code, 'TEST-4567');
+  } finally { await db.end(); }
 });
 
 test('data survives a restart', async () => {
