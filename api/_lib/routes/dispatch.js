@@ -20,6 +20,8 @@ const {
 } = require('../lib/opsStore');
 const { sendWhatsAppCloud, cloudConfigured } = require('../lib/whatsappCloud');
 const { notifyVendorPayment } = require('../lib/vendorPaymentWhatsApp');
+const { noteStageChange, waitingEmail, resumeWaiting, recentEmails } = require('../lib/orderEmail');
+const { sendMail, mailConfigured, mailFrom, mailErrorText } = require('../lib/mailer');
 const {
   isAdminRole, userLabel, collectOrderIds, invoiceStatusFromPaid, asArray, uniqueStrings,
   makePortalPassword, checkPortalPassword, portalPasswordFromRow, issueCustomerToken, parseCustomerToken,
@@ -433,6 +435,15 @@ async function getSettingsObject() {
   }, 300000);
 }
 
+/** Emails the customer about the new stage, when Settings asks for it. */
+async function emailStageChange(order, previousStatus) {
+  if (!mailConfigured()) return;
+  const settings = await getSettingsObject().catch(() => null);
+  // Without the settings we cannot know whether this stage may be emailed.
+  if (settings) await noteStageChange(order, previousStatus, settings.notifications);
+}
+resumeWaiting();
+
 async function saveSettingsObject(incoming = {}) {
   const keys = Object.keys(incoming).filter((k) => !k.startsWith('_'));
   for (const key of keys) {
@@ -729,7 +740,8 @@ async function markLinkedOrderReady(purchase, user) {
     by: userLabel(user),
     process: 'purchase-received',
   }));
-  await supabase.from('orders').update({ status: 'Ready for Delivery', status_history: hist }).eq('id', order.id);
+  const { error } = await supabase.from('orders').update({ status: 'Ready for Delivery', status_history: hist }).eq('id', order.id);
+  if (!error) await emailStageChange({ ...order, status: 'Ready for Delivery' }, order.status);
 }
 
 async function withInvoiceMeta(apiOrder) {
@@ -816,7 +828,8 @@ async function confirmManualDelivery(order, user) {
     by: userLabel(user),
     process: 'manual-delivery',
   }));
-  await supabase.from('orders').update({ status: 'Delivered', status_history: hist }).eq('id', order.id);
+  const { error: deliverError } = await supabase.from('orders').update({ status: 'Delivered', status_history: hist }).eq('id', order.id);
+  if (!deliverError) await emailStageChange({ ...order, status: 'Delivered' }, order.status);
   const { data } = await supabase.from('orders').select('*').eq('id', order.id).maybeSingle();
   return data || { ...order, status: 'Delivered', status_history: hist };
 }
@@ -3324,6 +3337,7 @@ async function dispatch(req, res) {
             console.error('order advance receipt', dbErrorMessage(payErr));
           }
         }
+        await emailStageChange(row, '');
         // A sale saved a moment ago cannot be on an invoice yet.
         const mapped = docType === 'pos' ? mapOrder(row) : await withInvoiceMeta(mapOrder(row));
         if (row._paymentError) mapped._paymentError = row._paymentError;
@@ -3331,7 +3345,7 @@ async function dispatch(req, res) {
         if (row._invoiceError) mapped._invoiceError = row._invoiceError;
         if (row._invoiceNo) mapped.invoiceNumber = row._invoiceNo;
         if (row._invoiceId) mapped.invoiceId = row._invoiceId;
-        return send(res, mapped);
+        return send(res, { ...mapped, emailNotice: waitingEmail(row.id) });
       }
     }
 
@@ -3382,7 +3396,7 @@ async function dispatch(req, res) {
         if (isDeliveredStatus(status) || /^closed$/i.test(String(status))) {
           try {
             const delivered = await confirmManualDelivery(existing, user);
-            return send(res, await withInvoiceMeta(mapOrder(delivered)));
+            return send(res, { ...(await withInvoiceMeta(mapOrder(delivered))), emailNotice: waitingEmail(existing.id) });
           } catch (err) {
             return sendError(res, err.message, err.statusCode || 400);
           }
@@ -3416,12 +3430,13 @@ async function dispatch(req, res) {
         const { error: statusError } = await supabase.from('orders').update(orderPatch).eq('id', existing.id);
         if (statusError) throw statusError;
         const { data } = await supabase.from('orders').select('*').eq('id', existing.id).maybeSingle();
-        return send(res, { ...(await withInvoiceMeta(mapOrder(data))), invoiceSync });
+        await emailStageChange({ ...existing, status }, existing.status);
+        return send(res, { ...(await withInvoiceMeta(mapOrder(data))), invoiceSync, emailNotice: waitingEmail(existing.id) });
       }
       if (action === 'deliver' && (method === 'PATCH' || method === 'POST')) {
         try {
           const delivered = await confirmManualDelivery(existing, user);
-          return send(res, await withInvoiceMeta(mapOrder(delivered)));
+          return send(res, { ...(await withInvoiceMeta(mapOrder(delivered))), emailNotice: waitingEmail(existing.id) });
         } catch (err) {
           return sendError(res, err.message, err.statusCode || 400);
         }
@@ -3521,7 +3536,8 @@ async function dispatch(req, res) {
             row.balance_amount = 0;
             const { error: cancelError } = await supabase.from('orders').update(row).eq('id', existing.id);
             if (cancelError) throw cancelError;
-            return send(res, { ...mapOrder(row), invoiceSync });
+            await emailStageChange(row, existing.status);
+            return send(res, { ...mapOrder(row), invoiceSync, emailNotice: waitingEmail(existing.id) });
           } else if (putIsPos) {
             await persistOrderStock(row, { isPos: true, oldLines: existing.products });
           } else {
@@ -3533,16 +3549,19 @@ async function dispatch(req, res) {
         const { data: saved, error: orderError } = await supabase.from('orders').update(row)
           .eq('id', existing.id).select('*').maybeSingle();
         if (orderError) throw orderError;
+        // Delivery was emailed above, inside confirmManualDelivery.
+        if (!isDeliveredStatus(row.status)) await emailStageChange(row, existing.status);
+        const emailNotice = waitingEmail(existing.id);
         if (updatedInvoice) {
           await syncLinkedOrderBalances(await settleInvoice(holder), invoiceBefore, { [existing.id]: existing.total_amount });
           const { data: synced, error: readError } = await supabase.from('orders').select('*').eq('id', existing.id).single();
           if (readError) throw readError;
-          return send(res, await withInvoiceMeta(mapOrder(synced)));
+          return send(res, { ...(await withInvoiceMeta(mapOrder(synced))), emailNotice });
         }
         if (activeOrder && saved && num(row.total_amount) !== num(existing.total_amount) && !(await findInvoiceHoldingOrder(existing))) {
-          return send(res, await withInvoiceMeta(mapOrder(await settleOrder(saved))));
+          return send(res, { ...(await withInvoiceMeta(mapOrder(await settleOrder(saved)))), emailNotice });
         }
-        return send(res, await withInvoiceMeta(mapOrder(row)));
+        return send(res, { ...(await withInvoiceMeta(mapOrder(row))), emailNotice });
       }
       if (method === 'DELETE') {
         if ((await loadOrderReceipts(existing)).some((row) => row.category === ORDER_ADVANCE)) {
@@ -3937,12 +3956,31 @@ async function dispatch(req, res) {
       });
     }
 
+    if (path === '/notifications/email-status' && method === 'GET') {
+      return send(res, { configured: mailConfigured(), from: mailFrom(), recent: recentEmails() });
+    }
+    if (path === '/notifications/test' && method === 'POST' && body.channel === 'email') {
+      if (!isAdminRole(user)) return sendError(res, 'Only an administrator can send a test email.', 403);
+      if (!mailConfigured()) return sendError(res, 'Email is not set up on the server yet.', 409);
+      try {
+        // Only to the mailbox itself, so this can never write to a customer.
+        await sendMail({
+          to: mailFrom(),
+          subject: 'Test email from Amazon ERP',
+          text: 'Email from the ERP is working. Customers will be emailed at the order stages chosen in Settings.',
+        });
+        return send(res, { ok: true, to: mailFrom() });
+      } catch (err) {
+        console.error('test email', err.code || '', err.message);
+        return sendError(res, mailErrorText(err), 502);
+      }
+    }
     if (path.startsWith('/notifications/')) {
       return send(res, {
         ok: true,
         queued: false,
         sent: false,
-        message: 'Open WhatsApp from the ERP buttons. SMTP email can be added later in environment settings.',
+        message: 'Open WhatsApp from the ERP buttons. This kind of email is not connected.',
       });
     }
 

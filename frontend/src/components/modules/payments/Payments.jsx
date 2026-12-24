@@ -359,10 +359,8 @@ const Payments = () => {
       openWhatsApp: !!phone,
       forceWhatsApp: true,
       pendingWindow,
-      sendEmail: true,
+      sendEmail: false,
     });
-    if (notify?.emailSent) toast.success(`Email sent to ${payment.partyEmail || payment.email}`);
-    else if (notify?.emailError) toast.error(notify.emailError);
     if (phone) {
       if (notify?.whatsappOpened) toast.message('WhatsApp opened — tap Send');
       else toast.error('WhatsApp did not open — check phone / Settings → Notifications');

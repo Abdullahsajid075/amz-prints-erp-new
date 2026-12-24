@@ -213,6 +213,7 @@ export const usersAPI = {
 export const notificationsAPI = {
   sendEmail: (data) => gasRequest('POST', '/notifications/email', withToken({ data })),
   test: (data) => gasRequest('POST', '/notifications/test', withToken({ data })),
+  getEmailStatus: () => gasRequest('GET', '/notifications/email-status', withToken()),
   getReminderStatus: () => gasRequest('GET', '/notifications/reminders/status', withToken()),
   runDailyReminders: () => gasRequest('POST', '/notifications/reminders/run', withToken({ data: {} })),
   installReminderTrigger: () => gasRequest('POST', '/notifications/reminders/trigger/install', withToken({ data: {} })),

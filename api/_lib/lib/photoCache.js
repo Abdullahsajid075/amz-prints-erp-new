@@ -120,4 +120,4 @@ function noteWrite(table, method, url, body) {
 
 const clearPhotos = () => Object.keys(PHOTO_COLUMNS).forEach((table) => dropPhotos(table));
 
-module.exports = { withPhotos, noteWrite, clearPhotos, writeFile, readFile };
+module.exports = { withPhotos, noteWrite, clearPhotos, folder, writeFile, readFile };
