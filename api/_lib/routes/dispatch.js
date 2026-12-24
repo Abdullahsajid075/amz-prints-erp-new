@@ -8,6 +8,7 @@ const { loadOrderSync } = require('../lib/orderSync');
 const { id, today, nowTime, dateKey, num, truthy, send, sendError } = require('../lib/util');
 const { websiteCatalogSyncScript } = require('../lib/websiteCatalogSync');
 const { cachedRead, clearCache } = require('../lib/memoCache');
+const { withPhotos, writeFile: saveCacheFile, readFile: readCacheFile } = require('../lib/photoCache');
 const {
   mapCustomer, mapOrder, mapProduct, mapInvoice, mapEmployee,
   mapVendor, mapPayment, mapExpense, mapPurchase, mapUser,
@@ -107,7 +108,7 @@ function attachCustomerLedger(row, orders, invoices, payments, index) {
 
 function missingSchemaColumn(err) {
   const msg = String((err && (err.message || err.details)) || err || '');
-  const m = msg.match(/Could not find the '([^']+)' column/i);
+  const m = msg.match(/Could not find the '([^']+)' column/i) || msg.match(/column (?:\w+\.)?"?(\w+)"? does not exist/i);
   return m ? m[1] : '';
 }
 
@@ -252,22 +253,46 @@ async function syncWebsiteCatalogFlags(rows) {
   return { hidden: hide.length, published: list.filter((row) => isListedOnWebsite(mapProduct(row))).length };
 }
 
+const PRODUCT_COLS = 'id,name,category,rate,unit,description,status,product_type,designer,stock,material,size,min_quantity,sale_price,show_on_top,show_on_website,full_description,variations,track_inventory,offset_pricing,created_at';
+const CUSTOMER_COLS = 'id,name,phone,email,address,city,in_crm,stage,stage_updated_at,notify_whatsapp,notify_email,customer_code,blocked,block_reason,blocked_at,blocked_by,credit_balance,portal_password,created_at';
+
+/** Photos of these ids, or of the same rows a full list reads. */
+const photosOf = (table) => (columns, ids) => dbSelect(table, columns, ids ? (q) => q.in('id', ids) : newestFirst);
+
 /**
- * Shared, short-lived cache of the full products table (post auto-hide
- * sync), reused by both the authenticated `/products` listing and the
- * public `/public/products` website feed. Both previously ran their own
- * separate `select('*')` against the same table (images included) — this
- * way concurrent staff and website traffic share one Supabase read instead
- * of two. See memoCache.js for why a short TTL, not write-site
- * invalidation, is used here.
+ * The whole products table, shared by the staff list and the public website
+ * feed. Any product write drops it (see db.js), so the time limit only matters
+ * for changes made by hand in Supabase.
  */
 async function getProductsRaw() {
   return cachedRead('products:raw', async () => {
-    const rows = await readAll('products', '*', newestFirst);
+    const rows = await withPhotos('products', await dbSelect('products', PRODUCT_COLS, newestFirst),
+      photosOf('products'));
     await syncWebsiteCatalogFlags(rows);
     return rows;
-  }, 60000);
+  }, 300000);
 }
+
+/** Listed products for the website. If the database cannot answer, the last good list keeps the shop open. */
+async function getPublicProducts() {
+  try {
+    const rows = await getProductsRaw();
+    const products = rows.map(mapProduct).filter(isListedOnWebsite)
+      .map((product) => ({ ...product, offsetPricing: publicOffsetPricing(product.offsetPricing) }));
+    products.sort((a, b) => Number(!!b.showOnTop) - Number(!!a.showOnTop) || String(a.name).localeCompare(String(b.name)));
+    if (rows !== savedCatalogRows) {
+      savedCatalogRows = rows;
+      saveCacheFile('website.json', products);
+    }
+    return { products, live: true };
+  } catch (err) {
+    const products = readCacheFile('website.json');
+    if (!products) throw err;
+    console.error('website catalog served from the last good copy', dbErrorMessage(err));
+    return { products, live: false };
+  }
+}
+let savedCatalogRows = null;
 
 const LEAN_ORDER_COLS = 'id,order_id,date,created_at,customer_id,customer_phone,customer_name,status,doc_type,total_amount,advance_payment,balance_amount,delivery_date,tracking_number';
 const LEAN_INVOICE_COLS = 'id,customer_id,customer_phone,order_id,order_ids,total,paid,previous_balance,status,invoice_no,date';
@@ -377,10 +402,9 @@ async function getDashboardRawData() {
  * mode badge, the Inventory and Products pages) poll this every ~20s for as
  * long as they stay open, each time pulling back every key including the
  * base64 logo/stamp/signature — a steady, continuous Supabase read even
- * when nobody is actively doing anything. Cache the read for a short TTL so
- * overlapping polls/pages share one Supabase query, and invalidate
- * immediately on every write (saveSettingsObject is the only place writes
- * happen) so a user who just saved a setting never sees stale data back.
+ * when nobody is actively doing anything. Keep the read, and drop it on every
+ * settings write (db.js sees them all), so a user who just saved a setting
+ * never sees stale data back.
  */
 async function getSettingsObject() {
   return cachedRead('settings:all', async () => {
@@ -389,7 +413,7 @@ async function getSettingsObject() {
     const obj = {};
     (data || []).forEach((r) => { obj[r.key] = r.value; });
     return obj;
-  }, 15000);
+  }, 300000);
 }
 
 async function saveSettingsObject(incoming = {}) {
@@ -1762,20 +1786,11 @@ async function dispatch(req, res) {
         return sendError(res, `Document not found for: ${rawCode}`, 404);
       }
       if (method === 'GET' && path === '/public/products') {
-        if (typeof res.setHeader === 'function') {
-          // Every website page load fetches this (images included, often several
-          // MB) with no per-visitor auth, and search-engine/scraper bots hit it
-          // too — traffic volume here is outside our control. A longer shared
-          // cache (5 min) means that regardless of how many requests come in —
-          // one visitor or a thousand, human or bot — only one of them within
-          // each window actually reaches Supabase. A public catalog listing
-          // does not need staff-level real-time freshness.
+        const { products, live } = await getPublicProducts();
+        // Only a good answer may be kept by browsers and the CDN.
+        if (live && typeof res.setHeader === 'function') {
           res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300, stale-while-revalidate=300');
         }
-        const rows = await getProductsRaw();
-        const products = rows.map(mapProduct).filter(isListedOnWebsite)
-          .map((product) => ({ ...product, offsetPricing: publicOffsetPricing(product.offsetPricing) }));
-        products.sort((a, b) => Number(!!b.showOnTop) - Number(!!a.showOnTop) || String(a.name).localeCompare(String(b.name)));
         return send(res, { products, generatedAt: new Date().toISOString() });
       }
       if (method === 'POST' && path === '/public/offset-quote') {
@@ -1790,14 +1805,13 @@ async function dispatch(req, res) {
       }
       if (method === 'GET' && path.startsWith('/public/products/')) {
         const pid = decodeURIComponent(path.replace('/public/products/', '')).trim();
-        const { data } = await supabase.from('products').select('*').eq('id', pid).maybeSingle();
-        if (!data) return sendError(res, 'Product not found', 404);
-        const pub = mapProduct(data);
-        if (!isListedOnWebsite(pub)) return sendError(res, 'Product not available', 404);
-        if (typeof res.setHeader === 'function') {
+        const { products, live } = await getPublicProducts();
+        const pub = products.find((product) => String(product.id) === pid);
+        if (!pub) return sendError(res, 'Product not available', 404);
+        if (live && typeof res.setHeader === 'function') {
           res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300, stale-while-revalidate=300');
         }
-        return send(res, { ...pub, offsetPricing: publicOffsetPricing(pub.offsetPricing) });
+        return send(res, pub);
       }
       if (method === 'POST' && path === '/public/lead') {
         const notes = [body.product || body.service || '', body.quantity || '', body.details || body.message || '']
@@ -2462,7 +2476,8 @@ async function dispatch(req, res) {
         // invalidation, is used here.
         const result = await cachedRead('customers:list', async () => {
           const [data, orders, invoices, payments] = await Promise.all([
-            dbSelectSafe('customers', '*', (q) => q.order('created_at', { ascending: false })),
+            dbSelectSafe('customers', CUSTOMER_COLS, newestFirst)
+              .then((rows) => withPhotos('customers', rows, photosOf('customers'))),
             dbSelectSafe('orders', LEAN_ORDER_COLS),
             dbSelectSafe('invoices', LEAN_INVOICE_COLS),
             dbSelectSafe('payments', LEAN_PAYMENT_COLS),

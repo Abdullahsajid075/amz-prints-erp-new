@@ -4,6 +4,8 @@
  */
 require('dotenv').config();
 const { createClient } = require('@supabase/supabase-js');
+const { clearCache } = require('./lib/memoCache');
+const { noteWrite } = require('./lib/photoCache');
 
 const url = process.env.SUPABASE_URL;
 const key =
@@ -16,8 +18,26 @@ if (!url || !key) {
   console.warn('[db] Missing SUPABASE_URL or SUPABASE_API_KEY — set them in api/.env');
 }
 
+/** Lists kept in memory, by the table they come from. Any write to the table drops them. */
+const CACHED_LISTS = { products: ['products:raw', 'products:inventory'], settings: ['settings:all'] };
+
+async function trackedFetch(input, init = {}) {
+  const method = String(init.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD') return fetch(input, init);
+  try {
+    return await fetch(input, init);
+  } finally {
+    // Also after an error: a write that timed out may still have been saved.
+    const address = new URL(String(input));
+    const table = address.pathname.match(/^\/rest\/v1\/([^/]+)$/)?.[1];
+    (CACHED_LISTS[table] || []).forEach((key) => clearCache(key));
+    noteWrite(table, method, address, init.body);
+  }
+}
+
 const supabase = createClient(url || 'https://placeholder.supabase.co', key || 'placeholder', {
   auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: trackedFetch },
 });
 
 module.exports = { supabase };
