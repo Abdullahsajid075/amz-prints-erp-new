@@ -421,90 +421,7 @@ code {
   align-items: center;
 }
 
-/* Invoice stamp sits on top of the right-side signature */
-.inv-auth {
-  position: relative;
-  min-height: 132px;
-  margin-top: -12px;
-}
-
-.inv-stamp {
-  position: absolute;
-  right: 130px;
-  bottom: 18px;
-  width: 128px;
-  z-index: 6;
-  opacity: 0.92;
-  transform: rotate(-12deg);
-  pointer-events: none;
-}
-
-.inv-stamp img {
-  width: 128px;
-  max-height: 128px;
-  height: auto;
-  object-fit: contain;
-}
-
-.inv-stamp-fallback {
-  width: 118px;
-  height: 118px;
-  border-radius: 50%;
-  border: 3px double #c84208;
-  color: #c84208;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  opacity: 0.55;
-}
-
-.inv-sign {
-  position: absolute;
-  right: 12px;
-  bottom: 2px;
-  z-index: 3;
-  width: 220px;
-  text-align: center;
-}
-
-.inv-sign img {
-  display: block;
-  margin: 0 auto -10px;
-  max-height: 78px;
-  max-width: 220px;
-  object-fit: contain;
-  transform: rotate(-8deg);
-  filter: contrast(1.2) saturate(1.05);
-  mix-blend-mode: multiply;
-}
-
-.inv-sign-name {
-  border-top: 1.5px solid #24211e;
-  padding-top: 4px;
-  background: linear-gradient(180deg, transparent, rgba(255,255,255,0.72) 30%);
-}
-
-.inv-sign-name strong {
-  display: block;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: #24211e;
-  font-weight: 800;
-}
-
-.inv-totals-box {
-  border: 1px solid rgba(36, 28, 23, 0.12);
-  border-radius: 0.75rem;
-  padding: 0.65rem 0.75rem 0.5rem;
-  background: linear-gradient(180deg, #fff 0%, #f8f5f2 100%);
-}
-
-/* Print styles for invoice / quotation — fit A4, compact chrome, strong totals */
+/* Print styles for quotations and page chrome — the invoice has its own in InvoiceDocument.css */
 @media print {
   @page { size: A4; margin: 10mm 9mm 12mm 9mm; }
   .no-print, nav, aside, header, .erp-shell > nav, .erp-shell > aside, .erp-survey-launch, .erp-survey-overlay, .erp-survey-stage { display: none !important; }
@@ -525,18 +442,6 @@ code {
   .invoice-container thead { display: table-header-group; }
   .invoice-container tfoot { display: table-footer-group; }
   .invoice-container tr { page-break-inside: avoid; }
-  .invoice-print-header {
-    display: block !important;
-  }
-  .invoice-print-footer {
-    position: static;
-    text-align: center;
-    font-size: 8.5px !important;
-    color: #666;
-    padding: 3px 0 !important;
-    border-top: 1px solid #e5e7eb;
-    background: white !important;
-  }
   .invoice-container .p-8,
   .invoice-container .p-6,
   .invoice-container .px-8 {
@@ -557,49 +462,9 @@ code {
   .invoice-container .p-3 {
     padding: 4px 0 !important;
   }
-  .invoice-container .inv-section {
-    padding-top: 6px !important;
-    padding-bottom: 6px !important;
-  }
-  .invoice-container .inv-logo {
-    height: 36px !important;
-    width: auto !important;
-    max-width: 90px !important;
-  }
-  .invoice-container .inv-logo.w-11,
-  .invoice-container .inv-logo.h-11 {
-    width: 36px !important;
-    height: 36px !important;
-  }
-  .invoice-container .inv-brand-name,
   .invoice-container h1 {
     font-size: 14px !important;
     line-height: 1.2 !important;
-  }
-  .invoice-container .inv-doc-no {
-    font-size: 12px !important;
-  }
-  .invoice-container .inv-customer {
-    font-size: 11px !important;
-  }
-  .invoice-container .inv-muted,
-  .invoice-container .inv-muted p {
-    font-size: 8.5px !important;
-  }
-  .invoice-container .inv-table {
-    font-size: 9.5px !important;
-  }
-  .invoice-container .inv-table th,
-  .invoice-container .inv-table td {
-    padding: 3px 4px !important;
-  }
-  .invoice-container .inv-total {
-    font-size: 13px !important;
-  }
-  .invoice-container .inv-total-row,
-  .invoice-container .inv-balance-row {
-    padding-top: 5px !important;
-    padding-bottom: 5px !important;
   }
   .invoice-container .text-3xl,
   .invoice-container .text-4xl,
@@ -621,30 +486,6 @@ code {
     width: 56px !important;
     height: 56px !important;
   }
-  .invoice-container .inv-auth {
-    min-height: 108px !important;
-    margin-top: -8px !important;
-  }
-  .invoice-container .inv-stamp {
-    width: 96px !important;
-    left: auto !important;
-    right: 110px !important;
-    z-index: 6 !important;
-  }
-  .invoice-container .inv-stamp img,
-  .invoice-container .inv-stamp-fallback {
-    width: 96px !important;
-    height: 96px !important;
-    max-height: 96px !important;
-  }
-  .invoice-container .inv-sign {
-    width: 180px !important;
-  }
-  .invoice-container .inv-sign img {
-    max-height: 64px !important;
-    max-width: 180px !important;
-    height: auto !important;
-  }
   .invoice-container img.h-16,
   .invoice-container img.h-24,
   .invoice-container img.max-h-14,
@@ -656,91 +497,10 @@ code {
     width: 56px !important;
     height: 56px !important;
   }
-  .invoice-container .inv-verify-block {
-    padding-top: 8px !important;
-    padding-bottom: 6px !important;
-  }
-  .invoice-container .inv-verify-block svg {
-    width: 92px !important;
-    height: 92px !important;
-  }
-  .invoice-container .inv-verify-code {
-    font-size: 15px !important;
-    font-weight: 800 !important;
-    letter-spacing: 0.12em !important;
-  }
   .invoice-container .gap-8 { gap: 0.6rem !important; }
   .invoice-container .gap-6 { gap: 0.45rem !important; }
   .invoice-container .gap-4 { gap: 0.4rem !important; }
   main, .App { padding: 0 !important; margin: 0 !important; }
-
-  /* <=10 lines: keep on one A4 page */
-  .invoice-fit-one-page {
-    font-size: 9.5px !important;
-    line-height: 1.22 !important;
-  }
-  .invoice-fit-one-page .inv-section {
-    padding-top: 4px !important;
-    padding-bottom: 4px !important;
-  }
-  .invoice-fit-one-page .inv-logo {
-    height: 30px !important;
-    max-width: 78px !important;
-  }
-  .invoice-fit-one-page .inv-brand-name,
-  .invoice-fit-one-page h1 {
-    font-size: 13px !important;
-  }
-  .invoice-fit-one-page .inv-table {
-    font-size: 9px !important;
-  }
-  .invoice-fit-one-page .inv-table th,
-  .invoice-fit-one-page .inv-table td {
-    padding: 2px 3px !important;
-  }
-  .invoice-fit-one-page .inv-total {
-    font-size: 12px !important;
-  }
-  .invoice-fit-one-page .inv-verify-block svg {
-    width: 78px !important;
-    height: 78px !important;
-  }
-  .invoice-fit-one-page .inv-verify-code {
-    font-size: 13px !important;
-  }
-  .invoice-fit-one-page .inv-auth {
-    min-height: 92px !important;
-    margin-top: -6px !important;
-  }
-  .invoice-fit-one-page .inv-stamp,
-  .invoice-fit-one-page .inv-stamp img,
-  .invoice-fit-one-page .inv-stamp-fallback {
-    width: 78px !important;
-    max-height: 78px !important;
-  }
-  .invoice-fit-one-page .inv-stamp {
-    right: 96px !important;
-  }
-  .invoice-fit-one-page .inv-sign img {
-    max-height: 52px !important;
-  }
-  .invoice-fit-one-page .gap-8,
-  .invoice-fit-one-page .gap-6,
-  .invoice-fit-one-page .gap-4 {
-    gap: 0.35rem !important;
-  }
-  .invoice-fit-one-page .space-y-3 > :not([hidden]) ~ :not([hidden]) {
-    margin-top: 0.3rem !important;
-  }
-  .invoice-fit-one-page {
-    page-break-after: avoid !important;
-    break-after: avoid !important;
-  }
-
-  /* >10 lines: allow natural multi-page flow */
-  .invoice-multi-page tr {
-    page-break-inside: avoid;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

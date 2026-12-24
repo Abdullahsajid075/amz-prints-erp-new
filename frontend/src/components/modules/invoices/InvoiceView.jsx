@@ -1,20 +1,17 @@
 import AppLoader from '@/components/shared/AppLoader';
-import InvoiceHeader from './InvoiceHeader';
-import InvoiceRedesign from './InvoiceRedesign';
+import InvoiceDocument from './InvoiceDocument';
 import InvoiceOrderProgress from '../tracking/InvoiceOrderProgress';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import InvoiceScanStrip, { InvoicePaymentCard } from './InvoiceScanStrip';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { customersAPI, invoicesAPI } from '@/services/api';
 import { notifyOrderEvent, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
-import { formatCurrency, invoiceOrderIds, invoiceLineItems } from '@/utils/helpers';
+import { invoiceOrderIds } from '@/utils/helpers';
 import { documentFileName, printIsolatedNode } from '@/utils/printHelpers';
 import { useBrand } from '@/context/BrandContext';
 import { getLiveSnapshot } from '@/hooks/useLiveRefresh';
-import { ERP_LEGAL_NAME } from '@/utils/erpApps';
 import { ArrowLeft, Printer, Copy, Download, CheckCircle2, Edit } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
@@ -35,14 +32,7 @@ const InvoiceView = ({ isPublic = false }) => {
   const [latestLoaded, setLatestLoaded] = useState(false);
   const [duesLoaded, setDuesLoaded] = useState(false);
 
-  const template = brand?.invoice?.template || 'bold';
   const accent = primary || '#c84208';
-  const brandBlue = '#24211e';
-  const orangeBlue = `linear-gradient(90deg, ${accent} 0%, ${brandBlue} 100%)`;
-  const showQR = brand?.invoice?.showQR !== false;
-  const showStamp = brand?.invoice?.showStamp !== false;
-  const showSignature = brand?.invoice?.showSignature !== false;
-  const terms = brand?.invoice?.terms || 'Payment due within 30 days. All disputes subject to local jurisdiction.';
 
   function pendingBalance() {
     return Math.max(0, Number(invoice?.totalAmount || 0) + Number(invoice?.previousBalance || 0) - Number(invoice?.paidAmount || 0));
@@ -96,7 +86,7 @@ const InvoiceView = ({ isPublic = false }) => {
       customerName: invoice.customerName,
       orderNumber: invoice.orderId || invoice.invoiceNumber,
     });
-    printIsolatedNode('printable-invoice', title);
+    printIsolatedNode('printable-invoice', title, { footer: invoice.invoiceNumber || invoice.invoiceNo });
   };
 
   useEffect(() => {
@@ -199,21 +189,7 @@ const InvoiceView = ({ isPublic = false }) => {
   })();
   const balance = pendingBalance();
   const otherDue = /cancel|void/i.test(String(invoice.status || '')) ? 0 : Math.max(0, accountDue - balance);
-  const items = invoiceLineItems(invoice);
   const linkedOrders = invoiceOrderIds(invoice);
-  const itemCount = items.length;
-  const fitOnePage = itemCount <= 10;
-
-  const shellClass = {
-    classic: 'invoice-container max-w-4xl mx-auto bg-white shadow-xl border border-gray-200',
-    modern: 'invoice-container max-w-4xl mx-auto bg-white shadow-2xl rounded-2xl border-0',
-    minimal: 'invoice-container max-w-3xl mx-auto bg-white border border-gray-300',
-    bold: 'invoice-container max-w-4xl mx-auto bg-white shadow-xl border-4',
-  }[template] || 'invoice-container max-w-4xl mx-auto bg-white shadow-xl border border-gray-200';
-  const printFitClass = fitOnePage ? ' invoice-fit-one-page' : ' invoice-multi-page';
-
-  const headerPad = template === 'minimal' ? 'p-6' : 'p-8';
-  const brandTitle = company.name || ERP_LEGAL_NAME;
 
   return (
     <div className={isPublic ? 'min-h-screen bg-gray-100 py-6' : 'space-y-4'}>
@@ -272,180 +248,17 @@ const InvoiceView = ({ isPublic = false }) => {
 
       {isPublic && linkedOrders.length > 0 && <InvoiceOrderProgress orderIds={linkedOrders} progress={invoice.linkedOrderProgress} />}
 
-      {template === 'bold' ? (
-        <InvoiceRedesign
-          invoice={invoice} company={company} items={items} linkedOrders={linkedOrders}
-          balance={balance} otherDue={otherDue} terms={terms} showStamp={showStamp} showSignature={showSignature}
-          showQR={showQR} verifyUrl={verifyUrl} websiteUrl={websiteUrl}
-        />
-      ) : (
-      <div
-        className={`${shellClass}${printFitClass}`}
+      <InvoiceDocument
         id="printable-invoice"
-        data-testid="invoice-template"
-        data-template={template}
-        data-item-count={itemCount}
-        data-fit-one-page={fitOnePage ? '1' : '0'}
-        style={template === 'bold' ? { borderColor: accent } : undefined}
-      >
-        <InvoiceHeader invoice={invoice} company={company} linkedOrders={linkedOrders} balance={balance} />
-
-        <div className={headerPad + ' inv-section'}>
-          <table className="w-full inv-table invoice-reference-table">
-            <thead>
-              <tr>
-                <th className="text-left p-2 text-[10px] uppercase tracking-wider font-semibold">#</th>
-                <th className="text-left p-2 text-[10px] uppercase tracking-wider font-semibold">Description</th>
-                <th className="text-right p-2 text-[10px] uppercase tracking-wider font-semibold">Qty</th>
-                <th className="text-right p-2 text-[10px] uppercase tracking-wider font-semibold">Rate</th>
-                <th className="text-right p-2 text-[10px] uppercase tracking-wider font-semibold">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item, i) => {
-                const itemMeta = [item.size, item.material].filter(Boolean).join(' • ');
-                const lineNote = String(item.description || item.notes || '').trim();
-                return (
-                  <tr key={item.id || `${item.name}-${item.quantity}-${item.rate}-${i}`} className="border-b border-gray-100">
-                    <td className="p-2 text-xs text-gray-600">{i + 1}</td>
-                    <td className="p-2">
-                      <p className="font-semibold text-xs" style={{ color: brandBlue }}>{item.name}</p>
-                      {itemMeta && <p className="text-[11px] text-gray-500 mt-0.5">{itemMeta}</p>}
-                      {lineNote && (
-                        <p className="text-[11px] text-gray-600 mt-0.5 whitespace-pre-line leading-snug">{lineNote}</p>
-                      )}
-                    </td>
-                    <td className="p-2 text-right text-xs">{item.quantity}</td>
-                    <td className="p-2 text-right text-xs">{formatCurrency(item.rate)}</td>
-                    <td className="p-2 text-right text-xs font-semibold">{formatCurrency(item.quantity * item.rate)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="px-8 pb-2 inv-section grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-          <div className="space-y-3">
-            {invoice.notes && (
-              <div>
-                <p className="text-[10px] uppercase tracking-wider font-bold mb-1" style={{ color: brandBlue }}>Notes</p>
-                <p className="text-xs text-gray-600">{invoice.notes}</p>
-              </div>
-            )}
-            <div className={`invoice-reference-terms p-3 ${template === 'minimal' ? 'border border-gray-300' : 'bg-gray-50 rounded-md border border-gray-200'}`}>
-              <p className="text-[10px] uppercase tracking-wider font-bold mb-1" style={{ color: brandBlue }}>Terms & Conditions</p>
-              <p className="text-[11px] text-gray-600 leading-relaxed whitespace-pre-line">{terms}</p>
-            </div>
-            <InvoicePaymentCard invoice={invoice} company={company} balance={balance} />
-          </div>
-
-          <div className="inv-totals-box invoice-reference-totals space-y-1.5">
-            <div className="flex justify-between py-1 border-b border-gray-100">
-              <span className="text-xs text-gray-600">Subtotal</span>
-              <span className="text-xs font-semibold">{formatCurrency(invoice.subtotal || invoice.totalAmount)}</span>
-            </div>
-            {invoice.tax > 0 && (
-              <div className="flex justify-between py-1 border-b border-gray-100">
-                <span className="text-xs text-gray-600">Tax ({invoice.taxRate || 0}%)</span>
-                <span className="text-xs font-semibold">{formatCurrency(invoice.tax)}</span>
-              </div>
-            )}
-            {invoice.discount > 0 && (
-              <div className="flex justify-between py-1 border-b border-gray-100">
-                <span className="text-xs text-gray-600">Discount</span>
-                <span className="text-xs font-semibold text-red-600">-{formatCurrency(invoice.discount)}</span>
-              </div>
-            )}
-            {(invoice.previousBalance || 0) !== 0 && (
-              <div className="flex justify-between py-1.5 border-b border-gray-100 bg-yellow-50 px-2 rounded">
-                <span className="text-xs font-medium text-yellow-800">Previous Balance</span>
-                <span className="text-xs font-bold text-yellow-800">{formatCurrency(invoice.previousBalance)}</span>
-              </div>
-            )}
-            {String(invoice.notes || '').toLowerCase().includes('advance applied') && (
-              <div className="flex justify-between py-1 text-xs text-emerald-800">
-                <span>Advance adjustment recorded on ledger</span>
-              </div>
-            )}
-            <div className="inv-total-row invoice-reference-grand flex justify-between">
-              <span className="text-sm font-bold text-white uppercase">Grand Total</span>
-              <span className="inv-total text-lg font-bold text-white">{formatCurrency((invoice.totalAmount || 0) + (invoice.previousBalance || 0))}</span>
-            </div>
-            <div className="flex justify-between py-1">
-              <span className="text-xs text-gray-600">Paid Amount</span>
-              <span className="text-xs font-semibold">{formatCurrency(invoice.paidAmount || 0)}</span>
-            </div>
-            <div className="inv-balance-row invoice-reference-due flex justify-between py-2 border-t-2 mt-1" style={{ borderColor: brandBlue }}>
-              <span className="text-sm font-bold" style={{ color: brandBlue }}>Balance Due</span>
-              <span className="inv-total text-lg font-bold" style={{ color: balance > 0 ? '#EF4444' : '#10B981' }}>
-                {formatCurrency(balance)}
-              </span>
-            </div>
-            {otherDue > 0.009 && (
-              <>
-                <div className="flex justify-between py-1" data-testid="invoice-other-due">
-                  <span className="text-xs text-gray-600">Balance on other bills</span>
-                  <span className="text-xs font-semibold">{formatCurrency(otherDue)}</span>
-                </div>
-                <div className="flex justify-between py-1">
-                  <span className="text-xs font-bold">Total Account Balance</span>
-                  <span className="text-xs font-bold">{formatCurrency(balance + otherDue)}</span>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
-        {(showStamp || showSignature) && (
-          <div className="px-8 pb-2 inv-section">
-            <div className="inv-auth">
-              {showStamp && (
-                <div className="inv-stamp">
-                  {company?.stamp ? (
-                    <img src={company.stamp} alt="Company stamp" />
-                  ) : (
-                    <div className="inv-stamp-fallback">
-                      <div>
-                        <p className="text-[10px] font-extrabold leading-tight">{brandTitle}</p>
-                        <p className="text-[8px] mt-0.5">Official Stamp</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-              {showSignature && (
-                <div className="inv-sign">
-                  {company?.signature ? (
-                    <img src={company.signature} alt="Authorized signature" />
-                  ) : (
-                    <div className="italic text-2xl font-bold pb-1 opacity-80" style={{ fontFamily: '"Brush Script MT", "Segoe Script", cursive', color: brandBlue }}>
-                      {company.authorizedSignatory || 'Authorized Person'}
-                    </div>
-                  )}
-                  <div className="inv-sign-name">
-                    <strong>Authorized Signature</strong>
-                    <p className="text-[10px] text-gray-600 mt-0.5 font-semibold">{company.authorizedSignatory || 'Authorized Person'}</p>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        <InvoiceScanStrip invoice={invoice} balance={balance} showQR={showQR} verifyUrl={verifyUrl}
-          websiteUrl={websiteUrl} linkedOrders={linkedOrders} />
-
-        <div className="p-2.5 text-center border-t border-gray-100 invoice-print-footer" style={{ background: template === 'minimal' ? '#F5F7FB' : orangeBlue }}>
-          <p className={`text-[10px] ${template === 'minimal' ? 'text-gray-500' : 'text-white'}`}>
-            {ERP_LEGAL_NAME}
-            {company.phone ? ` · ${company.phone}` : ''}
-            {company.website ? ` · ${company.website}` : ''}
-            {' · '}Thank you for your business
-          </p>
-        </div>
-      </div>
-      )}
+        invoice={invoice}
+        company={company}
+        theme={brand?.theme}
+        settings={brand?.invoice}
+        balance={balance}
+        otherDue={otherDue}
+        verifyUrl={verifyUrl}
+        websiteUrl={websiteUrl}
+      />
     </div>
   );
 };

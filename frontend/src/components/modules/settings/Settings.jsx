@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { DEFAULT_CRM_STAGES } from '@/utils/crmStages';
 import { migrateThemeColors } from '@/utils/brandColors';
 import { getAssignableModules, hasFullAccess, normalizePermissions } from '@/utils/permissions';
+import InvoiceTemplatePicker from '@/components/modules/invoices/InvoiceTemplatePicker';
 import GuideBook from '@/components/modules/settings/GuideBook';
 import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import InventoryModeCard from '@/components/modules/inventory/InventoryModeCard';
@@ -496,15 +497,13 @@ const Settings = () => {
               </div>
               <div>
                 <Label>Invoice Template</Label>
-                <Select value={settings.invoice.template || 'bold'} onValueChange={(v) => update('invoice', 'template', v)}>
-                  <SelectTrigger data-testid="invoice-template-select"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="classic">Classic</SelectItem>
-                    <SelectItem value="modern">Modern</SelectItem>
-                    <SelectItem value="minimal">Minimal</SelectItem>
-                    <SelectItem value="bold">Bold</SelectItem>
-                  </SelectContent>
-                </Select>
+                <InvoiceTemplatePicker
+                  value={settings.invoice.template || 'bold'}
+                  onChange={(v) => update('invoice', 'template', v)}
+                  company={settings.company}
+                  theme={settings.theme}
+                  invoiceSettings={settings.invoice}
+                />
               </div>
               <div><Label>Terms & Conditions</Label><Textarea rows={5} value={settings.invoice.terms} onChange={(e) => update('invoice', 'terms', e.target.value)} /></div>
 
