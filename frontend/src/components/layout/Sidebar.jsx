@@ -1,130 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import {
-  Activity, ShoppingCart, Users, Warehouse, FileText,
-  CreditCard, BarChart3, Settings, X,
-  Store, Quote, Calculator, Kanban, ShoppingBag, UsersRound, ChevronDown,
-  ListTodo, Megaphone, ClipboardCheck,
-} from 'lucide-react';
+import { X, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useAuth } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
 import BrandLockup from '@/components/layout/BrandLockup';
-import { useLiveOrderData } from '@/context/LiveOrdersContext';
-import { productsAPI, purchasesAPI, customersAPI } from '@/services/api';
-import { isOpenOrder } from '@/utils/constants';
-import { buildPurchaseNeeds, buildLowQuantityAlerts } from '@/utils/purchaseNeeds';
-import { countOpenCrmQueries } from '@/utils/crmStages';
-
-const menuGroups = [
-  {
-    id: 'overview',
-    label: null,
-    items: [
-      { icon: Activity, label: 'Dashboard', path: '/overview', module: 'dashboard', testId: 'nav-overview' },
-    ],
-  },
-  {
-    id: 'sales',
-    label: 'Sales',
-    items: [
-      { icon: Quote, label: 'Quotation', path: '/quotations', module: 'quotations', testId: 'nav-quotations' },
-      { icon: ShoppingCart, label: 'Orders', path: '/orders', module: 'orders', testId: 'nav-orders' },
-      { icon: FileText, label: 'Invoices', path: '/invoices', module: 'invoices', testId: 'nav-invoices' },
-      { icon: Users, label: 'Customers', path: '/customers', module: 'customers', testId: 'nav-customers' },
-      { icon: Kanban, label: 'CRM', path: '/crm', module: 'crm', testId: 'nav-crm' },
-      {
-        icon: Store,
-        label: 'POS',
-        path: '/pos',
-        module: 'pos',
-        testId: 'nav-pos',
-        children: [
-          { label: 'POS Counter', path: '/pos', module: 'pos' },
-          { label: 'POS settings', path: '/pos/settings', module: 'pos' },
-          { label: 'POS statement', path: '/accounts/pos-statement', module: 'accounts' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'ops',
-    label: 'Operations',
-    items: [
-      { icon: ClipboardCheck, label: 'Acknowledgments', path: '/acknowledgments', module: 'acknowledgments', testId: 'nav-acknowledgments' },
-      {
-        icon: ShoppingBag,
-        label: 'Purchases',
-        path: '/purchases',
-        module: 'purchases',
-        testId: 'nav-purchases',
-        children: [
-          { label: 'Company Assets', path: '/purchases/assets', module: 'purchases', testId: 'nav-company-assets' },
-          { label: 'Purchase orders', path: '/purchases', module: 'purchases', testId: 'nav-purchase-orders' },
-          { label: 'Vendors', path: '/purchases/vendors', module: 'vendors', testId: 'nav-purchase-vendors' },
-        ],
-      },
-      {
-        icon: Warehouse,
-        label: 'Warehouse',
-        path: '/warehouse',
-        module: 'warehouse',
-        testId: 'nav-warehouse',
-        children: [
-          { label: 'Products', path: '/warehouse/products', module: 'warehouse' },
-          { label: 'Inventory', path: '/warehouse/inventory', module: 'warehouse' },
-          { label: 'Inventory settings', path: '/warehouse/inventory/settings', module: 'warehouse' },
-        ],
-      },
-      {
-        icon: UsersRound,
-        label: 'HR',
-        path: '/hr',
-        module: 'hr',
-        testId: 'nav-hr',
-        children: [
-          { label: 'Employees', path: '/hr/employees', module: 'hr' },
-        ],
-      },
-      { icon: Calculator, label: 'Cost Calculator', path: '/calculator', module: 'calculator', testId: 'nav-calculator' },
-    ],
-  },
-  {
-    id: 'comms',
-    label: null,
-    items: [
-      { icon: ListTodo, label: 'Internal Tasks', path: '/tasks', module: 'tasks', testId: 'nav-tasks' },
-    ],
-  },
-  {
-    id: 'finance',
-    label: 'Finance',
-    items: [
-      {
-        icon: CreditCard,
-        label: 'Accounts',
-        path: '/accounts',
-        module: 'accounts',
-        testId: 'nav-accounts',
-        children: [
-          { label: 'Payments', path: '/accounts/payments', module: 'accounts' },
-          { label: 'Expenses', path: '/accounts/expenses', module: 'accounts' },
-          { label: 'POS statement', path: '/accounts/pos-statement', module: 'accounts' },
-        ],
-      },
-      { icon: BarChart3, label: 'Reports', path: '/reports', module: 'reports', testId: 'nav-reports' },
-    ],
-  },
-  {
-    id: 'system',
-    label: 'System',
-    items: [
-      { icon: Settings, label: 'Settings', path: '/settings', module: 'settings', testId: 'nav-settings' },
-    ],
-  },
-];
+import { useNavCounts } from '@/hooks/useNavCounts';
+import { visibleMenuGroups } from './navItems';
 
 const pathMatches = (base, pathname) => {
   if (!base) return false;
@@ -138,29 +22,10 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [openGroup, setOpenGroup] = useState('');
-  const { orders } = useLiveOrderData();
-  const [openCrmCount, setOpenCrmCount] = useState(0);
-  const [ackData, setAckData] = useState(null);
+  const { openOrderCount, ackCount, openCrmCount } = useNavCounts();
   const accent = primary || '#c84208';
 
-  const visibleGroups = useMemo(() => {
-    return menuGroups
-      .map((group) => {
-        const items = group.items
-          .map((item) => {
-            if (!item.children) {
-              return canAccessModule(item.module) ? item : null;
-            }
-            const children = item.children.filter((c) => canAccessModule(c.module || item.module));
-            if (!children.length) return null;
-            return { ...item, children };
-          })
-          .filter(Boolean);
-        if (!items.length) return null;
-        return { ...group, items };
-      })
-      .filter(Boolean);
-  }, [canAccessModule]);
+  const visibleGroups = useMemo(() => visibleMenuGroups(canAccessModule), [canAccessModule]);
 
   const flatItems = useMemo(
     () => visibleGroups.flatMap((g) => g.items),
@@ -176,46 +41,6 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
     );
     setOpenGroup(active ? active.path : '');
   }, [location.pathname, flatItems]);
-
-  const showOrders = canAccessModule('orders');
-  const showAcks = canAccessModule('acknowledgments');
-  const openOrderCount = useMemo(() => showOrders ? orders.filter(isOpenOrder).length : 0, [orders, showOrders]);
-  const ackCount = useMemo(() => showAcks && ackData
-    ? buildPurchaseNeeds({ orders, ...ackData }).length + buildLowQuantityAlerts({ products: ackData.products }).length
-    : 0, [orders, showAcks, ackData]);
-
-  useEffect(() => {
-    if (!showAcks) return undefined;
-    let cancelled = false;
-    Promise.all([productsAPI.getInventory(), purchasesAPI.getAll().catch(() => ({ data: [] }))])
-      .then(([prodRes, poRes]) => {
-        if (cancelled) return;
-        const products = Array.isArray(prodRes.data) ? prodRes.data : [];
-        const purchases = Array.isArray(poRes.data) ? poRes.data : [];
-        setAckData({ products, purchases });
-      }).catch(() => {
-        if (!cancelled) setAckData(null);
-      });
-    return () => { cancelled = true; };
-  }, [location.pathname, showAcks]);
-
-  useEffect(() => {
-    if (!canAccessModule('crm')) {
-      setOpenCrmCount(0);
-      return undefined;
-    }
-    let cancelled = false;
-    customersAPI.getAll()
-      .then((res) => {
-        if (cancelled) return;
-        const list = Array.isArray(res.data) ? res.data : [];
-        setOpenCrmCount(countOpenCrmQueries(list));
-      })
-      .catch(() => {
-        if (!cancelled) setOpenCrmCount(0);
-      });
-    return () => { cancelled = true; };
-  }, [location.pathname, canAccessModule]);
 
   const toggleGroup = (path) => {
     setOpenGroup((prev) => (prev === path ? '' : path));

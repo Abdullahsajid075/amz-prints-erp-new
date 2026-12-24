@@ -53,7 +53,7 @@ export default function NotificationBell() {
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[380px] p-0 rounded-2xl overflow-hidden" data-testid="notification-panel">
+      <PopoverContent align="end" className="w-[380px] max-w-[calc(100vw_-_1rem)] p-0 rounded-2xl overflow-hidden" data-testid="notification-panel">
         <div className="px-4 py-3 border-b bg-white flex items-center justify-between">
           <div>
             <p className="text-sm font-semibold text-ink">Notifications</p>

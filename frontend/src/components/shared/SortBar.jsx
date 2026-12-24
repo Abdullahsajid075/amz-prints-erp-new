@@ -13,7 +13,7 @@ export default function SortBar({ value, onChange, options = [], className = '',
   const dir = value?.dir === 'asc' ? 'asc' : 'desc';
 
   return (
-    <div className={`flex gap-2 ${inline ? 'flex-wrap items-center' : 'flex-wrap items-end'} ${className}`}>
+    <div className={`erp-filter-more flex gap-2 ${inline ? 'flex-wrap items-center' : 'flex-wrap items-end'} ${className}`}>
       <div className={inline ? 'flex min-w-0 flex-1 items-center gap-2' : 'min-w-[140px] flex-1'}>
         <label className="text-[10px] uppercase tracking-wide text-gray-500 font-semibold px-0.5">Sort by</label>
         <Select

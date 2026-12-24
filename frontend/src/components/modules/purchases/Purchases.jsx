@@ -16,6 +16,7 @@ import { purchasesAPI, vendorsAPI, ordersAPI, productsAPI, paymentsAPI, expenses
 import { clearGasCache } from '@/services/gasClient';
 import { formatCurrency, formatDate, toDateInputValue, PO_WORKFLOW_STATUSES, normalizePoStatus, isPoPayable, isPoReceived } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
+import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import PurchaseSectionNav from './PurchaseSectionNav';
@@ -774,7 +775,7 @@ const Purchases = () => {
       />
       <PurchaseSectionNav />
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+      <div className="erp-stats grid grid-cols-2 md:grid-cols-5 gap-4">
         <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Total POs</p><p className="text-2xl font-bold">{stats.total}</p></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Pending</p><p className="text-2xl font-bold text-yellow-600">{stats.pending}</p></CardContent></Card>
         <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Received</p><p className="text-2xl font-bold text-green-600">{stats.received}</p></CardContent></Card>
@@ -782,14 +783,15 @@ const Purchases = () => {
         <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Payable</p><p className="text-xl font-bold text-red-600">{formatCurrency(stats.unpaid)}</p></CardContent></Card>
       </div>
 
-      <Card><CardContent className="p-4">
+      <Card><CardContent className="erp-filters p-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div className="md:col-span-2 relative">
             <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
             <Input placeholder="Search by PO or vendor..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" data-testid="purchase-search" />
+            <FilterToggle active={!!statusFilter} />
           </div>
           <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v === 'all' ? undefined : v)}>
-            <SelectTrigger><SelectValue placeholder="All Statuses" /></SelectTrigger>
+            <SelectTrigger className="erp-filter-more"><SelectValue placeholder="All Statuses" /></SelectTrigger>
             <SelectContent><SelectItem value="all">All Statuses</SelectItem>{PO_STATUS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>

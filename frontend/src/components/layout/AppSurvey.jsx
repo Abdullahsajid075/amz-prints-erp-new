@@ -82,7 +82,7 @@ export function markHomeSurveyDone(user) {
  * opens straight to it instead of always restarting at step 0, so the tour
  * stays contextual to where the user asked for help from.
  */
-const AppSurvey = ({ user, canAccessModule, autoStart = false, originModule = null }) => {
+const AppSurvey = ({ user, canAccessModule, autoStart = false, originModule = null, startSignal = 0 }) => {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState(0);
@@ -108,6 +108,12 @@ const AppSurvey = ({ user, canAccessModule, autoStart = false, originModule = nu
     setStep(matchIndex >= 0 ? matchIndex : 0);
     setOpen(true);
   };
+
+  // The phone menu opens the tour from outside.
+  useEffect(() => {
+    if (startSignal) start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startSignal]);
 
   const finish = () => {
     markHomeSurveyDone(user);

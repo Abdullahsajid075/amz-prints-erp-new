@@ -19,6 +19,7 @@ import {
 import { useBrand } from '@/context/BrandContext';
 import { formatCurrency } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
+import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import {
   Plus, Search, Edit, Trash2, UsersRound, Phone, Briefcase, Building2, ImagePlus,
@@ -303,13 +304,14 @@ const Employees = () => {
         </Card>
       </div>
 
-      <div className="flex flex-col sm:flex-row flex-wrap gap-2 items-end">
+      <div className="erp-filters flex flex-col sm:flex-row flex-wrap gap-2 items-end">
         <div className="relative flex-1 max-w-md w-full">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
           <Input className="pl-9 h-9" placeholder="Search employees…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <FilterToggle active={roleFilter !== 'all'} />
         </div>
         <select
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          className="erp-filter-more h-9 rounded-md border border-input bg-background px-3 text-sm"
           value={roleFilter}
           onChange={(e) => setRoleFilter(e.target.value)}
         >

@@ -18,6 +18,7 @@ import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { formatCardCurrency, formatCurrency, formatDate, invoiceOrderIds, invoiceBalanceDue, invoicePendingScore } from '@/utils/helpers';
 import { sortBy, pinFirst } from '@/utils/sortBy';
+import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import { Plus, Search, Eye, Edit, FileText, Copy as CopyIcon, Wallet, Combine, Bell, Printer, Trash2 } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
@@ -340,7 +341,7 @@ const Invoices = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+      <div className="erp-stats grid grid-cols-2 md:grid-cols-5 gap-4">
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-gray-500 uppercase font-medium mb-1">Total</p>
@@ -376,7 +377,7 @@ const Invoices = () => {
 
       <Card>
         <CardContent className="p-4">
-          <div className="flex flex-col sm:flex-row gap-3 items-end">
+          <div className="erp-filters flex flex-col sm:flex-row gap-3 items-end">
             <div className="relative flex-1 w-full">
               <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
               <Input
@@ -386,6 +387,7 @@ const Invoices = () => {
                 className="pl-10"
                 data-testid="invoice-search"
               />
+            <FilterToggle />
             </div>
             <SortBar value={sort} onChange={setSort} options={INVOICE_SORT_OPTS} className="w-full sm:w-auto sm:min-w-[280px]" />
           </div>
