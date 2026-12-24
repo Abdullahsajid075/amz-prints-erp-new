@@ -12,7 +12,7 @@ import { openInvoicesForCustomer } from '@/utils/invoiceOrders';
 import { formatCardCurrency, formatCurrency, formatDate, getStatusColor, invoiceBalanceDue } from '@/utils/helpers';
 import { documentFileName } from '@/utils/printHelpers';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
-import { ORDER_STATUS, ORDER_STATUS_OPTIONS, isOpenOrder, isNotStartedOrder, isSettledOrderStatus, isCancelledOrderStatus, isWebsiteOrder, isPendingStatus, isPendingWebsiteOrder, normalizeOrderStatus } from '@/utils/constants';
+import { ORDER_STATUS, ORDER_STATUS_OPTIONS, OPEN_ORDER_STATUSES, isOpenOrder, isNotStartedOrder, isSettledOrderStatus, isCancelledOrderStatus, isWebsiteOrder, isPendingStatus, isPendingWebsiteOrder, normalizeOrderStatus } from '@/utils/constants';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver, isReadyForDeliveryStatus } from '@/utils/deliveryRules';
 import { sortBy, pinFirst } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
@@ -32,6 +32,16 @@ const ORDER_SORT_OPTS = [
   { value: 'status', label: 'Status' },
   { value: 'totalAmount', label: 'Amount' },
 ];
+
+/** Light background and count colour of each status column. */
+const COLUMN_STYLE = {
+  [ORDER_STATUS.PENDING]: { panel: 'border-amber-200 bg-amber-50', dot: 'bg-amber-500' },
+  [ORDER_STATUS.RECEIVED]: { panel: 'border-blue-200 bg-blue-50', dot: 'bg-blue-500' },
+  [ORDER_STATUS.DESIGNING]: { panel: 'border-purple-200 bg-purple-50', dot: 'bg-purple-500' },
+  [ORDER_STATUS.PROOF_APPROVAL]: { panel: 'border-pink-200 bg-pink-50', dot: 'bg-pink-500' },
+  [ORDER_STATUS.PRINTING]: { panel: 'border-cyan-200 bg-cyan-50', dot: 'bg-cyan-500' },
+  [ORDER_STATUS.READY]: { panel: 'border-green-200 bg-green-50', dot: 'bg-green-500' },
+};
 
 const COMPLETED_STATUSES = ['Delivered', 'Cancelled'];
 
@@ -144,6 +154,14 @@ const OrdersList = () => {
     const co = sortedOrders.filter((o) => !isOpenOrder(o) && (COMPLETED_STATUSES.includes(o.status) || isSettledOrderStatus(o.status)));
     return { inProgress: ip, completed: co };
   }, [sortedOrders]);
+
+  const columns = useMemo(() => OPEN_ORDER_STATUSES.map((status) => ({
+    status,
+    orders: inProgress.filter((order) => normalizeOrderStatus(order.status).toLowerCase() === status.toLowerCase()),
+  })), [inProgress]);
+
+  const showColumn = (status) => document.getElementById(`order-column-${status}`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
 
   const handleView = useCallback(async (orderId) => {
     try {
@@ -695,18 +713,18 @@ const OrdersList = () => {
             <span>{formatDate(order.date)}</span>
             <span>Due {formatDate(order.deliveryDate)}</span>
           </p>
-          <div className="order-glass-money !my-2 !flex flex-wrap justify-between !gap-x-2 !gap-y-1 !px-2.5 !py-1.5">
+          <div className="order-glass-money !my-2 !flex flex-wrap justify-between !gap-x-1.5 !gap-y-1 !px-2.5 sm:!px-1.5 !py-1.5">
             <div>
               <p className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Total</p>
-              <p className="text-[13px] font-bold" style={{ color: '#c84208' }}>{formatCardCurrency(orderDisplayTotal(order))}</p>
+              <p className="text-[13px] sm:text-[11px] font-bold" style={{ color: '#c84208' }}>{formatCardCurrency(orderDisplayTotal(order))}</p>
             </div>
             <div>
               <p className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Received</p>
-              <p className="text-[13px] font-bold text-emerald-700">{formatCardCurrency(order.advancePayment || 0)}</p>
+              <p className="text-[13px] sm:text-[11px] font-bold text-emerald-700">{formatCardCurrency(order.advancePayment || 0)}</p>
             </div>
             <div>
               <p className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Balance</p>
-              <p className="text-[13px] font-bold text-ink">{formatCardCurrency(orderBalanceDue(order))}</p>
+              <p className="text-[13px] sm:text-[11px] font-bold text-ink">{formatCardCurrency(orderBalanceDue(order))}</p>
             </div>
           </div>
           {isPendingWebsiteOrder(order) && (
@@ -736,7 +754,7 @@ const OrdersList = () => {
       <PageHeader
         eyebrow={loading ? 'Sales' : `Sales · ${allOrders.length} Total Orders`}
         title="Orders"
-        subtitle="In-process orders as cards · completed orders in the list below"
+        subtitle="Open orders in a column for each status · completed orders in the list below"
         actions={(
           <>
             <Button variant="outline" onClick={fetchOrders} className="rounded-xl" data-testid="search-button">
@@ -775,16 +793,51 @@ const OrdersList = () => {
       <div>
         <div className="mb-3">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-700">In Progress ({inProgress.length})</h2>
-          <p className="text-[11px] text-gray-500 mt-0.5">Not started orders stay at the top</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">One column for each status. Change an order's status to move it to another column.</p>
         </div>
         {loading ? (
           <div className="text-center py-8 text-gray-500">Loading...</div>
         ) : inProgress.length === 0 ? (
           <Card><CardContent className="p-8 text-center text-gray-500 text-sm">No in-progress orders.</CardContent></Card>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-            {inProgress.map(renderCard)}
-          </div>
+          <>
+            <div className="mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6" data-testid="order-status-counts">
+              {columns.map(({ status, orders: list }) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => showColumn(status)}
+                  className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left ${COLUMN_STYLE[status].panel}`}
+                >
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${COLUMN_STYLE[status].dot}`} />
+                  <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{status}</span>
+                  <span className="text-base font-bold leading-none text-ink">{list.length}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex items-start gap-2.5 overflow-x-auto pb-2 max-sm:snap-x max-sm:snap-mandatory" data-testid="order-board">
+              {columns.map(({ status, orders: list }) => (
+                <section
+                  key={status}
+                  id={`order-column-${status}`}
+                  aria-label={`${status}: ${list.length} orders`}
+                  className={`flex max-h-[75vh] flex-col rounded-xl border max-sm:w-[86%] max-sm:shrink-0 max-sm:snap-start ${
+                    list.length ? 'sm:min-w-[228px] sm:flex-1' : 'sm:w-[132px] sm:shrink-0'
+                  } ${COLUMN_STYLE[status].panel}`}
+                  data-testid={`order-column-${status}`}
+                >
+                  <h3 className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-ink">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${COLUMN_STYLE[status].dot}`} />
+                    <span className="min-w-0 flex-1 truncate">{status}</span>
+                    <span className="rounded-full bg-white px-2 py-0.5">{list.length}</span>
+                  </h3>
+                  <div className="min-h-0 space-y-2 overflow-y-auto px-2 pb-2">
+                    {list.length ? list.map(renderCard) : <p className="py-4 text-center text-xs text-slate-500">No orders</p>}
+                  </div>
+                </section>
+              ))}
+            </div>
+          </>
         )}
       </div>
 
