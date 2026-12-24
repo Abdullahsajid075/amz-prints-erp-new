@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { vendorsAPI, purchasesAPI } from '@/services/api';
 import { formatCardCurrency, formatCurrency } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
+import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PurchaseSectionNav from '@/components/modules/purchases/PurchaseSectionNav';
 import VendorPaymentDialog from './VendorPaymentDialog';
@@ -189,7 +190,7 @@ const Vendors = () => {
 
       <PurchaseSectionNav />
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="erp-stats grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="w-12 h-12 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#c84208' }}><Building2 className="h-6 w-6 text-white" /></div>
           <div><p className="text-xs text-gray-500 uppercase font-medium">Total Vendors</p><p className="text-2xl font-bold">{stats.total}</p></div>
@@ -209,10 +210,11 @@ const Vendors = () => {
       </div>
 
       <Card><CardContent className="p-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-end">
+        <div className="erp-filters flex flex-col sm:flex-row gap-3 items-end">
           <div className="relative flex-1 w-full">
             <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
             <Input placeholder="Search vendors..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" data-testid="vendor-search" />
+            <FilterToggle />
           </div>
           <SortBar value={sort} onChange={setSort} options={VENDOR_SORT_OPTS} className="w-full sm:w-auto sm:min-w-[280px]" />
         </div>

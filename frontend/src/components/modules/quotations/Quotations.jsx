@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { quotationsAPI } from '@/services/api';
 import { formatCurrency, formatDate } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
+import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { openWhatsAppChat } from '@/services/notifications';
@@ -144,7 +145,7 @@ const Quotations = () => {
 
       <Card>
         <CardContent className="p-4">
-          <div className="flex flex-col sm:flex-row gap-3 items-end">
+          <div className="erp-filters flex flex-col sm:flex-row gap-3 items-end">
             <div className="relative flex-1 max-w-md w-full">
               <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
               <Input
@@ -154,6 +155,7 @@ const Quotations = () => {
                 onChange={(e) => setSearch(e.target.value)}
                 data-testid="quotation-search"
               />
+            <FilterToggle />
             </div>
             <SortBar value={sort} onChange={setSort} options={QUOTATION_SORT_OPTS} className="w-full sm:w-auto sm:min-w-[280px]" />
           </div>
@@ -168,8 +170,8 @@ const Quotations = () => {
             <p className="text-center py-10 text-gray-500">No quotations yet.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
+              <table className="w-full text-sm max-md:block">
+                <thead className="max-md:hidden">
                   <tr className="border-b bg-gray-50">
                     <th className="text-left py-2 px-3 text-xs uppercase font-semibold text-gray-600">Quote #</th>
                     <th className="text-left py-2 px-3 text-xs uppercase font-semibold text-gray-600">Customer</th>
@@ -179,22 +181,22 @@ const Quotations = () => {
                     <th className="text-right py-2 px-3 text-xs uppercase font-semibold text-gray-600">Actions</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="max-md:block">
                   {sorted.map((q) => (
-                    <tr key={q.id} className="border-b hover:bg-orange-50/40" data-testid={`quotation-row-${q.id}`}>
-                      <td className="py-2.5 px-3 font-semibold">{q.orderId}</td>
-                      <td className="py-2.5 px-3">
+                    <tr key={q.id} className="border-b hover:bg-orange-50/40 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:px-3 max-md:py-2.5 max-md:[&>td]:!p-0" data-testid={`quotation-row-${q.id}`}>
+                      <td className="py-2.5 px-3 font-semibold max-md:order-3 max-md:text-xs max-md:text-slate-500">{q.orderId}<span className="md:hidden"> · {formatDate(q.date)}</span></td>
+                      <td className="py-2.5 px-3 max-md:order-1">
                         <div className="font-medium">{q.customerName}</div>
                         <div className="text-xs text-gray-500">{q.customerPhone}</div>
                       </td>
                       <td className="py-2.5 px-3 text-gray-600 hidden md:table-cell">{formatDate(q.date)}</td>
-                      <td className="py-2.5 px-3 text-right font-bold" style={{ color: primary || '#c84208' }}>
+                      <td className="py-2.5 px-3 text-right font-bold max-md:order-2 max-md:self-start" style={{ color: primary || '#c84208' }}>
                         {formatCurrency(q.totalAmount)}
                       </td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-2.5 px-3 max-md:order-4 max-md:text-right">
                         <Badge variant="outline">{q.status || 'Draft'}</Badge>
                       </td>
-                      <td className="py-2.5 px-3 text-right">
+                      <td className="py-2.5 px-3 text-right max-md:order-5 max-md:col-span-2 max-md:mt-1">
                         <div className="flex items-center gap-1 justify-end">
                           <Button size="sm" variant="outline" onClick={() => navigate(`/quotations/${q.id}/edit`)}><Eye className="h-3 w-3" />View</Button>
                           <CardMenu

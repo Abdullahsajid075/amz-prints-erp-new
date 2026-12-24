@@ -22,6 +22,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import FilterToggle from '@/components/shared/FilterToggle';
 import PageHeader from '@/components/shared/PageHeader';
 import { tasksAPI, employeesAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
@@ -342,7 +343,7 @@ const Tasks = () => {
         )}
       />
 
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-2">
+      <div className="erp-stats grid grid-cols-2 lg:grid-cols-6 gap-2">
         {STATUSES.map((s) => {
           const meta = STATUS_STYLE[s];
           const Icon = meta.icon;
@@ -369,20 +370,21 @@ const Tasks = () => {
         </button>
       </div>
 
-      <div className="erp-panel p-3 flex flex-col lg:flex-row gap-2">
+      <div className="erp-filters erp-panel p-3 flex flex-col lg:flex-row gap-2">
         <div className="relative flex-1">
           <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <Input className="pl-9" placeholder="Search title, assignee, notes…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <FilterToggle active={[employeeFilter, priorityFilter, deadlineFilter].some((value) => value !== 'all')} />
         </div>
-        <select className="h-10 rounded-md border px-3 text-sm" value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}>
+        <select className="erp-filter-more h-10 rounded-md border px-3 text-sm" value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}>
           <option value="all">All employees</option>
           {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
         </select>
-        <select className="h-10 rounded-md border px-3 text-sm" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
+        <select className="erp-filter-more h-10 rounded-md border px-3 text-sm" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
           <option value="all">All priorities</option>
           {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
-        <select className="h-10 rounded-md border px-3 text-sm" value={deadlineFilter} onChange={(e) => setDeadlineFilter(e.target.value)}>
+        <select className="erp-filter-more h-10 rounded-md border px-3 text-sm" value={deadlineFilter} onChange={(e) => setDeadlineFilter(e.target.value)}>
           <option value="all">Any deadline</option>
           <option value="today">Due today</option>
           <option value="upcoming">Upcoming</option>

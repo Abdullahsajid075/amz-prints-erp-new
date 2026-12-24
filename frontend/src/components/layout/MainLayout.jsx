@@ -3,6 +3,11 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
 import AppSurvey from './AppSurvey';
+import PhoneTopBar from './phone/PhoneTopBar';
+import PhoneTabBar from './phone/PhoneTabBar';
+import { isPhoneFormPath, phoneTabs } from './navItems';
+import { useIsPhone } from '@/hooks/useIsPhone';
+import { useNewVersion } from '@/hooks/useNewVersion';
 import ModuleGuard from '@/components/ModuleGuard';
 import { isPosRoute } from '@/utils/posWindow';
 import { useAuth } from '@/context/AuthContext';
@@ -58,6 +63,13 @@ const MainLayout = () => {
   const { user, canAccessModule } = useAuth();
 
   const isPos = isPosRoute(location.pathname);
+  const phone = useIsPhone();
+  const newVersion = useNewVersion();
+  const [tourSignal, setTourSignal] = useState(0);
+  const tabs = useMemo(() => phoneTabs(canAccessModule), [canAccessModule]);
+  const isTab = ['/overview', ...tabs.map((tab) => tab.path)].includes(location.pathname);
+  // Forms have their own save bar, and the till has its own header and cart bar.
+  const showTabs = phone && !isPos && !isPhoneFormPath(location.pathname);
 
   const toggleSidebar = () => {
     if (desktop && isPos) setPosSidebar((open) => !open);
@@ -89,9 +101,14 @@ const MainLayout = () => {
   const originModule = useMemo(() => moduleForPath(location.pathname), [location.pathname]);
 
   return (
-    <div className="erp-shell min-h-screen" data-docked={desktop && sidebarOpen}>
-      <Navbar toggleSidebar={toggleSidebar} sidebarOpen={sidebarOpen} />
-      <Sidebar isOpen={sidebarOpen} closeSidebar={closeMobileMenu} />
+    <div className="erp-shell min-h-screen" data-docked={desktop && sidebarOpen} data-pos={isPos || undefined}>
+      {!phone && (
+        <>
+          <Navbar toggleSidebar={toggleSidebar} sidebarOpen={sidebarOpen} />
+          <Sidebar isOpen={sidebarOpen} closeSidebar={closeMobileMenu} />
+        </>
+      )}
+      {phone && !isPos && <PhoneTopBar isTab={isTab} />}
 
       <main className="erp-workspace min-h-screen" data-testid="main-content">
         {isPos ? (
@@ -119,8 +136,10 @@ const MainLayout = () => {
           user={user}
           canAccessModule={canAccessModule}
           originModule={originModule}
+          startSignal={tourSignal}
         />
       )}
+      {showTabs && <PhoneTabBar tabs={tabs} reload={newVersion} onTour={() => setTourSignal((n) => n + 1)} />}
     </div>
   );
 };

@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/switch';
 import { productsAPI, settingsAPI } from '@/services/api';
 import { formatCurrency } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
+import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import { clearGasCache } from '@/services/gasClient';
@@ -422,7 +423,7 @@ const Products = () => {
         )}
       />
 
-      <div className="erp-panel p-3 space-y-2">
+      <div className="erp-filters erp-panel p-3 space-y-2">
           <div className="flex flex-wrap gap-1.5" data-testid="product-type-filter">
             {[
               { value: 'all', label: 'All' },
@@ -452,9 +453,10 @@ const Products = () => {
                 className="pl-8 h-9 text-sm rounded-xl"
                 data-testid="product-search-input"
               />
+              <FilterToggle active={!!categoryFilter} />
             </div>
             <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v === 'all' ? undefined : v)}>
-              <SelectTrigger className="h-9 text-sm rounded-xl" data-testid="category-filter">
+              <SelectTrigger className="erp-filter-more h-9 text-sm rounded-xl" data-testid="category-filter">
                 <SelectValue placeholder="All categories" />
               </SelectTrigger>
               <SelectContent>

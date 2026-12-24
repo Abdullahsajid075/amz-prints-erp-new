@@ -1,6 +1,7 @@
 import { todayKey } from '@/utils/today';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import CardMenu from '@/components/shared/CardMenu';
@@ -22,6 +23,7 @@ import { cancelledPaymentIds, cashTotals, paymentAction } from '@/utils/paymentR
 import { isAdminUser } from '@/utils/customerHelpers';
 import { useAuth } from '@/context/AuthContext';
 import { CancelPaymentDialog, CustomerCredits, PaymentMismatches } from './PaymentCorrections';
+import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import { useBrand } from '@/context/BrandContext';
@@ -105,6 +107,7 @@ function matchRef(row, needle) {
 }
 
 const Payments = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { company } = useBrand();
   const { user } = useAuth();
   const isAdmin = isAdminUser(user);
@@ -192,6 +195,16 @@ const Payments = () => {
   stats.net = stats.inflow - stats.outflow;
 
   const openCreate = () => { setEditing(null); setFormData(empty); setDialogOpen(true); };
+  // "Record …" in the phone's Create menu opens the form straight away.
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return;
+    openCreate();
+    const next = new URLSearchParams(searchParams);
+    next.delete('new');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
   const openEdit = (p) => {
     const row = normalizePayment(p);
     if (row.locked || String(row.id || '').startsWith('pay_')) {
@@ -597,7 +610,7 @@ const Payments = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="erp-stats grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="erp-kpi flex items-center gap-3">
           <div className="hidden sm:flex shrink-0 w-11 h-11 rounded-xl items-center justify-center" style={{ backgroundColor: '#10B981' }}>
             <TrendingUp className="h-5 w-5 text-white" />
@@ -624,18 +637,19 @@ const Payments = () => {
         </div>
       </div>
 
-      <div className="erp-panel p-4">
+      <div className="erp-filters erp-panel p-4">
         <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           <div className="md:col-span-2 relative">
             <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
             <Input placeholder="Search by party or reference..." value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} className="pl-10 rounded-xl" data-testid="payment-search" />
+            <FilterToggle active={!!(filters.category || filters.method)} />
           </div>
           <Select value={filters.category} onValueChange={(v) => setFilters({ ...filters, category: v === 'all' ? undefined : v })}>
-            <SelectTrigger data-testid="category-filter"><SelectValue placeholder="All Categories" /></SelectTrigger>
+            <SelectTrigger className="erp-filter-more" data-testid="category-filter"><SelectValue placeholder="All Categories" /></SelectTrigger>
             <SelectContent><SelectItem value="all">All Categories</SelectItem>{CATEGORIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
           </Select>
           <Select value={filters.method} onValueChange={(v) => setFilters({ ...filters, method: v === 'all' ? undefined : v })}>
-            <SelectTrigger data-testid="method-filter"><SelectValue placeholder="All Methods" /></SelectTrigger>
+            <SelectTrigger className="erp-filter-more" data-testid="method-filter"><SelectValue placeholder="All Methods" /></SelectTrigger>
             <SelectContent><SelectItem value="all">All Methods</SelectItem>{methods.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
           </Select>
           <Button onClick={loadPayments} style={{ backgroundColor: '#c84208' }} className="text-white rounded-xl">Apply</Button>

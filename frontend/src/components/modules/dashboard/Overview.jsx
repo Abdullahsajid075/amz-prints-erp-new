@@ -328,7 +328,7 @@ const Overview = () => {
                 {greeting}, {displayName}
               </h1>
               <p className="mt-1 text-sm text-white/70">{todayLabel}</p>
-              <Button asChild variant="outline" size="sm" className="mt-3 bg-white text-ink">
+              <Button asChild variant="outline" size="sm" className="mt-3 bg-white text-ink max-md:hidden">
                 <a href="/amz-erp-office-installer-v3.zip" download>Download &amp; Install Office ERP</a>
               </Button>
             </div>

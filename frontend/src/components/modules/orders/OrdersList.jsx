@@ -18,6 +18,7 @@ import { emailNoticeText } from '@/utils/orderEmail';
 import { ORDER_STATUS, ORDER_STATUS_OPTIONS, OPEN_ORDER_STATUSES, isOpenOrder, isNotStartedOrder, isSettledOrderStatus, isCancelledOrderStatus, isWebsiteOrder, isPendingStatus, isPendingWebsiteOrder, normalizeOrderStatus } from '@/utils/constants';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver, isReadyForDeliveryStatus } from '@/utils/deliveryRules';
 import { sortBy, pinFirst } from '@/utils/sortBy';
+import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import { openWhatsAppChat, fillTemplate, buildTemplateVars, resolveWhatsAppTemplate, notifyOrderEvent } from '@/services/notifications';
@@ -791,20 +792,21 @@ const OrdersList = () => {
         )}
       />
 
-      <div className="erp-panel flex flex-wrap items-center gap-2.5 p-3.5" data-testid="orders-filter-toolbar">
+      <div className="erp-filters erp-panel flex flex-wrap items-center gap-2.5 p-3.5" data-testid="orders-filter-toolbar">
         <div className="relative min-w-0 basis-full flex-1 md:basis-56">
           <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
           <Input placeholder="Search by order ID or customer..." value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} className="h-10 rounded-xl pl-10" data-testid="search-input" />
+          <FilterToggle active={!!(filters.status || filters.payment)} />
         </div>
         <Select value={filters.status || 'all'} onValueChange={(v) => setFilters({ ...filters, status: v === 'all' ? undefined : v })}>
-          <SelectTrigger className="h-10 w-auto min-w-[132px] flex-1 rounded-xl md:flex-none xl:min-w-[160px]" aria-label="Filter by status" data-testid="status-filter"><SelectValue placeholder="All Status" /></SelectTrigger>
+          <SelectTrigger className="erp-filter-more h-10 w-auto min-w-[132px] flex-1 rounded-xl md:flex-none xl:min-w-[160px]" aria-label="Filter by status" data-testid="status-filter"><SelectValue placeholder="All Status" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Status</SelectItem>
             {ORDER_STATUS_OPTIONS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={filters.payment || 'all'} onValueChange={(v) => setFilters({ ...filters, payment: v === 'all' ? undefined : v })}>
-          <SelectTrigger className="h-10 w-auto min-w-[132px] flex-1 rounded-xl md:flex-none xl:min-w-[160px]" aria-label="Filter by payment" data-testid="payment-filter"><SelectValue placeholder="All Payments" /></SelectTrigger>
+          <SelectTrigger className="erp-filter-more h-10 w-auto min-w-[132px] flex-1 rounded-xl md:flex-none xl:min-w-[160px]" aria-label="Filter by payment" data-testid="payment-filter"><SelectValue placeholder="All Payments" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Payments</SelectItem>
             <SelectItem value="pending">Pending Payment</SelectItem>
@@ -817,7 +819,7 @@ const OrdersList = () => {
       <div>
         <div className="mb-3">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-700">In Progress ({inProgress.length})</h2>
-          <p className="text-[11px] text-gray-500 mt-0.5">Drag a card to another column to change its stage. On a phone, press and hold the card first.</p>
+          <p className="text-[11px] text-gray-500 mt-0.5"><span className="max-md:hidden">Drag a card to another column to change its stage. On a phone, press and hold the card first.</span><span className="md:hidden">Press and hold a card to move it to another stage.</span></p>
         </div>
         {loading ? (
           <div className="text-center py-8 text-gray-500">Loading...</div>
@@ -831,7 +833,7 @@ const OrdersList = () => {
             onDragEnd={dropOnStage}
             onDragCancel={() => setDraggedOrder(null)}
           >
-            <div className="mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6" data-testid="order-status-counts">
+            <div className="erp-stage-counts mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6" data-testid="order-status-counts">
               {columns.map(({ status, orders: list }) => (
                 <StageCount key={status} stage={status} count={list.length} onClick={() => showColumn(status)} />
               ))}
@@ -869,8 +871,8 @@ const OrdersList = () => {
             <p className="text-center py-6 text-gray-500 text-sm">No completed orders yet.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
+              <table className="w-full text-sm max-md:block">
+                <thead className="max-md:hidden">
                   <tr className="border-b bg-gray-50">
                     <th className="text-left py-2 px-3 text-xs uppercase font-semibold text-gray-600">Order</th>
                     <th className="text-left py-2 px-3 text-xs uppercase font-semibold text-gray-600">Customer</th>
@@ -881,16 +883,16 @@ const OrdersList = () => {
                     <th className="text-right py-2 px-3 text-xs uppercase font-semibold text-gray-600">Actions</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="max-md:block">
                   {completed.map(order => (
-                    <tr key={order.id} className="border-b hover:bg-orange-50/40" data-testid={`order-row-${order.id}`}>
-                      <td className="py-2.5 px-3 font-semibold" style={{ color: '#1F2937' }}>{order.orderId}</td>
-                      <td className="py-2.5 px-3 truncate max-w-[180px]">{order.customerName}</td>
+                    <tr key={order.id} className="border-b hover:bg-orange-50/40 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:gap-y-1.5 max-md:py-2.5 max-md:[&>td]:!p-0" data-testid={`order-row-${order.id}`}>
+                      <td className="py-2.5 px-3 font-semibold max-md:order-3 max-md:text-xs" style={{ color: '#1F2937' }}>{order.orderId}<span className="font-normal text-slate-500 md:hidden"> · {formatDate(order.date)}</span></td>
+                      <td className="py-2.5 px-3 truncate max-w-[180px] max-md:order-1 max-md:max-w-none max-md:font-semibold">{order.customerName}</td>
                       <td className="py-2.5 px-3 text-gray-600 hidden md:table-cell">{formatDate(order.date)}</td>
                       <td className="py-2.5 px-3 text-gray-600 hidden md:table-cell">{formatDate(order.deliveryDate)}</td>
-                      <td className="py-2.5 px-3 text-right font-bold" style={{ color: '#c84208' }}>{formatCurrency(orderDisplayTotal(order))}</td>
-                      <td className="py-2.5 px-3"><StatusSelect order={order} compact /></td>
-                      <td className="py-2.5 px-3 text-right">
+                      <td className="py-2.5 px-3 text-right font-bold max-md:order-2" style={{ color: '#c84208' }}>{formatCurrency(orderDisplayTotal(order))}</td>
+                      <td className="py-2.5 px-3 max-md:order-4 max-md:text-right"><StatusSelect order={order} compact /></td>
+                      <td className="py-2.5 px-3 text-right max-md:order-5 max-md:col-span-2">
                         <div className="flex items-center gap-1 justify-end">
                           <Button size="sm" variant="outline" onClick={() => handleView(order.id)}><Eye className="h-3 w-3" />View</Button>
                           {orderMenu(order, { row: true })}
@@ -912,7 +914,7 @@ const OrdersList = () => {
       }}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto" data-testid="view-order-dialog">
           <DialogHeader>
-            <div className="flex items-start justify-between">
+            <div className="flex items-start justify-between max-md:flex-col max-md:gap-3 max-md:pr-10 max-md:text-left">
               <div>
                 <DialogTitle className="text-2xl font-bold flex items-center gap-3" style={{ color: '#1F2937' }}>
                   <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#c84208' }}>

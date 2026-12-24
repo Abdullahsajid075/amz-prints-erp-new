@@ -30,6 +30,7 @@ import {
 import { openBlankWhatsAppTab } from '@/services/notifications';
 import { useAuth } from '@/context/AuthContext';
 import { sortBy } from '@/utils/sortBy';
+import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import { Plus, Search, User, TrendingUp, X, Save, BookOpen, Bell, Kanban, ShieldBan, Wallet, QrCode, Camera, IdCard, Download, Edit, KeyRound, Trash2 } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
@@ -439,7 +440,7 @@ const Customers = () => {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="erp-stats grid grid-cols-2 md:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#c84208' }}><User className="h-5 w-5 text-white" /></div>
           <div><p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold">Total Customers</p><p className="text-lg font-bold">{customers.length}</p></div>
@@ -459,10 +460,11 @@ const Customers = () => {
       </div>
 
       <Card><CardContent className="p-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-end">
+        <div className="erp-filters flex flex-col sm:flex-row gap-3 items-end">
           <div className="relative flex-1 w-full">
             <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
             <Input placeholder="Search by name, phone, or email..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" data-testid="customer-search" />
+            <FilterToggle />
           </div>
           <SortBar value={sort} onChange={setSort} options={CUSTOMER_SORT_OPTS} className="w-full sm:w-auto sm:min-w-[280px]" />
         </div>

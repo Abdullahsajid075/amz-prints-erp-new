@@ -193,7 +193,7 @@ const POSStatement = () => {
         <Button variant="outline" onClick={() => { setFrom(''); setTo(''); }}>Clear dates</Button>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+      <div className="erp-stats grid grid-cols-2 md:grid-cols-3 gap-3">
         <Card className="border-0 shadow-sm">
           <CardContent className="p-4 flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white" style={{ background: 'linear-gradient(135deg,#f4c56a,#c84208)' }}>

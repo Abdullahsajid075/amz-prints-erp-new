@@ -14,38 +14,8 @@ import {
 import { PanelLeft, LogOut, Settings, Gauge, ChevronDown } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import BrandLockup from '@/components/layout/BrandLockup';
+import { titleForPath } from '@/components/layout/navItems';
 import NotificationBell from '@/components/layout/NotificationBell';
-
-const TITLE_MAP = [
-  { match: '/overview', title: 'Dashboard' },
-  { match: '/dashboard', title: 'Dashboard' },
-  { match: '/quotations', title: 'Quotations' },
-  { match: '/orders', title: 'Orders' },
-  { match: '/invoices', title: 'Invoices' },
-  { match: '/customers', title: 'Customers' },
-  { match: '/crm', title: 'CRM' },
-  { match: '/acknowledgments', title: 'Acknowledgments' },
-  { match: '/acknowledgements', title: 'Acknowledgments' },
-  { match: '/tasks', title: 'Internal Tasks' },
-  { match: '/purchases/vendors', title: 'Vendors' },
-  { match: '/purchases', title: 'Purchases' },
-  { match: '/warehouse/products', title: 'Products' },
-  { match: '/warehouse/inventory/settings', title: 'Inventory settings' },
-  { match: '/warehouse/inventory', title: 'Inventory' },
-  { match: '/pos/settings', title: 'POS settings' },
-  { match: '/warehouse', title: 'Warehouse' },
-  { match: '/accounts/pos-statement', title: 'POS Statement' },
-  { match: '/pos/counter', title: 'POS Counter' },
-  { match: '/pos/statement', title: 'POS Statement' },
-  { match: '/pos', title: 'POS' },
-  { match: '/hr', title: 'HR' },
-  { match: '/calculator', title: 'Cost Calculator' },
-  { match: '/accounts/payments', title: 'Payments' },
-  { match: '/accounts/expenses', title: 'Expenses' },
-  { match: '/accounts', title: 'Accounts' },
-  { match: '/reports', title: 'Reports' },
-  { match: '/settings', title: 'Settings' },
-];
 
 const Navbar = ({ toggleSidebar, sidebarOpen }) => {
   const { user, logout } = useAuth();
@@ -56,8 +26,7 @@ const Navbar = ({ toggleSidebar, sidebarOpen }) => {
   const accent = primary || '#c84208';
 
   const pageTitle = useMemo(() => {
-    const hit = TITLE_MAP.find((t) => location.pathname.startsWith(t.match));
-    return hit?.title || company.name || 'AMZ Prints';
+    return titleForPath(location.pathname) || company.name || 'AMZ Prints';
   }, [location.pathname, company.name]);
 
   const handleLogout = () => {

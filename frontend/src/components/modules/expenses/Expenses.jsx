@@ -1,5 +1,6 @@
 import { todayKey } from '@/utils/today';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import CardMenu from '@/components/shared/CardMenu';
@@ -12,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { expensesAPI } from '@/services/api';
 import { formatCurrency, formatDate, isExpenseApproved } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
+import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import { useAuth } from '@/context/AuthContext';
@@ -51,6 +53,7 @@ const emptyExpense = {
 };
 
 const Expenses = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { canAccessModule } = useAuth();
   const canApprove = canAccessModule('settings');
   const [expenses, setExpenses] = useState([]);
@@ -123,6 +126,16 @@ const Expenses = () => {
     setFormData(emptyExpense);
     setDialogOpen(true);
   };
+
+  // "Record …" in the phone's Create menu opens the form straight away.
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return;
+    openCreate();
+    const next = new URLSearchParams(searchParams);
+    next.delete('new');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   const openEdit = (expense) => {
     setEditing(expense);
@@ -204,7 +217,7 @@ const Expenses = () => {
         )}
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+      <div className="erp-stats grid grid-cols-1 md:grid-cols-5 gap-3">
         <div className="erp-kpi flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#EF4444' }}>
             <TrendingDown className="h-5 w-5 text-white" />
@@ -278,7 +291,7 @@ const Expenses = () => {
       )}
 
       <Card>
-        <CardContent className="p-4">
+        <CardContent className="erp-filters p-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="lg:col-span-2 relative">
               <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
@@ -289,12 +302,14 @@ const Expenses = () => {
                 className="pl-10"
                 data-testid="expense-search-input"
               />
+              <FilterToggle active={!!(filters.from || filters.to)} />
             </div>
             <Input
               type="date"
               value={filters.from}
               onChange={(e) => setFilters({ ...filters, from: e.target.value })}
               placeholder="From date"
+              className="erp-filter-more"
               data-testid="expense-from-date"
             />
             <Input
@@ -302,6 +317,7 @@ const Expenses = () => {
               value={filters.to}
               onChange={(e) => setFilters({ ...filters, to: e.target.value })}
               placeholder="To date"
+              className="erp-filter-more"
               data-testid="expense-to-date"
             />
             <div className="flex gap-2">
@@ -336,8 +352,8 @@ const Expenses = () => {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
+              <table className="w-full max-md:block">
+                <thead className="max-md:hidden">
                   <tr className="border-b bg-gray-50">
                     <th className="text-left py-3 px-4 text-xs font-semibold uppercase text-gray-600">Date</th>
                     <th className="text-left py-3 px-4 text-xs font-semibold uppercase text-gray-600">Category</th>
@@ -349,16 +365,16 @@ const Expenses = () => {
                     <th className="text-right py-3 px-4 text-xs font-semibold uppercase text-gray-600">Actions</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="max-md:block">
                   {sorted.map(expense => {
                     const cat = getCategoryConfig(expense.category);
                     const Icon = cat.icon;
                     const approved = isExpenseApproved(expense);
                     const canEditRow = canApprove || !approved;
                     return (
-                      <tr key={expense.id} className={`border-b hover:bg-orange-50 transition-colors ${approved ? '' : 'bg-amber-50/60'}`} data-testid={`expense-row-${expense.id}`}>
-                        <td className="py-3 px-4 text-sm text-gray-600">{formatDate(expense.date)}</td>
-                        <td className="py-3 px-4">
+                      <tr key={expense.id} className={`border-b hover:bg-orange-50 transition-colors max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:px-2 max-md:py-2.5 max-md:[&>td]:!p-0 ${approved ? '' : 'bg-amber-50/60'}`} data-testid={`expense-row-${expense.id}`}>
+                        <td className="py-3 px-4 text-sm text-gray-600 max-md:order-5 max-md:text-xs">{formatDate(expense.date)}<span className="md:hidden"> · {expense.paymentMethod}</span></td>
+                        <td className="py-3 px-4 max-md:order-1">
                           <div className="flex items-center gap-2">
                             <div className="w-7 h-7 rounded flex items-center justify-center" style={{ backgroundColor: cat.color }}>
                               <Icon className="h-3.5 w-3.5 text-white" />
@@ -366,22 +382,22 @@ const Expenses = () => {
                             <span className="text-sm font-medium">{cat.label}</span>
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-sm" style={{ color: '#24211e' }}>{expense.description}</td>
-                        <td className="py-3 px-4 text-sm text-gray-600">{expense.paidTo || '-'}</td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-4 text-sm max-md:order-3" style={{ color: '#24211e' }}>{expense.description}{expense.paidTo && <span className="text-slate-500 md:hidden"> · {expense.paidTo}</span>}</td>
+                        <td className="py-3 px-4 text-sm text-gray-600 max-md:hidden">{expense.paidTo || '-'}</td>
+                        <td className="py-3 px-4 max-md:hidden">
                           <Badge variant="outline" className="text-xs">{expense.paymentMethod}</Badge>
                         </td>
-                        <td className="py-3 px-4">
+                        <td className="py-3 px-4 max-md:order-4 max-md:text-right">
                           {approved ? (
                             <Badge className="bg-green-100 text-green-800 text-[10px]">Approved</Badge>
                           ) : (
                             <Badge className="bg-amber-100 text-amber-800 text-[10px]">Pending</Badge>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-right text-sm font-bold text-red-600">
+                        <td className="py-3 px-4 text-right text-sm font-bold text-red-600 max-md:order-2">
                           -{formatCurrency(expense.amount)}
                         </td>
-                        <td className="py-3 px-4 text-right">
+                        <td className="py-3 px-4 text-right max-md:order-6">
                           <div className="flex items-center gap-1 justify-end">
                             {canApprove && !approved && (
                               <Button size="sm" variant="outline" className="h-8 text-[11px] text-green-700 border-green-200" onClick={() => handleApprove(expense, true)} data-testid={`approve-expense-${expense.id}`}>
