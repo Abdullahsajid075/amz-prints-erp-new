@@ -10,11 +10,14 @@ const {
 } = require('./sources');
 const { pushBackup } = require('./backup');
 const { shiftOnline, lockTables } = require('./shift');
-const { syncTables, rememberAll, forget, fingerprint } = require('./sync');
+const {
+  syncTables, mergeTables, rememberEqual, forget, forgetMerge, fingerprint,
+} = require('./sync');
 
-const TICK = 60 * 1000;
+const TICK = 30 * 1000;
 const BACKUP_EVERY = 5 * 60 * 1000;
-const COPY_EVERY = 15 * 60 * 1000;
+const ONLINE_EVERY = 2 * 60 * 1000;
+const SPARE_EVERY = 15 * 60 * 1000;
 const KEEP_DAILY = 14;
 const KEEP_BEFORE = 5;
 const FILES = path.join(DATA_DIR, 'backups');
@@ -24,7 +27,7 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
   fs.mkdirSync(FILES, { recursive: true });
   let job = null;
   const status = { cloud: null, file: null, online: null, spare: null };
-  const nextRun = { backup: 0, copy: 0 };
+  const nextRun = { backup: 0, online: 0, spare: 0 };
   /** Staff password hashing arrives with signed sessions; without them, a phone on the wifi could pose as admin. */
   const lanAllowed = fs.existsSync(path.join(API_DIR, '_lib', 'lib', 'signedToken.js'));
 
@@ -94,25 +97,27 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
   }
 
   /**
-   * config.mode says where the real data is.
-   *   absent    this computer. Its changes go to the backup.
-   *   'copy'    the online ERP. This computer follows it and accepts no entries.
-   *   'standin' this computer, for as long as the online ERP is down.
+   * This computer holds the office's data. config.onlineUrl is the database of the website and
+   * the online ERP: changes go both ways. config.spareUrl only receives a copy.
    */
   async function tick() {
     if (!config.ready || job) return;
     const now = Date.now();
-    const copy = config.mode === 'copy' && now >= nextRun.copy;
-    const backup = now >= nextRun.backup;
-    if (!copy && !backup) return;
-    await exclusive(copy ? 'Online ERP ki copy' : 'Backup', async () => {
-      if (copy) nextRun.copy = now + COPY_EVERY;
-      if (backup) nextRun.backup = now + BACKUP_EVERY;
+    const due = {
+      online: Boolean(config.onlineUrl) && now >= nextRun.online,
+      spare: Boolean(config.spareUrl) && now >= nextRun.spare,
+      backup: now >= nextRun.backup,
+    };
+    if (!due.online && !due.spare && !due.backup) return;
+    await exclusive(due.online ? 'Online ERP se milana' : 'Backup', async () => {
+      if (due.online) nextRun.online = now + ONLINE_EVERY;
+      if (due.spare) nextRun.spare = now + SPARE_EVERY;
+      if (due.backup) nextRun.backup = now + BACKUP_EVERY;
       // Each keeps its own error in status, and one failing must not stop the next.
-      if (copy) await followOnline().catch(() => {});
-      await dailyFile();
-      if (copy && config.spareUrl) await feedSpare().catch(() => {});
-      if (backup && config.backupUrl) await cloudBackup(parseConnection(config.backupUrl)).catch(() => {});
+      if (due.online) await meetOnline().catch(() => {});
+      if (due.spare) await feedSpare().catch(() => {});
+      if (due.backup) await dailyFile();
+      if (due.backup && config.backupUrl) await cloudBackup(parseConnection(config.backupUrl)).catch(() => {});
     }, true).catch(() => {});
   }
 
@@ -151,32 +156,23 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
     }
   }
 
-  /** Online to this computer. */
-  const followOnline = (progress) => reporting('online', async () => {
-    const settings = parseConnection(config.onlineUrl);
-    const once = async () => {
-      let seen;
-      const result = await together(settings, async (local, remote) => {
-        const changes = await syncTables({ source: remote, target: local, state: local, link: 'online', onProgress: progress });
-        if (changes.sent || changes.removed || !config.onlineSeen) seen = await fingerprint(remote);
-        return changes;
-      }, { readOnlyRemote: true });
-      // Only once the copy is really saved here: going back online trusts this value.
-      if (seen) config.onlineSeen = seen;
-      return result;
-    };
-    let moved;
-    try { moved = await once(); } catch (error) {
-      // Two rows swapped a unique number, or the online data breaks a rule this database has: take all of it instead.
-      if (error.code !== '23505') throw error;
-      await withRemote(settings, postgresSource, (source) => replaceAll(pool, source, progress));
-      const local = await pool.connect();
-      try { await forget(local, 'online'); } finally { local.release(); }
-      delete config.onlineSeen;
-      moved = { sent: 1, removed: 0 };
+  /** Joins the changes of this computer and the online database. */
+  const meetOnline = (progress, allowDeletes = false) => reporting('online', async () => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const { moved, seen } = await together(parseConnection(config.onlineUrl), async (local, remote) => {
+          const changes = await mergeTables({ local, remote, allowDeletes, onProgress: progress });
+          await lockTables(remote, changes.created);
+          return { moved: changes, seen: await fingerprint(remote) };
+        });
+        config.onlineSeen = seen;
+        if (moved.toOffice) onDataReplaced();
+        return moved;
+      } catch (error) {
+        // Somebody saved the same row at this very moment. Nothing was written, so start again.
+        if (!['40001', '40P01'].includes(error.code) || attempt === 4) throw error;
+      }
     }
-    if (moved.sent || moved.removed) onDataReplaced();
-    return moved;
   });
 
   /** This computer to the spare. Stops if somebody has worked on the spare meanwhile. */
@@ -194,18 +190,6 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
     return moved;
   });
 
-  function follow(settings) {
-    config.onlineUrl = toUrl(settings);
-    config.mode = 'copy';
-    delete config.onlineSeen;
-    nextRun.copy = 0;
-    saveConfig(config);
-  }
-
-  const mustOwnData = () => {
-    if (config.mode === 'copy') throw new UserError('Yeh computer online ERP ki copy hai. Yahan ka data online se khud aata hai.');
-  };
-
   async function saveBefore() {
     await saveFile(`before-${new Date().toISOString().replace(/[:.]/g, '-')}.erpbackup`);
     prune('before-', KEEP_BEFORE);
@@ -221,6 +205,8 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
     const { rows: [{ found }] } = await pool.query('select exists (select 1 from public.orders) or exists (select 1 from public.users) as found');
     if (found) await saveBefore();
     const result = await replaceAll(pool, source, progress);
+    const local = await pool.connect();
+    try { await forgetMerge(local); } finally { local.release(); }
     config.ready = true;
     saveConfig(config);
     onDataReplaced();
@@ -229,7 +215,6 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
 
   const actions = {
     async import({ connection, password }) {
-      mustOwnData();
       const settings = parseConnection(connection, password);
       if (config.backupUrl && sameProject(settings, parseConnection(config.backupUrl))) {
         throw new UserError('Yeh backup wala Supabase hai. Purana data asal ERP wale Supabase se lana hai.');
@@ -237,12 +222,10 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
       return exclusive('Data lana', (progress) => withRemote(settings, postgresSource, (source) => bringIn(source, progress)));
     },
     async restoreCloud({ connection, password }) {
-      mustOwnData();
       const settings = parseConnection(connection || config.backupUrl, connection ? password : undefined);
       return exclusive('Backup wapas lana', (progress) => withRemote(settings, cloudSource, (source) => bringIn(source, progress)));
     },
     async restoreFile({ name }) {
-      mustOwnData();
       if (!listFiles().some((file) => file.name === name)) throw new UserError('Yeh backup file nahi mili.');
       return exclusive('Backup wapas lana', async (progress) => bringIn(await fileSource(path.join(FILES, name)), progress));
     },
@@ -268,108 +251,72 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
         return result;
       });
     },
-    async shiftOnline({ connection, password }) {
+    /** Fills an empty project, or joins one that already holds the online ERP. From then on both are kept equal. */
+    async linkOnline({ connection, password, join, allowDeletes }) {
       if (!config.ready) throw new UserError('Pehle ERP ka purana data is computer par layein.');
-      mustOwnData();
       const settings = parseConnection(connection, password);
-      return exclusive('Naye Supabase par shift', async (progress) => {
+      return exclusive('Online ERP se jorna', async (progress) => {
         const remote = await connect(settings);
-        const local = await pool.connect();
+        let result = {};
         try {
-          const source = await postgresSource(local);
-          let result;
-          try { result = await shiftOnline(remote, source, progress); } finally { await source.close(); }
-          // Both sides are equal now, so the first copy back has nothing to download.
-          await local.query('begin');
-          await rememberAll(remote, local, 'online');
-          await local.query('commit');
-          follow(settings);
-          return { ...result, project: projectName(settings) };
+          const found = await holdsErp(remote);
+          if (found && join !== true) {
+            const { rows: [{ count }] } = await remote.query('select count(*)::int as count from public.orders');
+            const error = new UserError('Is Supabase mein pehle se ERP ka data hai.');
+            error.code = 'ERP_FOUND';
+            error.owner = { orders: count };
+            throw error;
+          }
+          await saveBefore();
+          const local = await pool.connect();
+          try {
+            if (found) {
+              await forgetMerge(local);
+            } else {
+              const source = await postgresSource(local);
+              try { result = await shiftOnline(remote, source, progress); } finally { await source.close(); }
+            }
+          } finally {
+            local.release();
+          }
         } finally {
-          local.release();
           await remote.end().catch(() => {});
         }
-      });
-    },
-    /** For a computer whose data was moved online before this feature existed, or a second computer. */
-    async followOnline({ connection, password }) {
-      if (!config.ready) throw new UserError('Pehle ERP ka purana data is computer par layein.');
-      mustOwnData();
-      const settings = parseConnection(connection, password);
-      return exclusive('Online ERP ki copy', async (progress) => {
-        if (!await withRemote(settings, async (remote) => ({ found: await holdsErp(remote), close: async () => {} }), (source) => source.found)) {
-          throw new UserError('Is Supabase project mein ERP ka data nahi hai.');
-        }
-        await saveBefore();
-        const previous = { mode: config.mode, onlineUrl: config.onlineUrl };
-        follow(settings);
-        try { return await followOnline(progress); } catch (error) {
-          Object.assign(config, previous);
-          saveConfig(config);
+        const previous = config.onlineUrl;
+        config.onlineUrl = toUrl(settings);
+        try {
+          if (!result.counts) await saveRemoteBefore(settings);
+          const moved = await meetOnline(progress, allowDeletes === true);
+          return { ...result, ...moved, project: projectName(settings) };
+        } catch (error) {
+          // A project that was just filled stays linked: the next round goes on from there.
+          if (!result.counts) config.onlineUrl = previous;
           throw error;
+        } finally {
+          saveConfig(config);
         }
       });
     },
-    async copyNow() {
-      if (config.mode !== 'copy') throw new UserError('Yeh computer abhi online ERP ki copy nahi hai.');
-      return exclusive('Online ERP ki copy', async (progress) => {
-        const moved = await followOnline(progress);
-        if (config.spareUrl) await feedSpare(progress);
+    async onlineNow({ allowDeletes }) {
+      if (!config.onlineUrl) throw new UserError('Pehle online ERP wala Supabase jorein.');
+      return exclusive('Online ERP se milana', async (progress) => {
+        const moved = await meetOnline(progress, allowDeletes === true);
+        if (config.spareUrl) await feedSpare(progress).catch(() => {});
         return moved;
       });
     },
-    async startStandin() {
-      if (config.mode !== 'copy') throw new UserError('Yeh computer pehle se apne data par chal raha hai.');
-      return exclusive('Is computer par kaam shuru karna', async (progress) => {
-        // If the online ERP can still be reached, begin from its very latest data.
-        await followOnline(progress).catch(() => {});
-        config.mode = 'standin';
-        nextRun.backup = 0;
-        saveConfig(config);
-        return { fresh: status.online.ok, lastAt: config.onlineAt };
-      });
-    },
-    /** keep: '' asks first when both sides changed; 'local' and 'online' are the person's answer. */
-    async endStandin({ keep }) {
-      if (config.mode !== 'standin') throw new UserError('Yeh computer abhi online ERP ki jagah nahi chal raha.');
-      return exclusive('Online ERP par wapas jana', async (progress) => {
-        await saveBefore();
-        if (keep !== 'online') {
-          const settings = parseConnection(config.onlineUrl);
-          if (keep === 'local') await saveRemoteBefore(settings);
-          await together(settings, async (local, remote) => {
-            if (keep !== 'local' && await fingerprint(remote) !== config.onlineSeen) {
-              const error = new UserError('Online ERP mein bhi is dauran tabdeeli hui hai.');
-              error.code = 'BOTH_CHANGED';
-              throw error;
-            }
-            await forget(local, 'return');
-            const { created } = await syncTables({ source: local, target: remote, state: local, link: 'return', onProgress: progress });
-            await lockTables(remote, created);
-            await forget(local, 'return');
-            await rememberAll(remote, local, 'online');
-          });
-        }
-        config.mode = 'copy';
-        delete config.onlineSeen;
-        nextRun.copy = 0;
-        saveConfig(config);
-        if (keep === 'online') await followOnline(progress);
-        return {};
-      });
-    },
-    async setSpare({ connection, password, replace }) {
-      if (config.mode !== 'copy') throw new UserError('Pehle is computer ko online ERP ki copy banayein, phir spare jorein.');
+    async setSpare({ connection, password, join }) {
+      if (!config.onlineUrl) throw new UserError('Pehle online ERP wala Supabase jorein, phir spare.');
       const settings = parseConnection(connection, password);
       if (sameProject(settings, parseConnection(config.onlineUrl))) throw new UserError('Yeh to online ERP wala Supabase hai. Spare koi doosra project hona chahiye.');
       return exclusive('Spare Supabase tayyar karna', async (progress) => {
         const remote = await connect(settings);
         try {
           const erp = await holdsErp(remote);
-          if (erp && replace !== true) {
+          if (erp && join !== true) {
             const { rows: [{ count }] } = await remote.query('select count(*)::int as count from public.orders');
             const error = new UserError('Is Supabase mein pehle se ERP ka data hai.');
-            error.code = 'SPARE_IN_USE';
+            error.code = 'ERP_FOUND';
             error.owner = { orders: count };
             throw error;
           }
@@ -383,7 +330,7 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
         } finally {
           await remote.end().catch(() => {});
         }
-        if (replace === true) await saveRemoteBefore(settings);
+        if (join === true) await saveRemoteBefore(settings);
         const previous = config.spareUrl;
         config.spareUrl = toUrl(settings);
         try { return { ...await feedSpare(progress, true), project: projectName(settings) }; } catch (error) {
@@ -395,28 +342,28 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
     },
     /**
      * The spare becomes the online database and the old one the spare. The person then changes
-     * the two values in Hostinger; this only prepares the spare and follows it from now on.
+     * the two values in Hostinger; this only prepares the spare and works with it from now on.
      */
     async useSpare() {
-      if (!config.spareUrl || !config.mode) throw new UserError('Koi spare Supabase jura hua nahi hai.');
+      if (!config.spareUrl) throw new UserError('Koi spare Supabase jura hua nahi hai.');
       return exclusive('Spare Supabase par jana', async (progress) => {
-        if (config.mode === 'copy') await followOnline(progress).catch(() => {});
+        // If the online database can still be reached, take the website's last orders from it.
+        const complete = await meetOnline(progress).then(() => true, () => false);
         await feedSpare(progress);
         const spare = parseConnection(config.spareUrl);
         await together(spare, async (local, remote) => {
-          await rememberAll(remote, local, 'online');
+          await rememberEqual(local, remote);
           // What the old project holds is compared row by row when it can be reached again.
           await forget(local, 'spare');
         }, { readOnlyRemote: true });
         const { spareUrl, spareSeen } = config;
         Object.assign(config, {
-          mode: 'copy', onlineUrl: spareUrl, onlineSeen: spareSeen, onlineAt: new Date().toISOString(),
+          onlineUrl: spareUrl, onlineSeen: spareSeen, onlineAt: new Date().toISOString(),
           spareUrl: config.onlineUrl, spareSeen: config.onlineSeen, spareAt: undefined,
         });
         Object.assign(status, { online: { ok: true }, spare: null });
-        nextRun.copy = Date.now() + COPY_EVERY;
         saveConfig(config);
-        return { project: projectName(spare) };
+        return { complete, project: projectName(spare) };
       });
     },
     async backupNow() {
@@ -448,12 +395,12 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
   }
 
   const DAY = 24 * 60 * 60 * 1000;
-  const copyLate = () => config.mode === 'copy' && (!config.onlineAt || Date.now() - Date.parse(config.onlineAt) > DAY);
-  const backupLate = () => config.ready && config.mode !== 'copy' && (!config.lastBackupAt || Date.now() - Date.parse(config.lastBackupAt) > DAY);
+  const onlineLate = () => Boolean(config.onlineUrl) && (!config.onlineAt || Date.now() - Date.parse(config.onlineAt) > DAY);
+  const backupLate = () => config.ready && !config.onlineUrl && (!config.lastBackupAt || Date.now() - Date.parse(config.lastBackupAt) > DAY);
 
   const router = express.Router();
   // Pages inside the ERP may ask this from another office computer; it carries no detail.
-  router.get('/notice', (_req, res) => res.json({ backupLate: backupLate(), copyLate: copyLate(), mode: config.mode || '' }));
+  router.get('/notice', (_req, res) => res.json({ backupLate: backupLate(), onlineLate: onlineLate() }));
   router.get('/qr', async (req, res) => {
     const size = Math.min(600, Math.max(40, parseInt(req.query.size, 10) || 88));
     try {
@@ -470,24 +417,33 @@ function createControl({ config, pool, onDataReplaced, stop, reopen }) {
     return res.status(403).type('text').send('Yeh page sirf ERP wale computer par khulta hai.');
   });
   router.get('/', (_req, res) => res.sendFile(path.join(ROOT, 'public', 'index.html')));
-  router.get('/api/status', (_req, res) => res.json({
-    ready: config.ready,
-    job,
-    lan: { on: config.lan, allowed: lanAllowed, port: config.port, addresses: officeAddresses() },
-    backup: {
-      connected: Boolean(config.backupUrl),
-      host: config.backupUrl ? projectName(parseConnection(config.backupUrl)) : '',
-      lastAt: config.lastBackupAt || null,
-      last: status.cloud,
-      late: backupLate(),
-    },
-    mode: config.mode || '',
-    online: { host: config.onlineUrl ? projectName(parseConnection(config.onlineUrl)) : '', lastAt: config.onlineAt || null, last: status.online, late: copyLate() },
-    spare: { connected: Boolean(config.spareUrl), host: config.spareUrl ? projectName(parseConnection(config.spareUrl)) : '', lastAt: config.spareAt || null, last: status.spare },
-    files: listFiles(),
-    folder: FILES,
-    fileError: status.file?.ok === false ? status.file.error : '',
-  }));
+  router.get('/api/status', async (_req, res) => {
+    const { rows: conflicts } = await pool.query('select at, table_name as "table", id, columns from erp_local.sync_conflicts order by at desc limit 20').catch(() => ({ rows: [] }));
+    res.json({
+      ready: config.ready,
+      job,
+      lan: { on: config.lan, allowed: lanAllowed, port: config.port, addresses: officeAddresses() },
+      backup: {
+        connected: Boolean(config.backupUrl),
+        host: config.backupUrl ? projectName(parseConnection(config.backupUrl)) : '',
+        lastAt: config.lastBackupAt || null,
+        last: status.cloud,
+        late: backupLate(),
+      },
+      online: {
+        connected: Boolean(config.onlineUrl),
+        host: config.onlineUrl ? projectName(parseConnection(config.onlineUrl)) : '',
+        lastAt: config.onlineAt || null,
+        last: status.online,
+        late: onlineLate(),
+        conflicts,
+      },
+      spare: { connected: Boolean(config.spareUrl), host: config.spareUrl ? projectName(parseConnection(config.spareUrl)) : '', lastAt: config.spareAt || null, last: status.spare },
+      files: listFiles(),
+      folder: FILES,
+      fileError: status.file?.ok === false ? status.file.error : '',
+    });
+  });
   router.post('/api/:action', express.json(), async (req, res) => {
     // A page on another site cannot send this header without permission.
     if (req.get('x-erp-local') !== '1') return res.status(403).json({ error: 'Not allowed' });

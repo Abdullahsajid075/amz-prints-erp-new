@@ -77,6 +77,8 @@ async function main() {
     // The ERP API reads these when it is loaded, so they are set first.
     process.env.SUPABASE_URL = `http://127.0.0.1:${bridgePort}`;
     process.env.SUPABASE_API_KEY = rest.key;
+    // Order numbers made here end in DEX, online ones in ONL, so the two never meet.
+    process.env.ERP_LOCAL_POSTGREST = '1';
     // Without this the API would accept its published first password.
     process.env.DEFAULT_ADMIN_PASSWORD = config.recoveryPassword;
     // Photos come from this computer's own database; no need for a second copy of them.
@@ -98,12 +100,6 @@ async function main() {
     site.use((req, res, next) => {
       if (config.ready) return next();
       return req.path === '/api' ? res.status(503).json({ message: 'Pehle ERP ka setup mukammal karein.' }) : res.redirect('/local/');
-    });
-    // While this computer only follows the online ERP, an entry made here would be lost at the next copy.
-    site.use('/api', (req, res, next) => {
-      const method = String(req.query._method || req.method).toUpperCase();
-      if (config.mode !== 'copy' || method === 'GET' || /^\/auth\/login\/?$/.test(String(req.query.path))) return next();
-      return res.json({ _status: 423, message: 'Yeh online ERP ki copy hai, yahan entry nahi hoti. Online ERP band ho to "Setup aur Backup" se is computer par kaam shuru karein.' });
     });
     site.all('/api', api);
     const page = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8')

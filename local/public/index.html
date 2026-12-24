@@ -46,11 +46,17 @@
   </section>
 
   <section id="onlineBox" hidden>
-    <h2 id="onlineTitle">Online ERP</h2>
+    <h2>Online ERP aur website</h2>
     <p id="onlineState"></p>
-    <button id="copyNow" class="plain">Abhi taaza copy layein</button>
-    <button id="startStandin">Online band hai: is computer par kaam shuru karein</button>
-    <button id="endStandin">Online ERP par wapas jayein</button>
+    <p id="conflicts" class="soft" hidden></p>
+    <button id="onlineNow" class="plain">Abhi milayein</button>
+    <details id="linkBox"><summary>Online wala Supabase jorein</summary>
+      <form data-action="linkOnline">
+        <p class="soft">Is computer ka data wahan jata hai, aur website ke orders wahan se yahan aate hain. Khali project mein pehle saara data shift hota hai. Purane Supabase mein kuch nahi badalta.</p>
+        <div class="slot"></div>
+        <button>Jorein</button>
+      </form>
+    </details>
     <details id="hostinger"><summary>Hostinger mein kya likhna hai</summary>
       <ol>
         <li>Hostinger mein <b>api.amzprints.com</b> ki Node.js app kholein, phir <b>Environment variables</b>.</li>
@@ -67,7 +73,7 @@
     <button id="useSpare">Online ERP ko spare par le jayein</button>
     <details id="spareForm"><summary>Spare Supabase jorein</summary>
       <form data-action="setSpare">
-        <p class="soft">Doosra project jis mein online ERP ki copy har 15 minute baad jati hai. Khali project, ya purana ERP wala.</p>
+        <p class="soft">Doosra project jis mein is computer ki copy har 15 minute baad jati hai, taake asal online project band ho to website wahan se chal sake. Khali project, ya purana ERP wala.</p>
         <div class="slot"></div>
         <button>Spare jorein</button>
       </form>
@@ -102,24 +108,6 @@
         <label for="newpass">Admin ka naya password (username: admin)</label>
         <input id="newpass" name="password" type="password" minlength="8" autocomplete="new-password" required>
         <button>Khali ERP shuru karein</button>
-      </form>
-    </details>
-  </section>
-
-  <section id="shiftBox" hidden>
-    <h2>Online ERP aur website ko naye Supabase par shift karna</h2>
-    <p class="soft">Is computer ka saara ERP data naye Supabase project mein jata hai, aur online ERP phir wahan se chalta hai. Project khali hona chahiye. Purane Supabase mein kuch nahi badalta. Us ke baad entries online ERP mein hoti hain, aur yeh computer us ki copy rakhta hai.</p>
-    <details><summary>Naye Supabase par shift karein</summary>
-      <form data-action="shiftOnline">
-        <div class="slot"></div>
-        <button>Data shift karein</button>
-      </form>
-    </details>
-    <details><summary>Shift pehle ho chuka hai: is computer ko online ERP se jorein</summary>
-      <form data-action="followOnline" data-replace>
-        <p class="soft">Yeh computer phir online ERP ki copy rakhta hai, aur online band hone par us ki jagah kaam karta hai.</p>
-        <div class="slot"></div>
-        <button>Online ERP se jorein</button>
       </form>
     </details>
   </section>
@@ -174,30 +162,25 @@ async function refresh() {
   $('backupBox').hidden = !ready;
   if (ready && !$('emptyBox').hidden) $('importBox').open = false;
   $('emptyBox').hidden = ready;
-  const { mode, online, spare } = state;
-  $('shiftBox').hidden = !ready || Boolean(mode);
-  $('dataBox').hidden = Boolean(mode);
-  $('onlineBox').hidden = $('spareBox').hidden = !mode;
-  if (mode) {
-    const copy = mode === 'copy';
-    const lastCopy = online.lastAt ? when(online.lastAt) : 'abhi nahi hui';
-    $('onlineTitle').textContent = copy ? 'Yeh computer online ERP ki copy hai' : 'Yeh computer online ERP ki jagah chal raha hai';
-    $('onlineState').className = copy && online.last?.ok !== false ? 'good' : 'bad';
-    $('onlineState').textContent = !copy ? `Is waqt entries yahan karein, online ERP mein nahi. Online theek ho jaye to neeche ka button dabayein, yahan ka naya kaam online chala jayega. Online se aakhri copy: ${lastCopy}.`
-      : online.last?.ok === false ? `Online se copy nahi aa saki: ${online.last.error} Aakhri copy: ${lastCopy}.`
-        : `Entries online ERP mein karein. Yahan har 15 minute baad copy aati hai. Aakhri copy: ${lastCopy}.`;
-    $('copyNow').hidden = $('startStandin').hidden = !copy;
-    $('endStandin').hidden = copy;
-    $('newUrl').textContent = `https://${online.host}.supabase.co`;
-    $('newKey').href = `https://supabase.com/dashboard/project/${encodeURIComponent(online.host)}/settings/api-keys`;
-    $('spareState').className = spare.last?.ok === false ? 'bad' : spare.connected ? 'good' : '';
-    $('spareState').textContent = !spare.connected ? 'Abhi koi spare jura hua nahi.'
-      : spare.last?.ok === false ? `Spare (${spare.host}) par copy nahi ja saki: ${spare.last.error}`
-        : `Spare: ${spare.host}. Aakhri copy: ${spare.lastAt ? when(spare.lastAt) : 'abhi nahi hui'}.`;
-    $('useSpare').hidden = !spare.connected;
-    $('spareForm').hidden = !copy;
-    $('spareForm').querySelector('summary').textContent = spare.connected ? 'Spare badlein ya dobara jorein' : 'Spare Supabase jorein';
-  }
+  const { online, spare } = state;
+  $('onlineBox').hidden = !ready;
+  $('spareBox').hidden = !ready || !online.connected;
+  $('onlineNow').hidden = $('hostinger').hidden = !online.connected;
+  $('linkBox').querySelector('summary').textContent = online.connected ? 'Online wala Supabase badlein' : 'Online wala Supabase jorein';
+  $('onlineState').className = !online.connected ? '' : online.late || online.last?.ok === false ? 'bad' : 'good';
+  $('onlineState').textContent = !online.connected ? 'Abhi yeh computer online ERP se jura hua nahi. Yahan ki entries website tak nahi jatin.'
+    : online.last?.ok === false ? `Online se rabta nahi ho saka: ${online.last.error} Yahan kaam chalta rahega, baad mein khud mil jayega. Aakhri dafa: ${online.lastAt ? when(online.lastAt) : 'abhi nahi'}.`
+      : `Jura hua hai (${online.host}). Har 2 minute baad khud milta hai. Aakhri dafa: ${online.lastAt ? when(online.lastAt) : 'abhi nahi'}.`;
+  $('conflicts').hidden = !online.conflicts.length;
+  $('conflicts').textContent = online.conflicts.length ? `Yeh records dono jagah ek sath badle the, is computer wali baat rakhi gayi: ${online.conflicts.slice(0, 5).map((c) => `${c.table} ${c.id} (${c.columns.join(', ')})`).join('; ')}.` : '';
+  $('newUrl').textContent = `https://${online.host}.supabase.co`;
+  $('newKey').href = `https://supabase.com/dashboard/project/${encodeURIComponent(online.host)}/settings/api-keys`;
+  $('spareState').className = spare.last?.ok === false ? 'bad' : spare.connected ? 'good' : '';
+  $('spareState').textContent = !spare.connected ? 'Abhi koi spare jura hua nahi.'
+    : spare.last?.ok === false ? `Spare (${spare.host}) par copy nahi ja saki: ${spare.last.error}`
+      : `Spare: ${spare.host}. Aakhri copy: ${spare.lastAt ? when(spare.lastAt) : 'abhi nahi hui'}.`;
+  $('useSpare').hidden = !spare.connected;
+  $('spareForm').querySelector('summary').textContent = spare.connected ? 'Spare badlein ya dobara jorein' : 'Spare Supabase jorein';
   $('fileBox').hidden = !files.length;
   $('dataTitle').textContent = ready ? 'Data dobara lana ya backup wapas lana' : 'ERP ka data kahan se lana hai?';
   $('dataNote').textContent = ready ? 'Is se is computer ka mojooda data badal jata hai. Pehle us ki ek file khud ban jati hai.' : 'Ek tareeqa chunein.';
@@ -230,15 +213,19 @@ document.querySelectorAll('form').forEach((form) => form.addEventListener('submi
   try {
     let answer;
     try { answer = await call(action, body); } catch (error) {
-      if (error.code === 'SPARE_IN_USE' && confirm(`Is Supabase mein pehle se ERP ka data hai (${error.owner.orders} orders). Us ki file is computer par rakh kar usay online ERP ki copy se badal dein?`)) {
-        answer = await call(action, { ...body, replace: true });
+      if (error.code === 'ERP_FOUND') {
+        const question = action === 'setSpare'
+          ? `Is Supabase mein pehle se ERP ka data hai (${error.owner.orders} orders). Us ki file is computer par rakh kar usay is computer ki copy se badal dein?`
+          : `Is Supabase mein pehle se ERP ka data hai (${error.owner.orders} orders). Dono jagah ke records mila dein? Jahan farq ho, is computer wala rakha jayega. Pehle dono ki file yahan ban jayegi.`;
+        if (!confirm(question)) throw error;
+        answer = await call(action, { ...body, join: true });
       } else if (error.code !== 'OTHER_BACKUP' || !confirm(`Is Supabase mein "${error.owner.computer}" ka backup hai (${when(error.owner.last_backup_at)}). Usay is computer ke data se badal dein?`)) throw error;
       else answer = await call(action, { ...body, takeOver: true });
     }
     form.reset();
     if (answer.counts) {
-      show(action === 'shiftOnline' ? 'Data naye Supabase mein pohanch gaya. Ab neeche wali do values Hostinger mein badlein. Ginti yeh hai:' : 'Data aa gaya. Ginti yeh hai:', true);
-      if (action === 'shiftOnline') {
+      show(action === 'linkOnline' ? 'Data naye Supabase mein pohanch gaya. Ab neeche wali do values Hostinger mein badlein. Ginti yeh hai:' : 'Data aa gaya. Ginti yeh hai:', true);
+      if (action === 'linkOnline') {
         $('hostinger').open = true;
       }
       const table = document.createElement('table');
@@ -257,22 +244,18 @@ const press = (id, question, done, action = id) => {
     try { show(done(await call(action)), true); } catch (error) { show(error.message); }
   };
 };
-press('copyNow', '', (a) => `Copy taaza ho gayi. ${a.sent} badle hue records aaye.`);
-press('startStandin', 'Is ke baad sab entries isi computer par hongi, aur online ERP mein koi entry na kare. Theek hai?',
-  (a) => (a.fresh ? 'Ab yahan kaam karein. Online ka bilkul taaza data aa gaya hai.' : `Ab yahan kaam karein. Data ${a.lastAt ? when(a.lastAt) : 'pichli copy'} tak ka hai, us ke baad ki online entries yahan nahi hain.`));
-press('useSpare', 'Spare ab online ERP ka asal database banega. Phir Hostinger mein do values badalni hongi. Theek hai?',
-  () => { $('hostinger').open = true; return 'Spare tayyar hai. Ab "Hostinger mein kya likhna hai" wali do values badlein. Us se pehle online koi entry na karein.'; });
-$('endStandin').onclick = async () => {
-  if (!confirm('Is computer ka naya kaam online ERP mein chala jayega. Theek hai?')) return;
+press('useSpare', 'Spare ab website aur online ERP ka database banega. Phir Hostinger mein do values badalni hongi. Theek hai?', (a) => {
+  $('hostinger').open = true;
+  return `Spare tayyar hai. Ab "Hostinger mein kya likhna hai" wali do values badlein.${a.complete ? '' : ' Dhyan dein: purana online project nahi khula, is liye website ke bilkul aakhri orders shayad yahan na hon.'}`;
+});
+$('onlineNow').onclick = async () => {
   try {
-    try { await call('endStandin'); } catch (error) {
-      if (error.code !== 'BOTH_CHANGED') throw error;
-      const answer = prompt('Is dauran online ERP mein bhi entries hui hain. Dono mil nahi sakte, ek rakhna hai (doosre ki file mehfooz rahegi).\nIs computer ka data rakhna ho to COMPUTER likhein, online ka rakhna ho to ONLINE likhein.');
-      const keep = { COMPUTER: 'local', ONLINE: 'online' }[String(answer || '').trim().toUpperCase()];
-      if (!keep) return show('Kuch nahi badla. Yeh computer abhi bhi online ki jagah chal raha hai.');
-      await call('endStandin', { keep });
+    let a;
+    try { a = await call('onlineNow'); } catch (error) {
+      if (error.code !== 'MANY_DELETED' || !confirm(`${error.message}\n\nKya yeh records waqai mitane hain?`)) throw error;
+      a = await call('onlineNow', { allowDeletes: true });
     }
-    show('Ho gaya. Ab entries online ERP mein karein.', true);
+    show(`Mil gaya. ${a.toOnline} records online gaye, ${a.toOffice} yahan aaye.`, true);
   } catch (error) { show(error.message); }
 };
 $('lanButton').onclick = () => call('setLan', { on: !state.lan.on }).then(() => { show('Ho gaya. Windows poochay to "Private networks" par Allow dabayein.', true); setTimeout(refresh, 1500); }, (e) => show(e.message));
