@@ -25,7 +25,7 @@ export {
   DEFAULT_WHATSAPP_TEMPLATES,
   DEFAULT_EMAIL_SUBJECTS,
 };
-export { openWhatsAppChat, buildWhatsAppAppUrl, normalizeWhatsAppPhone, openBlankWhatsAppTab } from './whatsappChannel';
+export { openWhatsAppChat, buildWhatsAppAppUrl, normalizeWhatsAppPhone, openBlankWhatsAppTab, resetWhatsAppChoice } from './whatsappChannel';
 export { sendTestEmail } from './emailChannel';
 export { printPaymentSlip } from './paymentSlip';
 

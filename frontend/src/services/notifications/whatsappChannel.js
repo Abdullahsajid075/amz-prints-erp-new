@@ -1,9 +1,31 @@
 /**
  * WhatsApp channel — opens Desktop / Mobile app chat (not web.whatsapp.com).
  * Opens ONCE only (duplicate open was pasting the message twice).
+ *
+ * Computers go straight to the app with no browser page. A web page cannot see
+ * whether the app is installed, so each computer is asked once if it opened; "No"
+ * switches it to the browser page. Phones always use the web link, which opens the app.
  */
 
+import { toast } from 'sonner';
 import { registerChannel } from './channels';
+import { MAX_APP_URL, isPhoneOrTablet, readWhatsAppChoice, saveWhatsAppChoice } from '@/utils/whatsappLaunch';
+
+const TOAST_ID = 'whatsapp-open';
+const APP_WAIT_MS = 2500;
+
+function deviceStorage() {
+  try { return window.localStorage; } catch { return null; }
+}
+
+function opensAppDirectly() {
+  return !isPhoneOrTablet(navigator) && readWhatsAppChoice(deviceStorage()) !== 'browser';
+}
+
+/** Forget this computer's answer, so the next message tries the app and asks again. */
+export function resetWhatsAppChoice() {
+  saveWhatsAppChoice(deviceStorage(), '');
+}
 
 export function normalizeWhatsAppPhone(phone) {
   let digits = String(phone || '').replace(/\D/g, '');
@@ -34,9 +56,12 @@ export function buildWhatsAppAppUrl(phone, text) {
   };
 }
 
-/** Call synchronously inside a click handler so the tab survives later awaits. */
+/**
+ * Call synchronously inside a click handler so the tab survives later awaits.
+ * Returns null when no tab is needed because the app opens directly.
+ */
 export function openBlankWhatsAppTab() {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined' || opensAppDirectly()) return null;
   try {
     const w = window.open('about:blank', '_blank');
     if (w && !w.closed) return w;
@@ -71,6 +96,58 @@ function navigateWindow(win, href) {
   }
 }
 
+let launchFrame = null;
+let launchTimer = 0;
+
+function openInBrowser(urls) {
+  window.open(urls.deepLink, '_blank');
+}
+
+/** Launch the installed app from a hidden frame: no tab opens and the ERP page stays put. */
+function launchApp(urls) {
+  let leftPage = false;
+  const onBlur = () => { leftPage = true; };
+  window.addEventListener('blur', onBlur, { once: true });
+
+  launchFrame?.remove();
+  launchFrame = document.createElement('iframe');
+  launchFrame.hidden = true;
+  launchFrame.src = urls.app;
+  document.body.appendChild(launchFrame);
+
+  clearTimeout(launchTimer);
+  launchTimer = setTimeout(() => {
+    window.removeEventListener('blur', onBlur);
+    if (readWhatsAppChoice(deviceStorage()) !== 'app') {
+      toast('Did WhatsApp open?', {
+        id: TOAST_ID,
+        description: 'Asked once on this computer.',
+        duration: Infinity,
+        action: { label: 'Yes', onClick: () => saveWhatsAppChoice(deviceStorage(), 'app') },
+        cancel: {
+          label: 'No, use browser',
+          onClick: () => {
+            saveWhatsAppChoice(deviceStorage(), 'browser');
+            openInBrowser(urls);
+          },
+        },
+      });
+    } else if (!leftPage && document.hasFocus()) {
+      toast.error('WhatsApp did not open', {
+        id: TOAST_ID,
+        duration: 20000,
+        action: {
+          label: 'Open in browser',
+          onClick: () => {
+            resetWhatsAppChoice();
+            openInBrowser(urls);
+          },
+        },
+      });
+    }
+  }, APP_WAIT_MS);
+}
+
 /**
  * Open customer chat in WhatsApp Desktop (if installed) or Mobile app.
  * User only needs to tap Send.
@@ -88,6 +165,13 @@ export function openWhatsAppChat(phone, text, opts = {}) {
   }
 
   if (opts.copy === true) copyText(text);
+
+  const direct = opensAppDirectly();
+  if (direct && urls.app.length <= MAX_APP_URL) {
+    if (opts.pendingWindow && !opts.pendingWindow.closed) opts.pendingWindow.close();
+    launchApp(urls);
+    return { ok: true, phone: urls.phone, channel: 'whatsapp' };
+  }
 
   if (opts.pendingWindow && !opts.pendingWindow.closed) {
     if (navigateWindow(opts.pendingWindow, urls.deepLink) || navigateWindow(opts.pendingWindow, urls.waMe)) {
@@ -111,6 +195,17 @@ export function openWhatsAppChat(phone, text, opts = {}) {
     }
   } catch {
     /* ignore */
+  }
+
+  if (direct) {
+    // Popup blocked: a fresh click may open it, and the ERP page is not replaced.
+    // Shown after the caller's own toast, which would otherwise cover the button.
+    setTimeout(() => toast('Message is ready', {
+      id: TOAST_ID,
+      duration: 20000,
+      action: { label: 'Open WhatsApp', onClick: () => openInBrowser(urls) },
+    }), 300);
+    return { ok: true, phone: urls.phone, channel: 'whatsapp', weak: true };
   }
 
   try {
