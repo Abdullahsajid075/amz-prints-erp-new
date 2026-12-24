@@ -1,3 +1,4 @@
+import { todayKey as pakistanDay } from '@/utils/today';
 import { isOpenBookingOrder } from '@/utils/purchaseNeeds';
 
 export function dateOnly(value) {
@@ -7,7 +8,7 @@ export function dateOnly(value) {
   if (m) return m[1];
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toISOString().slice(0, 10);
+  return pakistanDay(d);
 }
 
 export function todayKey(now = new Date()) {

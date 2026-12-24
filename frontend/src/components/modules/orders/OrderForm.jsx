@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -129,7 +130,7 @@ const OrderForm = () => {
         const s = String(d);
         if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
         try {
-          return new Date(d).toISOString().slice(0, 10);
+          return todayKey(new Date(d));
         } catch {
           return '';
         }
@@ -1001,7 +1002,7 @@ const OrderForm = () => {
           </CardContent>
         </Card>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <Button
             type="submit"
             style={{ backgroundColor: accent }}

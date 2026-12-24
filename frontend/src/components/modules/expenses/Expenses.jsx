@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -39,7 +40,7 @@ const CATEGORIES = [
 const PAYMENT_METHODS = ['Cash', 'Bank Transfer', 'Card', 'UPI', 'Cheque'];
 
 const emptyExpense = {
-  date: new Date().toISOString().split('T')[0],
+  get date() { return todayKey(); },
   category: 'Office',
   description: '',
   amount: 0,
@@ -103,7 +104,7 @@ const Expenses = () => {
       const now = new Date();
       return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
     }).reduce((s, e) => s + (e.amount || 0), 0),
-    today: approvedList.filter(e => e.date === new Date().toISOString().split('T')[0])
+    today: approvedList.filter(e => e.date === todayKey())
       .reduce((s, e) => s + (e.amount || 0), 0),
     count: approvedList.length,
     pendingCount: pendingList.length,

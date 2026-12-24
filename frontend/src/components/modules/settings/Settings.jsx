@@ -230,7 +230,7 @@ const Settings = () => {
       setHrEmployees(Array.isArray(empRes.data) ? empRes.data : []);
     } catch (err) {
       console.error(err);
-      toast.error('Failed to load users');
+      toast.error(err.response?.data?.message || 'Failed to load users');
     } finally {
       setUsersLoading(false);
     }

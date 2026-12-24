@@ -75,6 +75,7 @@ export function CancelPaymentDialog({ payment, onClose, onDone }) {
 /** Old invoices whose orders show a different paid amount. Nothing changes until an administrator confirms. */
 export function PaymentMismatches({ onDone }) {
   const [rows, setRows] = useState([]);
+  const [doubled, setDoubled] = useState([]);
   const [current, setCurrent] = useState(null);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -83,7 +84,9 @@ export function PaymentMismatches({ onDone }) {
   const load = useCallback(async () => {
     try {
       const { data } = await paymentsAPI.getMismatches();
-      setRows(Array.isArray(data) ? data : []);
+      const list = Array.isArray(data) ? data : [];
+      setRows(list.filter((row) => row.kind !== 'previous'));
+      setDoubled(list.filter((row) => row.kind === 'previous'));
     } catch (error) {
       console.error('payment differences', error);
       toast.error(messageOf(error, 'Payment differences could not be checked'));
@@ -108,8 +111,11 @@ export function PaymentMismatches({ onDone }) {
     }
   };
 
-  if (!rows.length) return null;
+  const doubleList = doubled.length > 0 && <DoubleBalances rows={doubled} onDone={() => { load(); onDone(); }} />;
+  if (!rows.length) return doubleList || null;
   return (
+    <>
+    {doubleList}
     <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 space-y-2" data-testid="payment-mismatches">
       <h2 className="font-semibold text-rose-900">Order and invoice payments that differ ({rows.length})</h2>
       <p className="text-xs text-rose-800">Check your receipts and enter the correct paid amount. Nothing changes by itself.</p>
@@ -155,6 +161,45 @@ export function PaymentMismatches({ onDone }) {
           <Input id="correct-amount" type="number" min="0" max={current?.invoiceTotal} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
         </div>
       </CorrectionDialog>
+    </div>
+    </>
+  );
+}
+
+/** Invoices that carry an older balance which is also still open on its own bill. */
+function DoubleBalances({ rows, onDone }) {
+  const [busy, setBusy] = useState('');
+  const fix = async (row) => {
+    if (!window.confirm(`Take ${formatCurrency(row.counted)} old balance off ${row.invoiceNumber}? The same money stays due on ${row.otherBills.join(', ')}.`)) return;
+    setBusy(row.invoiceId);
+    try {
+      await invoicesAPI.update(row.invoiceId, { previousBalance: row.previousBalance - row.counted });
+      toast.success(`${row.invoiceNumber} corrected`);
+      onDone();
+    } catch (error) {
+      toast.error(messageOf(error, 'Correction could not be saved'));
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2" data-testid="double-balances">
+      <h2 className="font-semibold text-amber-900">Old balance counted twice ({rows.length})</h2>
+      <p className="text-xs text-amber-800">These invoices include an older balance that is still open on its own bill, so the customer looks like they owe it twice. Correct them from the top.</p>
+      <div className="space-y-2 max-h-80 overflow-y-auto">
+        {rows.map((row) => (
+          <div key={row.invoiceId} className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-white rounded-xl border px-3 py-2 text-sm">
+            <div className="flex-1 min-w-[180px]">
+              <p className="font-semibold">{row.customerName || 'Customer'}</p>
+              <p className="text-xs text-slate-500">
+                <Link className="underline" to={`/invoices/${row.invoiceId}`}>{row.invoiceNumber}</Link> · {formatDate(row.date)} · Also on {row.otherBills.join(', ')}
+              </p>
+            </div>
+            <span>Counted twice <strong>{formatCurrency(row.counted)}</strong></span>
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => fix(row)}>{busy === row.invoiceId ? 'Saving…' : 'Correct'}</Button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

@@ -1,12 +1,8 @@
 import { dateKey } from './dashboardFromLists.js';
-
-const pakistanDate = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
-});
+import { todayKey } from './today.js';
 
 export function financeDateRanges(now = new Date()) {
-  const parts = Object.fromEntries(pakistanDate.formatToParts(now).map(({ type, value }) => [type, value]));
-  const today = `${parts.year}-${parts.month}-${parts.day}`;
+  const today = todayKey(now);
   const weekStart = new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
   return {
     week: { from: weekStart, to: today },

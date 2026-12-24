@@ -271,9 +271,9 @@ function mapPurchase(row) {
   };
 }
 
-function mapUser(row, includePassword = false) {
+function mapUser(row) {
   if (!row) return null;
-  const base = {
+  return {
     id: row.id,
     username: row.username || '',
     name: row.name || '',
@@ -283,8 +283,6 @@ function mapUser(row, includePassword = false) {
     employeeId: row.employee_id || '',
     permissions: Array.isArray(row.permissions) ? row.permissions : asArray(row.permissions),
   };
-  if (includePassword) base.password = row.password || '';
-  return base;
 }
 
 function mapToken(t) {

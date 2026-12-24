@@ -1,5 +1,7 @@
 const { supabase } = require('../db');
 const { cachedRead, clearCache } = require('./memoCache');
+const { issueToken, readToken } = require('./signedToken');
+const { checkStaffPassword, hashStaffPassword, isHashed } = require('./staffPassword');
 
 function normalizePermissions(raw) {
   if (Array.isArray(raw)) {
@@ -37,11 +39,10 @@ function isActiveUser(user) {
 }
 
 function makeToken(user) {
-  const payload = {
+  return issueToken('staff', {
     id: String(user.id || user.username || user.email),
     exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
-  };
-  return Buffer.from(JSON.stringify(payload)).toString('base64url');
+  });
 }
 
 async function loadSessionUsers() {
@@ -56,14 +57,8 @@ function clearSessionUserCache() {
 }
 
 async function validateToken(token) {
-  if (!token) return null;
-  let payload;
-  try {
-    payload = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'));
-  } catch {
-    return null;
-  }
-  if (!payload || (payload.exp && Date.now() > payload.exp)) return null;
+  const payload = readToken('staff', token);
+  if (!payload) return null;
   const payloadId = String(payload.id || '').toLowerCase();
 
   // Every request checks the session, so share one short read of the users table.
@@ -78,47 +73,68 @@ async function validateToken(token) {
   }) || null;
 }
 
+const loginNames = (user) => [user.email, user.username, user.name, user.id]
+  .map((v) => String(v || '').trim().toLowerCase())
+  .filter(Boolean);
+
+const FIRST_PASSWORD = 'admin123';
+
+/**
+ * First start of an empty system creates the admin account. After that the
+ * account's own password is the only one, unless the owner sets
+ * DEFAULT_ADMIN_PASSWORD on the server to get back in.
+ */
+async function defaultAdminLogin(users, name, password) {
+  const adminName = String(process.env.DEFAULT_ADMIN_USER || 'admin');
+  const configured = String(process.env.DEFAULT_ADMIN_PASSWORD || '').trim();
+  const recovery = configured === FIRST_PASSWORD ? '' : configured;
+  if (name !== adminName.toLowerCase()) return null;
+  const admin = users.find((u) => [u.username, u.email]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .some((v) => v === 'admin' || v === adminName.toLowerCase()));
+  if (admin) {
+    const allowed = isActiveUser(admin) && await checkStaffPassword(recovery, password);
+    return allowed ? admin : null;
+  }
+  if (users.length || !await checkStaffPassword(recovery || FIRST_PASSWORD, password)) return null;
+  const row = {
+    id: 'user_admin',
+    username: adminName,
+    password: await hashStaffPassword(password),
+    name: 'Admin',
+    role: 'Super Admin',
+    status: 'Active',
+    email: adminName,
+  };
+  const { error } = await supabase.from('users').insert(row);
+  if (error) throw error;
+  clearSessionUserCache();
+  return row;
+}
+
 async function handleLogin(body = {}) {
-  const email = String(body.email || body.username || '').trim().toLowerCase();
+  const name = String(body.email || body.username || '').trim().toLowerCase();
   const password = String(body.password || '').trim();
-  const { data: users, error } = await supabase.from('users').select('*');
+  if (!name || !password || password.length > 256) return { error: 'Invalid credentials.' };
+  const { data, error } = await supabase.from('users').select('*');
   if (error) return { error: error.message };
+  const users = data || [];
 
-  let user = (users || []).find((u) => {
-    if (!isActiveUser(u)) return false;
-    const identifiers = [u.email, u.username, u.name, u.id]
-      .map((v) => String(v || '').trim().toLowerCase())
-      .filter(Boolean);
-    return identifiers.includes(email) && String(u.password || '').trim() === password;
-  });
-
-  if (!user) {
-    // Ensure default admin exists (same as GAS)
-    const adminUser = process.env.DEFAULT_ADMIN_USER || 'admin';
-    const adminPass = process.env.DEFAULT_ADMIN_PASSWORD || 'admin123';
-    const existingAdmin = (users || []).find((u) =>
-      [u.username, u.email].map((v) => String(v || '').toLowerCase()).includes('admin')
-    );
-    if (!existingAdmin) {
-      await supabase.from('users').upsert({
-        id: 'user_admin',
-        username: adminUser,
-        password: adminPass,
-        name: 'Admin',
-        role: 'Super Admin',
-        status: 'Active',
-        email: adminUser,
-      });
-      clearSessionUserCache();
-    }
-    if (email === adminUser.toLowerCase() && password === adminPass) {
-      const { data: again } = await supabase.from('users').select('*');
-      user = (again || []).find((u) =>
-        [u.username, u.email].map((v) => String(v || '').toLowerCase()).includes(adminUser.toLowerCase())
-      );
+  let user = null;
+  for (const candidate of users) {
+    if (isActiveUser(candidate) && loginNames(candidate).includes(name)
+      && await checkStaffPassword(candidate.password, password)) {
+      user = candidate;
+      break;
     }
   }
-
+  if (user && !isHashed(user.password)) {
+    // Login still works if this write fails; the next login tries again.
+    const { error: saveError } = await supabase.from('users')
+      .update({ password: await hashStaffPassword(password) }).eq('id', user.id);
+    if (saveError) console.error('password upgrade', saveError.message);
+  }
+  if (!user) user = await defaultAdminLogin(users, name, password);
   if (!user) return { error: 'Invalid credentials.' };
 
   return {

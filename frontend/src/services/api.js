@@ -60,6 +60,7 @@ export const customersAPI = {
   refund: (id, data) => gasRequest('POST', `/customers/${id}/refund`, withToken({ data })),
   block: (id, data) => gasRequest('POST', `/customers/${id}/block`, withToken({ data })),
   unblock: (id) => gasRequest('POST', `/customers/${id}/unblock`, withToken()),
+  setPortalPassword: (id, password) => gasRequest('POST', `/customers/${id}/portal-password`, withToken({ data: { password } })),
   updateStage: (id, stage) => gasRequest('PUT', `/customers/${id}/stage`, withToken({ data: { stage } })),
   setCrm: (id, data) => gasRequest('PUT', `/customers/${id}/crm`, withToken({ data })),
   getNotes: (id) => gasRequest('GET', `/customers/${id}/notes`, withToken()),

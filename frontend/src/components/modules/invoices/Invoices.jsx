@@ -422,7 +422,7 @@ const Invoices = () => {
                       />
                       <div className="min-w-0">
                       <p className="text-[9px] text-gray-500 uppercase tracking-wider font-semibold">Invoice</p>
-                      <h3 className="text-sm font-bold truncate" style={{ color: '#1F2937' }}>{invoice.invoiceNumber}</h3>
+                      <h3 className="text-sm font-bold break-words" style={{ color: '#1F2937' }}>{invoice.invoiceNumber}</h3>
                       {invoiceOrderIds(invoice).length > 0 && (
                         <p className="text-[10px] text-orange-600 truncate">
                           Ord: {invoiceOrderIds(invoice).join(', ')}

@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -41,9 +42,9 @@ const empty = {
   role: 'Staff',
   designation: '',
   department: 'General',
-  joinDate: new Date().toISOString().slice(0, 10),
+  get joinDate() { return todayKey(); },
   endDate: '',
-  validFrom: new Date().toISOString().slice(0, 10),
+  get validFrom() { return todayKey(); },
   validUntil: '',
   salary: '',
   status: 'Active',

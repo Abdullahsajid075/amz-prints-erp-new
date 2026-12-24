@@ -6,7 +6,7 @@ import { ERP_LEGAL_NAME } from '@/utils/erpApps';
 import './InvoiceRedesign.css';
 
 export default function InvoiceRedesign({
-  invoice, company, items, linkedOrders, balance, terms, showStamp, showSignature, showQR, verifyUrl, websiteUrl,
+  invoice, company, items, linkedOrders, balance, otherDue = 0, terms, showStamp, showSignature, showQR, verifyUrl, websiteUrl,
 }) {
   const paid = /^paid$/i.test(String(invoice.status || '')) && balance <= 0;
   const row = (label, amount, className = '') => (
@@ -49,6 +49,8 @@ export default function InvoiceRedesign({
               {row('Grand Total', Number(invoice.totalAmount || 0) + Number(invoice.previousBalance || 0), 'grand invoice-reference-grand')}
               {row('Paid Amount', invoice.paidAmount || 0)}
               {row('Balance Due', balance, `due invoice-reference-due ${paid ? 'is-settled' : ''}`)}
+              {otherDue > 0.009 && row('Balance on other bills', otherDue, 'other-due')}
+              {otherDue > 0.009 && row('Total Account Balance', balance + otherDue, 'account-due')}
             </div>
             {(paid || showStamp || showSignature) && (
               <div className="auth-zone">

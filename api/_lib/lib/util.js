@@ -2,8 +2,13 @@ function id(prefix = 'row') {
   return `${prefix}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 }
 
+const pakistanDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+/** Business date in Pakistan. The server clock is UTC, five hours behind. */
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  return pakistanDate.format(new Date());
 }
 
 function dateKey(raw) {
@@ -26,7 +31,7 @@ function dateKey(raw) {
 }
 
 function nowTime() {
-  return new Date().toLocaleTimeString('en-GB', { hour12: false });
+  return new Date().toLocaleTimeString('en-GB', { hour12: false, timeZone: 'Asia/Karachi' });
 }
 
 function num(v, fallback = 0) {

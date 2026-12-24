@@ -1,4 +1,5 @@
 import { cashTotals } from './paymentRows.js';
+import { todayKey } from './today.js';
 
 function num(v) {
   const n = Number(v);
@@ -20,7 +21,7 @@ export function dateKey(raw) {
     return `${y}-${String(b).padStart(2, '0')}-${String(a).padStart(2, '0')}`;
   }
   const d = new Date(s);
-  if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+  if (!Number.isNaN(d.getTime())) return todayKey(d);
   return '';
 }
 
@@ -39,6 +40,11 @@ function isQuotation(row) {
 
 function isCancelled(status) {
   return /cancel|void/i.test(String(status || ''));
+}
+
+/** "Ready for Delivery" is still waiting, so it must not count as delivered. */
+function delivered(status) {
+  return /^(delivered|complete|completed|closed)\b/i.test(String(status || '').trim());
 }
 
 function expenseApproved(row) {
@@ -125,9 +131,9 @@ export function buildDashboardFromLists({
 
   const designingOrders = realOrders.filter((o) => /design|proof/i.test(String(o.status || ''))).length;
   const printingOrders = realOrders.filter((o) => /print|finish|pack/i.test(String(o.status || ''))).length;
-  const readyOrders = realOrders.filter((o) => /^ready$/i.test(String(o.status || ''))).length;
-  const completedOrders = realOrders.filter((o) => /deliver/i.test(String(o.status || ''))).length;
-  const pendingOrders = allDatedOrders.filter((o) => !/deliver/i.test(String(o.status || '')) && !isCancelled(o.status)).length;
+  const readyOrders = realOrders.filter((o) => /^ready/i.test(String(o.status || ''))).length;
+  const completedOrders = realOrders.filter((o) => delivered(o.status)).length;
+  const pendingOrders = allDatedOrders.filter((o) => !delivered(o.status) && !isCancelled(o.status)).length;
 
   const { cashIn, cashOut } = cashTotals(paymentRows);
 
@@ -141,9 +147,9 @@ export function buildDashboardFromLists({
 
   const attention = realOrders
     .filter((o) => {
-      const ready = /^ready$/i.test(String(o.status || ''));
+      const ready = /^ready/i.test(String(o.status || ''));
       const due = dateKey(o.deliveryDate || o.delivery_date);
-      const overdue = due && due < dateKey(new Date().toISOString()) && !/deliver/i.test(String(o.status || ''));
+      const overdue = due && due < todayKey() && !delivered(o.status);
       const unpaid = orderBalance(o) > 0.009;
       return ready || overdue || unpaid;
     })
@@ -159,13 +165,13 @@ export function buildDashboardFromLists({
     .slice(0, 6);
 
   const months = [];
-  const now = new Date();
+  const [year, month] = todayKey().split('-').map(Number);
   for (let i = 5; i >= 0; i -= 1) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const d = new Date(Date.UTC(year, month - 1 - i, 1));
+    const key = d.toISOString().slice(0, 7);
     months.push({
       key,
-      month: d.toLocaleString('en-US', { month: 'short' }),
+      month: d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }),
       sales: 0,
       orders: 0,
       expenses: 0,

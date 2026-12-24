@@ -1,3 +1,4 @@
+import { todayKey } from '@/utils/today';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -26,8 +27,8 @@ import {
 const PIPELINE = [
   { key: 'designingOrders', label: 'Design / Proof', icon: Palette, tint: '#8B5CF6', match: (s) => /design|proof/i.test(s) },
   { key: 'printingOrders', label: 'Production', icon: Printer, tint: '#F59E0B', match: (s) => /print|finish|pack/i.test(s) },
-  { key: 'readyOrders', label: 'Ready', icon: PackageCheck, tint: '#0EA5E9', match: (s) => /^ready$/i.test(s) },
-  { key: 'completedOrders', label: 'Delivered', icon: CheckCircle, tint: '#10B981', match: (s) => /deliver/i.test(s) },
+  { key: 'readyOrders', label: 'Ready', icon: PackageCheck, tint: '#0EA5E9', match: (s) => /^ready/i.test(s) },
+  { key: 'completedOrders', label: 'Delivered', icon: CheckCircle, tint: '#10B981', match: (s) => /^delivered/i.test(s) },
 ];
 
 const QUICK_ACTIONS = [
@@ -214,7 +215,7 @@ const Overview = () => {
       .then((res) => {
         if (cancelled) return;
         const list = Array.isArray(res.data) ? res.data : [];
-        const today = new Date().toISOString().slice(0, 10);
+        const today = todayKey();
         setTaskSummary({
           pending: list.filter((t) => t.status === 'Pending').length,
           progress: list.filter((t) => t.status === 'In Progress').length,

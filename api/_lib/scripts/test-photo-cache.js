@@ -41,7 +41,10 @@ const server = http.createServer((req, res) => {
     // The live table lacks columns the code knows, as has happened before.
     const unknown = table === 'products' && ['image', 'offset_pricing'].find((c) => columns.includes(c));
     if (unknown) return reply(400, { code: '42703', message: `column products.${unknown} does not exist` });
-    const out = req.method === 'DELETE' ? [] : (req.method === 'POST' ? [].concat(body) : match);
+    // Supabase never answers with more than 1000 rows.
+    const from = Number(url.searchParams.get('offset') || 0);
+    const page = match.slice(from, from + Math.min(1000, Number(url.searchParams.get('limit') || 1000)));
+    const out = req.method === 'DELETE' ? [] : (req.method === 'POST' ? [].concat(body) : page);
     return reply(200, columns[0] === '*' ? out : out.map((row) => Object.fromEntries(columns.map((c) => [c, row[c] ?? null]))));
   });
 });
@@ -109,6 +112,17 @@ async function run() {
   // Settings are kept, but a save shows at once.
   await api.call('GET', '/settings');
   assert.equal((await measure(() => api.call('GET', '/public/branding')))[0], 0);
+
+  // Past 1000 products every one still has its photo, so none is hidden from the website.
+  const few = tables.products;
+  tables.products = [...few, ...Array.from({ length: 1200 }, (_, i) => ({ ...product(`q${i}`), images: ['https://x.test/q.png'] }))];
+  api.memory.clearCache();
+  const many = await api.call('GET', '/public/products');
+  assert.equal(many.list.length, 1230);
+  assert.ok(many.list.every((row) => row.image));
+  assert.ok(tables.products.every((row) => row.show_on_website));
+  tables.products = few;
+  api.memory.clearCache();
 
   // Database refuses everything: the shop stays open on the last good list, and the answer is not kept.
   await api.call('GET', '/public/products');
