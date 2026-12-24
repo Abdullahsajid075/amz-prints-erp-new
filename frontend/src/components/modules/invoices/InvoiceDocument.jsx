@@ -29,10 +29,11 @@ const Line = ({ label, amount, className = '', testId }) => (
 
 const quantityText = (quantity) => (Number.isFinite(Number(quantity)) ? Number(quantity).toLocaleString('en-PK') : quantity);
 
-/** The invoice customers receive: on screen, on the shared link, and on A4 paper or PDF. */
+/** The invoice or quotation customers receive: on screen, on the shared link, and on A4 paper or PDF. */
 export default function InvoiceDocument({
-  id, invoice, company = {}, theme = {}, settings = {}, balance = 0, otherDue = 0, verifyUrl = '', websiteUrl = '',
+  id, type = 'invoice', invoice, company = {}, theme = {}, settings = {}, balance = 0, otherDue = 0, verifyUrl = '', websiteUrl = '',
 }) {
+  const quotation = type === 'quotation';
   const template = invoiceTemplate(settings.template);
   const items = invoiceLineItems(invoice);
   const orders = invoiceOrderIds(invoice);
@@ -46,11 +47,11 @@ export default function InvoiceDocument({
   const showQR = settings.showQR !== false;
   const showStamp = settings.showStamp !== false && Boolean(company.stamp);
   const showSignature = settings.showSignature !== false;
-  const showPayment = !cancelled && shouldShowPaymentQr(balance, company);
+  const showPayment = !quotation && !cancelled && shouldShowPaymentQr(balance, company);
   const showVerify = showQR && Boolean(invoice.shareToken);
   const showWebsite = showQR && Boolean(websiteUrl) && paid;
   // The heading is printed already; saved terms often repeat it as their first line.
-  const terms = String(settings.terms || 'Payment due within 30 days. All disputes subject to local jurisdiction.')
+  const terms = String(settings.terms || (quotation ? '' : 'Payment due within 30 days. All disputes subject to local jurisdiction.'))
     .replace(/^\s*terms\s*(&|and)\s*conditions\s*:?\s*\n+/i, '').trim();
 
   const accent = theme.primary || BRAND_ORANGE;
@@ -59,11 +60,14 @@ export default function InvoiceDocument({
   const colors = template === 'minimal' ? undefined : { '--inv-accent': accent, '--inv-on-accent': textColorOn(accent), '--inv-ink': ink };
 
   let headline = { label: 'Balance due', value: formatCurrency(balance), note: invoice.dueDate ? `Due by ${formatDate(invoice.dueDate)}` : '' };
-  if (cancelled) headline = { label: 'Status', value: 'Cancelled', note: 'No payment is due' };
+  if (quotation) {
+    // Terms usually say how long a quotation holds; the default is for terms that do not.
+    headline = { label: 'Total', value: formatCurrency(invoice.totalAmount), note: /\bvalid/i.test(terms) ? '' : 'Valid for 15 days' };
+  } else if (cancelled) headline = { label: 'Status', value: 'Cancelled', note: 'No payment is due' };
   else if (paid) headline = { label: 'Status', value: 'Paid in full', note: 'Thank you' };
 
   return (
-    <article id={id} className="inv-sheet" data-testid="invoice-template" data-template={template} style={colors}>
+    <article id={id} className="inv-sheet" data-testid={quotation ? 'quotation-print' : 'invoice-template'} data-template={template} style={colors}>
       <div className="inv-masthead">
         <div className="inv-brand">
           {company.logo
@@ -80,22 +84,22 @@ export default function InvoiceDocument({
           </div>
         </div>
         <div className="inv-title">
-          <h1>Invoice</h1>
+          <h1>{quotation ? 'Quotation' : 'Invoice'}</h1>
           <p className="inv-number">{number}</p>
         </div>
       </div>
 
       <section className="inv-facts" aria-label="Billing details">
         <div className="inv-billto">
-          <p className="inv-label">Bill to</p>
+          <p className="inv-label">{quotation ? 'Quotation for' : 'Bill to'}</p>
           <h2>{invoice.customerName}</h2>
           {[invoice.customerAddress, invoice.customerPhone, invoice.customerEmail].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
         </div>
         <dl className="inv-dates">
           <div><dt>Date</dt><dd>{formatDate(invoice.date)}</dd></div>
           {invoice.dueDate && <div><dt>Due date</dt><dd>{formatDate(invoice.dueDate)}</dd></div>}
-          {orders.length > 0 && <div><dt>{orders.length > 1 ? 'Orders' : 'Order'}</dt><dd>{orders.map((order) => <span key={order}>{order}</span>)}</dd></div>}
-          {status && !paid && !cancelled && <div><dt>Status</dt><dd>{status}</dd></div>}
+          {!quotation && orders.length > 0 && <div><dt>{orders.length > 1 ? 'Orders' : 'Order'}</dt><dd>{orders.map((order) => <span key={order}>{order}</span>)}</dd></div>}
+          {!quotation && status && !paid && !cancelled && <div><dt>Status</dt><dd>{status}</dd></div>}
         </dl>
         <div className={`inv-headline ${paid ? 'is-paid' : ''} ${cancelled ? 'is-cancelled' : ''}`}>
           <p className="inv-label">{headline.label}</p>
@@ -104,7 +108,7 @@ export default function InvoiceDocument({
         </div>
       </section>
 
-      <table className="inv-items" aria-label="Invoice items">
+      <table className="inv-items" aria-label={quotation ? 'Quotation items' : 'Invoice items'}>
         <thead>
           <tr>
             <th scope="col" className="inv-col-no">No.</th>
@@ -136,7 +140,7 @@ export default function InvoiceDocument({
         </tbody>
       </table>
 
-      <section className="inv-summary" aria-label="Invoice summary">
+      <section className="inv-summary" aria-label={quotation ? 'Quotation summary' : 'Invoice summary'}>
         <div className="inv-side">
           {showPayment && (
             <div className="inv-pay">
@@ -153,13 +157,13 @@ export default function InvoiceDocument({
         </div>
         <div className="inv-money">
           <div className="inv-totals">
-            <Line label="Subtotal" amount={invoice.subtotal || invoice.totalAmount} />
+            {!quotation && <Line label="Subtotal" amount={invoice.subtotal || invoice.totalAmount} />}
             {Number(invoice.discount) > 0 && <Line label="Discount" amount={-Number(invoice.discount)} />}
             {Number(invoice.tax) > 0 && <Line label={`Tax (${invoice.taxRate || 0}%)`} amount={invoice.tax} />}
             {Number(invoice.previousBalance || 0) !== 0 && <Line label="Previous balance" amount={invoice.previousBalance} />}
             <Line label="Grand total" className="inv-grand" amount={Number(invoice.totalAmount || 0) + Number(invoice.previousBalance || 0)} />
-            <Line label="Paid" amount={invoice.paidAmount || 0} />
-            {!cancelled && <Line label="Balance due" className={`inv-due ${paid ? 'is-paid' : ''}`} amount={balance} />}
+            {!quotation && <Line label="Paid" amount={invoice.paidAmount || 0} />}
+            {!quotation && !cancelled && <Line label="Balance due" className={`inv-due ${paid ? 'is-paid' : ''}`} amount={balance} />}
             {otherDue > 0.009 && <Line label="Balance on other bills" className="inv-other" amount={otherDue} testId="invoice-other-due" />}
             {otherDue > 0.009 && <Line label="Total account balance" className="inv-account" amount={balance + otherDue} />}
           </div>
