@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ur-Latn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMZ ERP: setup aur backup</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --ink:#241208; --soft:#6b5a50; --line:#e2d8d0; --accent:#c2410c; --good:#166534; --bad:#9b1c1c; }
+  * { box-sizing:border-box }
+  body { margin:0; background:#faf7f4; color:var(--ink); font:16px/1.5 "Segoe UI",system-ui,sans-serif }
+  main { max-width:720px; margin:0 auto; padding:32px 20px 64px }
+  h1 { font-size:26px; margin:0 0 4px } h2 { font-size:18px; margin:0 0 6px }
+  p { margin:0 0 12px } .soft { color:var(--soft); font-size:14px }
+  section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; margin-top:16px }
+  label { display:block; font-weight:600; font-size:14px; margin:12px 0 4px }
+  input[type=text],input[type=password],select { width:100%; padding:10px 12px; font:inherit; border:1px solid #b9aaa0; border-radius:8px; background:#fff }
+  button,.button { display:inline-block; font:inherit; font-weight:600; border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:8px; padding:10px 16px; margin-top:14px; cursor:pointer; text-decoration:none }
+  button.plain { background:#fff; color:var(--accent) } button:disabled { opacity:.5; cursor:default }
+  :focus-visible { outline:3px solid #f5a572; outline-offset:2px }
+  .msg { margin-top:12px; padding:10px 12px; border-radius:8px; background:#fdecec; color:var(--bad); overflow-wrap:anywhere }
+  .msg.good { background:#e9f6ed; color:var(--good) } .good { color:var(--good) } .bad { color:var(--bad) }
+  ol { margin:0 0 8px; padding-left:22px } summary { cursor:pointer; font-weight:600; padding:8px 0 } details + details { border-top:1px solid var(--line) } details form { padding-bottom:16px }
+  code { overflow-wrap:anywhere } [hidden] { display:none!important }
+  table { border-collapse:collapse; font-size:14px; margin-top:8px } td { padding:2px 18px 2px 0 } td:last-child { text-align:right; font-variant-numeric:tabular-nums }
+</style>
+</head>
+<body>
+<main>
+  <h1>AMZ ERP</h1>
+  <p class="soft" id="lead">Is computer par ERP ka setup aur backup.</p>
+  <p id="open" hidden><a class="button" href="/">ERP kholein</a></p>
+  <div id="busy" class="msg good" role="status" hidden></div>
+  <div id="result" role="status" hidden></div>
+
+  <section id="backupBox" hidden>
+    <h2>Online backup</h2>
+    <p id="backupState"></p>
+    <button id="backupNow" class="plain" hidden>Abhi backup karein</button>
+    <details id="backupForm"><summary>Backup wala Supabase jorein</summary>
+      <form data-action="setBackup">
+        <div class="slot"></div>
+        <button>Jorein aur pehla backup karein</button>
+      </form>
+    </details>
+  </section>
+
+  <section>
+    <h2 id="dataTitle">ERP ka data kahan se lana hai?</h2>
+    <p class="soft" id="dataNote"></p>
+    <details id="importBox"><summary>Online ERP wale Supabase se</summary>
+      <form data-action="import" data-replace>
+        <p class="soft">Online data waisa hi rehta hai, yahan sirf us ki copy aati hai.</p>
+        <div class="slot"></div>
+        <button>Data le aayein</button>
+      </form>
+    </details>
+    <details><summary>Online backup se wapas</summary>
+      <form data-action="restoreCloud" data-replace>
+        <div class="slot"></div>
+        <button>Backup wapas layein</button>
+      </form>
+    </details>
+    <details id="fileBox"><summary>Is computer ki backup file se wapas</summary>
+      <form data-action="restoreFile" data-replace>
+        <label for="file">Backup file</label><select id="file" name="name"></select>
+        <p class="soft">Folder: <code id="folder"></code></p>
+        <button>Yeh backup wapas layein</button>
+      </form>
+    </details>
+    <details id="emptyBox"><summary>Khali ERP shuru karein</summary>
+      <form data-action="startEmpty">
+        <label for="newpass">Admin ka naya password (username: admin)</label>
+        <input id="newpass" name="password" type="password" minlength="8" autocomplete="new-password" required>
+        <button>Khali ERP shuru karein</button>
+      </form>
+    </details>
+  </section>
+
+  <section id="shiftBox" hidden>
+    <h2>Online ERP aur website ko naye Supabase par shift karna</h2>
+    <p class="soft">Is computer ka saara ERP data naye Supabase project mein jata hai, aur online ERP phir wahan se chalta hai. Project khali hona chahiye. Purane Supabase mein kuch nahi badalta.</p>
+    <details><summary>Naye Supabase par shift karein</summary>
+      <form data-action="shiftOnline">
+        <div class="slot"></div>
+        <button>Data shift karein</button>
+      </form>
+    </details>
+    <div id="shiftDone" hidden>
+      <p><b>Data shift ho gaya. Ab online ERP ko naye project se jorein:</b></p>
+      <ol>
+        <li>Hostinger mein <b>api.amzprints.com</b> ki Node.js app kholein, phir <b>Environment variables</b>.</li>
+        <li><b>SUPABASE_URL</b> ki value yeh kar dein: <code id="newUrl"></code></li>
+        <li><b>SUPABASE_API_KEY</b> mein naye project ki <b>secret</b> (service_role) key dalein. Woh <a id="newKey" target="_blank" rel="noopener">yahan</a> milti hai. Yeh key kisi ko na bhejein.</li>
+        <li>Save karein aur app restart karein. Baqi values waisi hi rehne dein.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="lanBox" hidden>
+    <h2>Office ke doosre computer aur phone</h2>
+    <p id="lanState"></p>
+    <button id="lanButton" class="plain"></button>
+  </section>
+</main>
+<template id="connection">
+  <ol class="soft">
+    <li>Us Supabase project ko <a href="https://supabase.com/dashboard/projects" target="_blank" rel="noopener">dashboard</a> mein kholein.</li>
+    <li>Oopar <b>Connect</b> dabayein aur <b>Session pooler</b> wali connection string copy karein.</li>
+    <li>Database password yaad na ho to Project Settings &gt; Database se naya bana lein.</li>
+  </ol>
+  <label>Connection string<input type="text" name="connection" placeholder="postgresql://postgres.xxxx:[YOUR-PASSWORD]@...pooler.supabase.com:5432/postgres" autocomplete="off" spellcheck="false"></label>
+  <label>Database password<input type="password" name="password" autocomplete="off"></label>
+</template>
+<script>
+const $ = (id) => document.getElementById(id);
+const when = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+document.querySelectorAll('.slot').forEach((slot) => slot.append($('connection').content.cloneNode(true)));
+let state = {};
+
+function show(text, good) {
+  const box = $('result');
+  box.hidden = !text; box.className = good ? 'msg good' : 'msg'; box.textContent = text || '';
+}
+async function call(action, body = {}) {
+  show('');
+  const buttons = document.querySelectorAll('button');
+  buttons.forEach((b) => { b.disabled = true; });
+  const watch = setInterval(refresh, 1000);
+  try {
+    const res = await fetch(`/local/api/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-erp-local': '1' }, body: JSON.stringify(body) });
+    const answer = await res.json();
+    if (!res.ok) throw Object.assign(new Error(answer.error), answer);
+    return answer;
+  } finally {
+    clearInterval(watch);
+    buttons.forEach((b) => { b.disabled = false; });
+    await refresh();
+  }
+}
+async function refresh() {
+  try { state = await (await fetch('/local/api/status')).json(); } catch { return; }
+  const { ready, job, backup, files, lan } = state;
+  $('open').hidden = !ready;
+  $('busy').hidden = !job;
+  if (job) $('busy').textContent = `${job.name} chal raha hai... ${job.table ? `${job.table}: ${job.rows}` : ''}`;
+  $('backupBox').hidden = !ready;
+  if (ready && !$('emptyBox').hidden) $('importBox').open = false;
+  $('emptyBox').hidden = ready;
+  $('shiftBox').hidden = !ready;
+  $('fileBox').hidden = !files.length;
+  $('dataTitle').textContent = ready ? 'Data dobara lana ya backup wapas lana' : 'ERP ka data kahan se lana hai?';
+  $('dataNote').textContent = ready ? 'Is se is computer ka mojooda data badal jata hai. Pehle us ki ek file khud ban jati hai.' : 'Ek tareeqa chunein.';
+  if (!ready && !$('importBox').dataset.touched) { $('importBox').open = true; $('importBox').dataset.touched = 1; }
+  const line = $('backupState');
+  line.className = backup.late || backup.last?.ok === false ? 'bad' : 'good';
+  line.textContent = !backup.connected ? 'Online backup abhi jura hua nahi. Is computer par roz ki backup file ban rahi hai.'
+    : backup.last?.ok === false ? `Backup nahi ho saka: ${backup.last.error} Aakhri kamyab backup: ${backup.lastAt ? when(backup.lastAt) : 'koi nahi'}.`
+      : `Backup chal raha hai (${backup.host}). Aakhri backup: ${when(backup.lastAt)}. Har 5 minute baad khud hota hai.`;
+  if (state.fileError) line.textContent += ` Roz ki file nahi bani: ${state.fileError}`;
+  $('backupNow').hidden = !backup.connected;
+  $('backupForm').querySelector('summary').textContent = backup.connected ? 'Backup ka Supabase badlein' : 'Backup wala Supabase jorein';
+  if (!backup.connected && !$('backupForm').dataset.touched) { $('backupForm').open = true; $('backupForm').dataset.touched = 1; }
+  $('folder').textContent = state.folder;
+  if ($('file').options.length !== files.length) {
+    $('file').replaceChildren(...files.map((f) => new Option(`${when(f.at)} (${(f.size / 1048576).toFixed(1)} MB)${f.name.startsWith('before-') ? ', data badalne se pehle' : ''}`, f.name)));
+  }
+  $('lanBox').hidden = !ready;
+  $('lanState').textContent = !lan.allowed ? 'ERP ke login ki nayi security aane tak yeh band hai.'
+    : lan.on ? `Usi wifi par yeh address kholein: ${lan.addresses.map((a) => `http://${a}:${lan.port}`).join('  ya  ')}. Yeh computer on rehna chahiye.`
+      : 'Abhi ERP sirf isi computer par khulta hai.';
+  $('lanButton').hidden = !lan.allowed;
+  $('lanButton').textContent = lan.on ? 'Band karein' : 'Office ke wifi par kholein';
+}
+document.querySelectorAll('form').forEach((form) => form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const { action } = form.dataset;
+  const body = Object.fromEntries(new FormData(form));
+  if ('replace' in form.dataset && state.ready && !confirm('Is computer ka mojooda ERP data is copy se badal jayega. Theek hai?')) return;
+  try {
+    let answer;
+    try { answer = await call(action, body); } catch (error) {
+      if (error.code !== 'OTHER_BACKUP' || !confirm(`Is Supabase mein "${error.owner.computer}" ka backup hai (${when(error.owner.last_backup_at)}). Usay is computer ke data se badal dein?`)) throw error;
+      answer = await call(action, { ...body, takeOver: true });
+    }
+    form.reset();
+    if (answer.counts) {
+      show(action === 'shiftOnline' ? 'Data naye Supabase mein pohanch gaya. Ginti yeh hai:' : 'Data aa gaya. Ginti yeh hai:', true);
+      if (action === 'shiftOnline') {
+        $('newUrl').textContent = `https://${answer.project}.supabase.co`;
+        $('newKey').href = `https://supabase.com/dashboard/project/${encodeURIComponent(answer.project)}/settings/api-keys`;
+        $('shiftDone').hidden = false;
+      }
+      const table = document.createElement('table');
+      Object.entries(answer.counts).filter(([, n]) => n).forEach(([name, n]) => { const row = table.insertRow(); row.insertCell().textContent = name; row.insertCell().textContent = n; });
+      $('result').append(table);
+      if (answer.warnings.length) $('result').append(`Note: ${answer.warnings.join('; ')}`);
+    } else if (action === 'setBackup') show(`Backup jur gaya. ${answer.sent} records mehfooz ho gaye.`, true);
+    else show('Ho gaya.', true);
+    $('result').scrollIntoView({ block: 'center' });
+  } catch (error) { show(error.message); $('result').scrollIntoView({ block: 'center' }); }
+}));
+$('backupNow').onclick = () => call('backupNow').then((a) => show(`Backup ho gaya. ${a.sent} badle hue records bheje.`, true), (e) => show(e.message));
+$('lanButton').onclick = () => call('setLan', { on: !state.lan.on }).then(() => { show('Ho gaya. Windows poochay to "Private networks" par Allow dabayein.', true); setTimeout(refresh, 1500); }, (e) => show(e.message));
+refresh();
+</script>
+</body>
+</html>

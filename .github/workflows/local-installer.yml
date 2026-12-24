@@ -1,0 +1,84 @@
+name: Local ERP installer
+
+# Builds the office-computer version of the ERP and tries it on real Windows.
+# The installer is under "Artifacts" on the finished run.
+on:
+  pull_request:
+    paths: ['local/**', 'api/**', '.github/workflows/local-installer.yml']
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        shell: bash
+        run: |
+          npm ci --prefix local --omit=dev --no-audit --no-fund
+          npm ci --prefix api --omit=dev --no-audit --no-fund
+          npm ci --prefix frontend --no-audit --no-fund
+      - name: Gather the program
+        run: node local/build/prepare.mjs win32
+      - name: Add the Visual C++ files the database needs
+        shell: pwsh
+        run: |
+          $crt = Get-ChildItem "C:\Program Files*\Microsoft Visual Studio\*\*\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory | Select-Object -Last 1
+          if (-not $crt) { throw 'Visual C++ files not found' }
+          foreach ($dll in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll') {
+            Copy-Item (Join-Path $crt.FullName $dll) local\out\app\runtime\postgres\bin
+          }
+      - name: Test on Windows
+        working-directory: local
+        env:
+          CHECK_SUPABASE_TLS: '1'
+        run: node --test --test-timeout=240000
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          & C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /platform:x64 /win32icon:local\windows\amz-erp.ico /r:System.Windows.Forms.dll "/out:local\out\app\AMZ ERP.exe" local\windows\launcher.cs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Q local\windows\installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install, start, update, uninstall
+        shell: pwsh
+        run: |
+          $setup = 'local\out\AMZ-ERP-Local-Setup.exe'
+          $app = "$env:LOCALAPPDATA\Programs\AMZ ERP Local\AMZ ERP.exe"
+          function Run($file, $arguments) {
+            $p = Start-Process $file -ArgumentList $arguments -PassThru
+            if (-not $p.WaitForExit(240000)) { throw "$file $arguments did not finish" }
+            if ($p.ExitCode) { throw "$file $arguments ended with $($p.ExitCode)" }
+          }
+          function Ready {
+            for ($i = 0; $i -lt 120; $i++) {
+              try { return Invoke-RestMethod http://127.0.0.1:3210/local/api/status } catch { Start-Sleep 1 }
+            }
+            Get-Content "$env:LOCALAPPDATA\AMZ ERP Data\*.log"
+            throw 'ERP did not start'
+          }
+          Run $setup '/VERYSILENT /SUPPRESSMSGBOXES'
+          Run $app '--background'
+          Ready | ConvertTo-Json -Depth 5
+          $body = @{ password = 'Office#2026' } | ConvertTo-Json
+          Invoke-RestMethod http://127.0.0.1:3210/local/api/startEmpty -Method Post -Body $body -ContentType application/json -Headers @{ 'x-erp-local' = '1' }
+          Run $setup '/VERYSILENT /SUPPRESSMSGBOXES'
+          Run $app '--background'
+          if (-not (Ready).ready) { throw 'The update lost the data' }
+          Run "$env:LOCALAPPDATA\Programs\AMZ ERP Local\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES'
+          if (-not (Test-Path "$env:LOCALAPPDATA\AMZ ERP Data\database\PG_VERSION")) { throw 'Uninstalling removed the data' }
+          if (Get-Process postgres, postgrest -ErrorAction SilentlyContinue | Where-Object Path -Like '*AMZ ERP*') { throw 'Something is still running' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AMZ-ERP-Local-Setup
+          path: local/out/AMZ-ERP-Local-Setup.exe
+          if-no-files-found: error
