@@ -100,21 +100,10 @@ function imgSig(v) {
 
 function brandSignature(b) {
   if (!b) return '';
+  const { logo, stamp, signature, paymentQr, ...companyText } = b.company || {};
   return [
-    b.company?.name,
-    b.company?.tagline,
-    b.company?.authorizedSignatory,
-    imgSig(b.company?.logo),
-    imgSig(b.company?.stamp),
-    imgSig(b.company?.signature),
-    imgSig(b.company?.paymentQr),
-    b.company?.paymentQrAccountName,
-    b.theme?.primary,
-    b.theme?.secondary,
-    b.invoice?.showStamp,
-    b.invoice?.showSignature,
-    b.invoice?.showPaymentQr,
-    b.invoice?.template,
+    ...[logo, stamp, signature, paymentQr].map(imgSig),
+    JSON.stringify([companyText, b.theme, b.invoice]),
   ].join('|');
 }
 
