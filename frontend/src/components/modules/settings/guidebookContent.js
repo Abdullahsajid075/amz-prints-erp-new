@@ -31,7 +31,7 @@ export const GUIDE_SECTIONS = [
     title: '3. Command dashboard',
     audience: 'Managers',
     body: [
-      'The Dashboard financial summary covers the last seven days. Use the activity date filters to review orders and recent expenses. Accounts has the same financial summary with period filters and transaction details.',
+      'For admins, the Dashboard covers the current calendar month: it starts again on the 1st. For other staff the financial summary covers the last seven days and the order counts cover all dates. Accounts has the same financial summary with period filters and transaction details.',
       'The financial summary shows Sale, Expenses, Receivable, Net Position and Payable. Net Position is Sale minus Expenses minus Receivable.',
       'Needs attention lists ready jobs, overdue deliveries, and unpaid order balances. Jump search finds an order, tracking number, or customer from recent work.',
       'Monthly sales shows the last six calendar months. If a chart is empty, confirm that orders have valid YYYY-MM-DD dates.',
@@ -89,7 +89,7 @@ export const GUIDE_SECTIONS = [
     body: [
       'Customer Outstanding is calculated as: unpaid invoice dues + balances on orders that are not yet on an invoice − customer credit. If the older order-balance total is higher (legacy jobs), the system keeps the higher figure so nothing disappears after the database cutover.',
       'Credit balance is money received with no open invoice (overpayment or advance without a bill). It reduces outstanding and should be applied to the next invoice.',
-      'Customers and the ledger show each customer’s outstanding balance. Dashboard Receivable shows the balance attributed to sales in the last seven days.',
+      'Customers and the ledger show each customer’s outstanding balance. Dashboard Receivable shows the balance attributed to sales in the period it covers: this month for admins, the last seven days for other staff.',
       'Send a WhatsApp balance request from the customer card. Always confirm the amount on screen before sending.',
       'Blocked customers cannot receive new orders until Admin unblocks them with a reason on file.',
     ],
@@ -100,7 +100,7 @@ export const GUIDE_SECTIONS = [
     audience: 'Cashier / accounts',
     body: [
       'Payments is the cash book: Inflow (customer collections, POS, other income) and Outflow (vendor payments, some cash expenses).',
-      'Use Payments to reconcile cash in and cash out. Dashboard Net Position uses the last seven days of Sale, Expenses and Receivable.',
+      'Use Payments to reconcile cash in and cash out. Dashboard Net Position uses Sale, Expenses and Receivable for this month (admins) or the last seven days (other staff).',
       'Every collection should have method (Cash, Bank, Card, etc.), date, party, and a reference (invoice / order / PO).',
       'Vendor PO payments are posted from Purchases → Pay; they appear here as outflows and reduce the PO outstanding.',
     ],

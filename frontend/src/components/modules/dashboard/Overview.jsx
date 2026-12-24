@@ -11,9 +11,11 @@ import { useAuth, getUserDisplayName } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
 import { getLiveSnapshot, saveLiveSnapshot, useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { tokenStorage } from '@/services/tokenStorage';
+import { financeDateRanges } from '@/utils/financeSummary';
+import { hasFullAccess } from '@/utils/permissions';
 import FinanceSummary from '@/components/shared/FinanceSummary';
 import InventoryModeTag from '@/components/modules/dashboard/InventoryModeTag';
-import { formatCurrency, getStatusColor } from '@/utils/helpers';
+import { formatCurrency, formatDate, getStatusColor } from '@/utils/helpers';
 import {
   ShoppingCart, CheckCircle, Users, Activity, FileText, FileSpreadsheet,
   ArrowRight, Plus, Store, AlertTriangle, Search,
@@ -102,7 +104,11 @@ const Overview = () => {
     navigate(path);
   }, [canAccessModule, navigate]);
 
-  const savedOverview = getLiveSnapshot('overview')?.value;
+  // Admins see the calendar month so far, starting again on the 1st. Others keep every open order.
+  const monthly = hasFullAccess(user);
+  const { from, to } = financeDateRanges()[monthly ? 'month' : 'all'];
+  const snapshotKey = `overview:${from}:${to}`;
+  const savedOverview = getLiveSnapshot(snapshotKey)?.value;
   const [loading, setLoading] = useState(() => !savedOverview);
   const [jumpQuery, setJumpQuery] = useState('');
   const [stats, setStats] = useState({
@@ -129,7 +135,7 @@ const Overview = () => {
     }
     const applyBundle = (bundle) => {
       if (request !== overviewRequest.current || !bundle?.stats) return false;
-      saveLiveSnapshot('overview', bundle, token);
+      saveLiveSnapshot(snapshotKey, bundle, token);
       setLoadError('');
       setStats((prev) => ({ ...prev, ...bundle.stats }));
       if (bundle.charts) setChartData(bundle.charts);
@@ -141,7 +147,7 @@ const Overview = () => {
     let bootErr = null;
     let bootBundle = null;
     try {
-      const boot = await dashboardAPI.bootstrap();
+      const boot = await dashboardAPI.bootstrap(from ? { from, to } : undefined);
       const data = boot.data?.stats ? boot.data : (boot.data?.data || boot.data || {});
       if (data?.stats) bootBundle = data;
       else if (data && data.totalOrders != null) bootBundle = { stats: data, charts: data.charts, recentOrders: data.recentOrders, attention: data.attention };
@@ -176,6 +182,8 @@ const Overview = () => {
           payments: asApiList(payRes),
           customers: asApiList(custRes),
           purchases: asApiList(purchRes),
+          from,
+          to,
         });
         if (request !== overviewRequest.current) return;
         const liveHasData = !dashboardLooksEmpty(live.stats, live.recentOrders);
@@ -201,9 +209,9 @@ const Overview = () => {
     } finally {
       if (request === overviewRequest.current) setLoading(false);
     }
-  }, []);
+  }, [from, to, snapshotKey]);
 
-  const retryOverview = useLiveRefresh('accounting', fetchOverviewData, 7000, 'overview');
+  const retryOverview = useLiveRefresh('accounting', fetchOverviewData, 7000, snapshotKey);
 
   useEffect(() => {
     if (!canAccessModule('tasks')) {
@@ -287,7 +295,7 @@ const Overview = () => {
     { key: 'quotations', testId: 'stat-total-quotations', label: 'Quotations', value: stats.totalQuotations || 0, icon: FileText, tint: '#493b31', module: 'quotations' },
     { key: 'orders', testId: 'stat-total-orders', label: 'Orders', value: stats.totalOrders || 0, sub: `${stats.pendingOrders || 0} in pipeline`, icon: ShoppingCart, tint: brand, module: 'orders' },
     { key: 'invoices', testId: 'stat-total-invoices', label: 'Invoices', value: stats.totalInvoices || 0, icon: FileSpreadsheet, tint: '#493b31', module: 'invoices' },
-    { key: 'customers', testId: 'stat-customers', label: 'Customers', value: stats.activeCustomers || 0, icon: Users, tint: '#493b31', module: 'customers' },
+    { key: 'customers', testId: 'stat-customers', label: 'Customers', value: stats.activeCustomers || 0, sub: monthly ? 'ordered this month' : undefined, icon: Users, tint: '#493b31', module: 'customers' },
   ].filter((t) => canAccessModule(t.module));
 
   return (
@@ -350,7 +358,7 @@ const Overview = () => {
             )}
           </div>
 
-          <FinanceSummary dark />
+          <FinanceSummary dark period={monthly ? 'month' : 'week'} />
         </div>
       </div>
 
@@ -430,7 +438,7 @@ const Overview = () => {
             className="lg:col-span-3"
             testId="pipeline-panel"
             title="Order pipeline"
-            subtitle="Where work sits right now"
+            subtitle={monthly ? 'Orders placed this month' : 'Where work sits right now'}
             action={
               <Badge className="bg-orange-50 text-orange-600 border border-orange-100 hover:bg-orange-50">
                 <Activity className="h-3 w-3 mr-1" />Live
@@ -496,7 +504,7 @@ const Overview = () => {
             className="lg:col-span-2"
             testId="attention-panel"
             title="Needs attention"
-            subtitle="Ready or unpaid balances"
+            subtitle={monthly ? 'This month: ready, late or unpaid' : 'Ready or unpaid balances'}
             action={<AlertTriangle className="h-4 w-4 text-amber-500" />}
           >
             {attention.length === 0 ? (
@@ -539,10 +547,31 @@ const Overview = () => {
           <Panel
             className="lg:col-span-2"
             testId="monthly-sales-chart"
-            title="Monthly sales"
-            subtitle="Last 6 months revenue & order volume"
+            title={monthly ? 'Sales this month' : 'Monthly sales'}
+            subtitle={monthly ? 'Order value for each day of the month' : 'Last 6 months revenue & order volume'}
           >
-            {(chartData.monthlySales || []).length === 0 ? (
+            {monthly ? (
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart data={chartData.dailySales || []} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e8ded4" vertical={false} />
+                  <XAxis dataKey="day" stroke="#83766a" fontSize={12} tickLine={false} axisLine={false} />
+                  <YAxis
+                    stroke="#83766a"
+                    fontSize={12}
+                    tickLine={false}
+                    axisLine={false}
+                    tickFormatter={(v) => `Rs ${(v / 1000).toFixed(0)}k`}
+                  />
+                  <Tooltip
+                    contentStyle={{ background: '#2a231e', border: 'none', borderRadius: 8, color: '#fff' }}
+                    itemStyle={{ color: '#fff' }}
+                    labelFormatter={(day, rows) => formatDate(rows?.[0]?.payload?.key) || day}
+                    formatter={(v) => [formatCurrency(v), 'Sales']}
+                  />
+                  <Bar dataKey="sales" fill={brand} radius={[4, 4, 0, 0]} maxBarSize={24} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (chartData.monthlySales || []).length === 0 ? (
               <div className="h-[280px] flex items-center justify-center text-sm text-gray-400">
                 No sales trend data yet.
               </div>
@@ -574,7 +603,7 @@ const Overview = () => {
             )}
           </Panel>
 
-          <Panel testId="order-status-chart" title="Status mix" subtitle="Orders by stage">
+          <Panel testId="order-status-chart" title="Status mix" subtitle={monthly ? 'This month’s orders by stage' : 'Orders by stage'}>
             {(chartData.orderStatus || []).length === 0 ? (
               <div className="h-[280px] flex items-center justify-center text-sm text-gray-400">No status data.</div>
             ) : (

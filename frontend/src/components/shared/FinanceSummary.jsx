@@ -90,10 +90,16 @@ export default function FinanceSummary({
   useEffect(() => { setLimit(12); }, [metric, period]);
 
   if (!enabled) return null;
+  const periodLabel = (periods.find(({ key }) => key === period) || periods[2]).label;
 
   return (
     <section className={dark ? 'mt-4 space-y-2.5' : 'erp-panel space-y-4 p-4 sm:p-5'}
-      aria-label={dark ? 'Last 7 days financial summary' : 'Financial summary'} data-testid="finance-summary">
+      aria-label={dark ? `${periodLabel} financial summary` : 'Financial summary'} data-testid="finance-summary">
+      {dark && range.from && (
+        <p className="text-xs font-semibold text-white/75" data-testid="finance-period">
+          {periodLabel}: {formatDate(range.from)} – {formatDate(range.to)}
+        </p>
+      )}
       {!dark && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
