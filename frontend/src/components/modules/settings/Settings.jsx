@@ -13,12 +13,10 @@ import { clearGasCache } from '@/services/gasClient';
 import { useBrand } from '@/context/BrandContext';
 import {
   DEFAULT_WHATSAPP_TEMPLATES,
-  DEFAULT_EMAIL_SUBJECTS,
-  sendTestEmail,
   openWhatsAppChat,
   resetWhatsAppChoice,
 } from '@/services/notifications';
-import { Save, Building2, FileText, Palette, Users, ShoppingCart, Package, UserCog, CreditCard, Bell, Shield, Database, Trash2, Plus, X, Edit, Mail, Kanban, KeyRound, BookOpen } from 'lucide-react';
+import { Save, Building2, FileText, Palette, Users, ShoppingCart, Package, UserCog, CreditCard, Bell, Shield, Database, Trash2, Plus, X, Edit, Kanban, KeyRound, BookOpen } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 import { DEFAULT_CRM_STAGES } from '@/utils/crmStages';
@@ -28,6 +26,7 @@ import InvoiceTemplatePicker from '@/components/modules/invoices/InvoiceTemplate
 import GuideBook from '@/components/modules/settings/GuideBook';
 import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import InventoryModeCard from '@/components/modules/inventory/InventoryModeCard';
+import OrderEmailCard from '@/components/modules/settings/OrderEmailCard';
 
 const defaultSettings = {
   company: { name: 'Amazon Printing Services', tagline: 'Professional Printing & Advertising Services', address: 'King Road, Mandi Bahauddin', phone: '', email: 'amazonprinting@gmail.com', website: 'amzprints.com', taxId: '', authorizedSignatory: 'Authorized Person', logo: '', stamp: '', signature: '', paymentQr: '', paymentQrAccountName: '' },
@@ -971,21 +970,22 @@ const Settings = () => {
         </TabsContent>
 
         <TabsContent value="notifications" className="space-y-4">
+          <OrderEmailCard
+            notifications={settings.notifications}
+            onChange={(field, value) => update('notifications', field, value)}
+          />
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><Bell className="h-5 w-5" />Channels</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-md px-3 py-2">
-                All emails send from <strong>amazonprinting@gmail.com</strong>. Deploy Apps Script while logged into that Gmail account, add mail OAuth scopes, authorize once, then Deploy → New version.
+              <p className="text-xs text-gray-500">
+                Emails about order stages are set above. The invoice, payment and reminder emails below are not connected yet.
               </p>
               {[
                 { k: 'whatsappEnabled', l: 'WhatsApp notifications (opens Desktop / Mobile app)' },
                 { k: 'autoOpenWhatsApp', l: 'Auto-open WhatsApp on order create / status change' },
-                { k: 'emailNewOrder', l: 'Email on new order' },
-                { k: 'emailOrderStatus', l: 'Email on status change' },
-                { k: 'emailReady', l: 'Email when Ready for collection' },
-                { k: 'emailDelivered', l: 'Email when Delivered' },
                 { k: 'emailInvoice', l: 'Email when invoice generated' },
                 { k: 'emailPayment', l: 'Email on payment (Cash In / Cash Out)' },
                 { k: 'dailyRemindersEnabled', l: 'Daily morning reminders (automatic)' },
@@ -1132,59 +1132,8 @@ const Settings = () => {
           </Card>
 
           <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Mail className="h-5 w-5" />Email subjects</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {['quotation', 'created', 'status', 'Ready', 'Delivered', 'invoice', 'payment_received', 'payment_sent'].map((key) => {
-                const subjects = {
-                  ...DEFAULT_EMAIL_SUBJECTS,
-                  ...(settings.notifications.emailSubjects || {}),
-                };
-                return (
-                  <div key={key}>
-                    <Label className="mb-1 block">{key}</Label>
-                    <Input
-                      value={subjects[key] || ''}
-                      onChange={(e) => update('notifications', 'emailSubjects', {
-                        ...(settings.notifications.emailSubjects || {}),
-                        [key]: e.target.value,
-                      })}
-                    />
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
-
-          <Card>
             <CardHeader><CardTitle>Test notifications</CardTitle></CardHeader>
             <CardContent className="flex flex-wrap gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={async () => {
-                  try {
-                    const to = settings.company.email || 'amazonprinting@gmail.com';
-                    if (!to) { toast.error('Set company email first'); return; }
-                    const res = await sendTestEmail(to);
-                    const data = res?.data || res;
-                    if (data?.ok === false || data?.error) {
-                      toast.error(data.error || data.hint || data.reason || 'Email failed — authorize as amazonprinting@gmail.com in Apps Script');
-                      return;
-                    }
-                    if (data?.message && /queued/i.test(String(data.message))) {
-                      toast.error('Backend did not send mail (API stub). Point REACT_APP_GAS_API_URL to Apps Script web app.');
-                      return;
-                    }
-                    toast.success(`Test email sent to ${to} (from amazonprinting@gmail.com) — check inbox/spam`);
-                  } catch (err) {
-                    toast.error(err?.response?.data?.message || 'Test email failed — redeploy Code.gs + appsscript.json and authorize Mail');
-                  }
-                }}
-              >
-                <Mail className="h-4 w-4 mr-2" />Send test email
-              </Button>
               <Button
                 type="button"
                 variant="outline"

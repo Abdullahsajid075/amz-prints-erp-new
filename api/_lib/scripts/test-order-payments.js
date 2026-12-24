@@ -1,5 +1,8 @@
 /** Runs the real API routes against an in-memory database with made-up data. */
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 let tables = {};
 let failInsert = null;
@@ -58,6 +61,19 @@ require.cache[dbPath] = {
   id: dbPath, filename: dbPath, loaded: true,
   exports: { supabase: { from, rpc: async () => ({ data: null, error: { code: 'PGRST202', message: 'missing' } }) } },
 };
+
+// Emails go to this list, never to a mail server.
+let emails = [];
+let failEmail = null;
+const mailerPath = require.resolve('nodemailer');
+require.cache[mailerPath] = {
+  id: mailerPath, filename: mailerPath, loaded: true,
+  exports: { createTransport: () => ({ async sendMail(mail) { if (failEmail) throw failEmail; emails.push(mail); } }) },
+};
+process.env.ORDER_EMAIL_DELAY_MS = '40';
+process.env.ERP_CACHE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'erp-test-'));
+process.on('exit', () => fs.rmSync(process.env.ERP_CACHE_DIR, { recursive: true, force: true }));
+
 const { dispatch } = require('../routes/dispatch');
 const { clearCache } = require('../lib/memoCache');
 
@@ -86,6 +102,10 @@ async function refused(status, ...args) {
 
 function reset() {
   failInsert = null;
+  failEmail = null;
+  emails = [];
+  process.env.SMTP_USER = '';
+  process.env.SMTP_PASSWORD = '';
   tables = {
     users: [
       { id: 'boss', username: 'boss', name: 'Boss', role: 'Super Admin', status: 'Active', permissions: [] },
@@ -94,6 +114,11 @@ function reset() {
     customers: [{ id: 'c1', name: 'Test', phone: '03000000001', credit_balance: 0 }],
     orders: [], invoices: [], payments: [], settings: [], products: [], expenses: [], purchases: [], counters: [],
   };
+}
+
+function mailOn() {
+  process.env.SMTP_USER = 'shop@example.com';
+  process.env.SMTP_PASSWORD = 'abcd efgh';
 }
 
 const lines = (rate) => [{ name: 'Card', quantity: 1, rate }];
@@ -114,6 +139,12 @@ async function ledger() {
   const { outstanding, creditBalance } = await ok('GET', '/customers/c1/ledger');
   return [outstanding, creditBalance];
 }
+
+const EMAIL = 'buyer@example.com';
+const emailOrder = (extra = {}) => newOrder(1000, 0, { status: 'Order Received', customerEmail: EMAIL, ...extra });
+const setStage = (order, status) => ok('PATCH', `/orders/${order.id}/status`, { status });
+const settle = () => new Promise((resolve) => { setTimeout(resolve, 120); });
+const subjects = () => emails.splice(0).map((mail) => mail.subject.split(' - ')[0]);
 
 const tests = {
   async 'only a session signed by this server is accepted'() {
@@ -511,6 +542,106 @@ const tests = {
     await refused(500, 'POST', `/orders/${order.id}/payment`, { amount: 100 });
     failInsert = null;
     assert.deepEqual([bill(), money(order)], [[1000, 0, 'Unpaid'], [1000, 0, 1000]]);
+  },
+  async 'a new stage emails the customer once, only for the chosen stages'() {
+    mailOn();
+    const order = await emailOrder();
+    assert.deepEqual(order.emailNotice, { to: EMAIL, stage: 'Order Received' });
+    await settle();
+    assert.deepEqual([emails[0].to.address, emails[0].from.address], [EMAIL, 'shop@example.com']);
+    assert.deepEqual(subjects(), ['We have received your order']);
+    assert.equal((await setStage(order, 'Designing')).emailNotice, null);
+    await settle();
+    await setStage(order, 'Proof Approval');
+    await settle();
+    await ok('PUT', `/orders/${order.id}`, { status: 'Printing', advancePayment: 0 });
+    await settle();
+    await ok('PUT', `/orders/${order.id}`, { status: 'Ready for Delivery', advancePayment: 0 });
+    await settle();
+    await ok('PUT', `/orders/${order.id}`, { status: 'Ready for Delivery', advancePayment: 0, remarks: 'call first' });
+    await settle();
+    assert.deepEqual(subjects(), ['Your design is ready for approval', 'Your order is ready']);
+    await ok('POST', `/orders/${order.id}/invoice`);
+    await ok('POST', `/orders/${order.id}/deliver`);
+    await settle();
+    assert.deepEqual(subjects(), ['Your order has been delivered']);
+    const { recent, from } = await ok('GET', '/notifications/email-status');
+    assert.deepEqual([recent[0].stage, recent[0].ok, from], ['Delivered', true, 'shop@example.com']);
+  },
+  async 'a mistake put back at once, or a move back, emails nobody'() {
+    mailOn();
+    const order = await emailOrder({ status: 'Designing' });
+    await settle();
+    await setStage(order, 'Ready for Delivery');
+    await setStage(order, 'Designing');
+    await settle();
+    await setStage(order, 'Order Received');
+    await settle();
+    assert.deepEqual(subjects(), []);
+    await setStage(order, 'Ready for Delivery');
+    await settle();
+    subjects();
+    await setStage(order, 'Printing');
+    await setStage(order, 'Ready for Delivery');
+    await settle();
+    await setStage(order, 'Cancelled');
+    await settle();
+    assert.deepEqual(subjects(), []);
+  },
+  async 'a quick move on keeps the email of the stage before it'() {
+    mailOn();
+    const order = await emailOrder();
+    await setStage(order, 'Designing');
+    await settle();
+    assert.deepEqual(subjects(), ['We have received your order']);
+    await setStage(order, 'Proof Approval');
+    await setStage(order, 'Cancelled');
+    await settle();
+    assert.deepEqual(subjects(), []);
+  },
+  async 'no email without an address, for POS sales, quotations, opted-out customers or when off'() {
+    await emailOrder();
+    mailOn();
+    await emailOrder({ customerEmail: 'not an email' });
+    await emailOrder({ customerEmail: 'a@example.com,b@example.com' });
+    await ok('POST', '/orders', { ...customer, customerEmail: EMAIL, products: lines(10), totalAmount: 10, advancePayment: 10, status: 'Delivered', docType: 'POS' });
+    await ok('POST', '/quotations', { ...customer, customerEmail: EMAIL, products: lines(10), totalAmount: 10 });
+    row('customers', 'c1').notify_email = false;
+    await emailOrder();
+    row('customers', 'c1').notify_email = true;
+    await ok('PUT', '/settings', { notifications: { emailStages: ['Delivered'] } });
+    await emailOrder();
+    await ok('PUT', '/settings', { notifications: { emailOrderStatus: false } });
+    await emailOrder();
+    await settle();
+    assert.deepEqual(subjects(), []);
+  },
+  async 'a website order is emailed when it is confirmed'() {
+    mailOn();
+    const order = await emailOrder({ status: 'Pending' });
+    await settle();
+    await setStage(order, 'Order Received');
+    await settle();
+    assert.deepEqual(subjects(), ['Your order is confirmed']);
+  },
+  async 'a failed email is kept and shown, and the order still saves'() {
+    mailOn();
+    failEmail = Object.assign(new Error('535 bad login'), { code: 'EAUTH' });
+    const order = await emailOrder();
+    await settle();
+    const { recent } = await ok('GET', '/notifications/email-status');
+    assert.deepEqual([recent[0].order, recent[0].ok, recent[0].again], [order.orderId, false, true]);
+    assert.match(recent[0].error, /Gmail refused the login/);
+    assert.equal((await call('POST', '/notifications/test', { channel: 'email' })).message, recent[0].error);
+    await refused(403, 'POST', '/notifications/test', { channel: 'email' }, 'sales');
+    failEmail = null;
+    await ok('POST', '/notifications/test', { channel: 'email', to: EMAIL });
+    assert.equal(emails[0].to.address, 'shop@example.com');
+  },
+  async 'text typed by a customer cannot add markup to an email'() {
+    const { composeEmail } = require('../lib/orderEmail');
+    const { html } = composeEmail({ id: 'o1', customer_name: '<img src=x onerror=alert(1)>' }, 'Delivered', {});
+    assert.ok(!html.includes('<img'));
   },
 };
 

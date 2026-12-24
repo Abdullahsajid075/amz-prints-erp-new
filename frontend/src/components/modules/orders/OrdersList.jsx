@@ -14,6 +14,7 @@ import { openInvoicesForCustomer } from '@/utils/invoiceOrders';
 import { formatCardCurrency, formatCurrency, formatDate, getStatusColor, invoiceBalanceDue } from '@/utils/helpers';
 import { documentFileName } from '@/utils/printHelpers';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
+import { emailNoticeText } from '@/utils/orderEmail';
 import { ORDER_STATUS, ORDER_STATUS_OPTIONS, OPEN_ORDER_STATUSES, isOpenOrder, isNotStartedOrder, isSettledOrderStatus, isCancelledOrderStatus, isWebsiteOrder, isPendingStatus, isPendingWebsiteOrder, normalizeOrderStatus } from '@/utils/constants';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver, isReadyForDeliveryStatus } from '@/utils/deliveryRules';
 import { sortBy, pinFirst } from '@/utils/sortBy';
@@ -232,10 +233,13 @@ const OrdersList = () => {
       if (viewOrder && String(viewOrder.id) === String(order.id)) {
         setViewOrder((prev) => ({ ...prev, status }));
       }
-      toast.success(`${order.orderId || 'Order'} → ${status}`, canUndo ? {
-        duration: 12000,
-        action: { label: 'Undo', onClick: () => changeOrderStatus({ ...order, status }, order.status, { isUndo: true }) },
-      } : undefined);
+      toast.success(`${order.orderId || 'Order'} → ${status}`, {
+        description: (!isUndo && emailNoticeText(updated)) || undefined,
+        ...(canUndo && {
+          duration: 12000,
+          action: { label: 'Undo', onClick: () => changeOrderStatus({ ...order, status }, order.status, { isUndo: true }) },
+        }),
+      });
       if (isUndo) return;
       if (/cancel/i.test(String(status)) && updated.invoiceSync?.message) {
         toast.message(updated.invoiceSync.message);
@@ -277,7 +281,7 @@ const OrdersList = () => {
       if (viewOrder && String(viewOrder.id) === String(order.id)) {
         setViewOrder((prev) => ({ ...prev, ...updated }));
       }
-      toast.success(`${updated.orderId || 'Website order'} confirmed`);
+      toast.success(`${updated.orderId || 'Website order'} confirmed`, { description: emailNoticeText(updated) || undefined });
       if (updated.customerPhone || order.customerPhone) {
         await notifyOrderEvent({
           event: 'website_confirmed',
@@ -317,7 +321,7 @@ const OrdersList = () => {
       if (viewOrder && String(viewOrder.id) === String(order.id)) {
         setViewOrder((prev) => ({ ...prev, ...updated, status: updated.status || ORDER_STATUS.DELIVERED }));
       }
-      toast.success(`${order.orderId || 'Order'} delivered and closed`);
+      toast.success(`${order.orderId || 'Order'} delivered and closed`, { description: emailNoticeText(updated) || undefined });
       if (updated.customerPhone || order.customerPhone) {
         await notifyOrderEvent({
           event: 'status',

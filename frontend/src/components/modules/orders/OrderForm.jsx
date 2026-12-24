@@ -24,6 +24,7 @@ import { useBrand } from '@/context/BrandContext';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
 import { Plus, Trash2, Save, ArrowLeft, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
+import { emailNoticeText } from '@/utils/orderEmail';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 
 const emptyProduct = () => ({
@@ -495,8 +496,8 @@ const OrderForm = () => {
 
       if (isEdit) {
         const updated = await ordersAPI.update(orderId, orderData);
-        toast.success('Order updated successfully');
         const server = updated.data || {};
+        toast.success('Order updated successfully', { description: emailNoticeText(server) || undefined });
         if (server._invoiceError) toast.error(server._invoiceError);
         else if (server.invoiceSync?.message) toast.message(server.invoiceSync.message);
         else if (server.invoiceNumber) toast.message(`Invoice ${server.invoiceNumber} linked to this order`);
@@ -544,7 +545,7 @@ const OrderForm = () => {
         const playChime = advancePayment > 0 ? preparePaymentChime() : undefined;
         const created = await ordersAPI.create(orderData);
         playChime?.();
-        toast.success('Order created successfully');
+        toast.success('Order created successfully', { description: emailNoticeText(created.data) || undefined });
         const data = { ...orderData, ...(created.data || {}) };
         if (created.data?._invoiceError) toast.error(created.data._invoiceError);
         else if (created.data?.invoiceNumber) toast.message(`Invoice ${created.data.invoiceNumber} linked for this payment`);
