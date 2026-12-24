@@ -593,10 +593,11 @@ const InvoiceForm = () => {
     const receivedNow = isEdit ? 0 : Math.max(0, (Number(formData.paidAmount) || 0) - orderAdvanceTotal);
     const playChime = receivedNow > 0 ? preparePaymentChime() : undefined;
     setSaving(true);
+    const canWhatsApp = !!(formData.customerPhone && buildWhatsAppAppUrl(formData.customerPhone, ' '));
     let waWindow = null;
     try {
       // Open blank tab during click gesture so WhatsApp isn't blocked after API await
-      if (formData.customerPhone && buildWhatsAppAppUrl(formData.customerPhone, ' ')) {
+      if (canWhatsApp) {
         waWindow = openBlankWhatsAppTab();
       }
       const payload = {
@@ -678,7 +679,7 @@ const InvoiceForm = () => {
           toast.message('Invoice saved — WhatsApp / receipt skipped');
         }
       }
-      if (waWindow) {
+      if (isEdit && canWhatsApp) {
         const data = { ...payload, ...(res?.data || {}) };
         await sendInvoiceWhatsApp(data, grandTotal, balance, Number(formData.paidAmount) || 0, waWindow);
         waWindow = null;

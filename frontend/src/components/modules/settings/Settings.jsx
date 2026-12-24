@@ -16,6 +16,7 @@ import {
   DEFAULT_EMAIL_SUBJECTS,
   sendTestEmail,
   openWhatsAppChat,
+  resetWhatsAppChoice,
 } from '@/services/notifications';
 import { Save, Building2, FileText, Palette, Users, ShoppingCart, Package, UserCog, CreditCard, Bell, Shield, Database, Trash2, Plus, X, Edit, Mail, Kanban, KeyRound, BookOpen } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
@@ -1190,6 +1191,7 @@ const Settings = () => {
                 onClick={() => {
                   const phone = settings.company.phone;
                   if (!phone) { toast.error('Set company phone first (as WhatsApp test number)'); return; }
+                  resetWhatsAppChoice();
                   openWhatsAppChat(phone, 'Test WhatsApp notification from AMZ Prints ERP.');
                   toast.message('WhatsApp opened — tap Send');
                 }}
