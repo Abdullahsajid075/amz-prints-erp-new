@@ -99,6 +99,12 @@ async function main() {
       if (config.ready) return next();
       return req.path === '/api' ? res.status(503).json({ message: 'Pehle ERP ka setup mukammal karein.' }) : res.redirect('/local/');
     });
+    // While this computer only follows the online ERP, an entry made here would be lost at the next copy.
+    site.use('/api', (req, res, next) => {
+      const method = String(req.query._method || req.method).toUpperCase();
+      if (config.mode !== 'copy' || method === 'GET' || /^\/auth\/login\/?$/.test(String(req.query.path))) return next();
+      return res.json({ _status: 423, message: 'Yeh online ERP ki copy hai, yahan entry nahi hoti. Online ERP band ho to "Setup aur Backup" se is computer par kaam shuru karein.' });
+    });
     site.all('/api', api);
     const page = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8')
       .replace('</body>', '<script src="/local/notice.js" defer></script></body>');

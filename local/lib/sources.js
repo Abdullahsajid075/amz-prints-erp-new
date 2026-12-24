@@ -181,8 +181,9 @@ async function fileSource(file) {
   };
 }
 
-/** Everything the source has must fit here, including columns that only the live database has. */
+/** Everything the source has must fit here, including columns that only the live database has. Returns the tables it added. */
 async function matchShape(client, shape) {
+  const created = [];
   const local = new Map((await readShape(client)).map((entry) => [entry.table, new Set(entry.cols.map((col) => col.name))]));
   const typeOf = async (type) => {
     const { rows } = await client.query('select to_regtype($1) is not null as known', [type.replace(/\(.*\)/, '')]);
@@ -195,12 +196,24 @@ async function matchShape(client, shape) {
       for (const col of cols) parts.push(`${q(col.name)} ${await typeOf(col.type)}`);
       if (pk.length) parts.push(`primary key (${pk.map(q).join(', ')})`);
       await client.query(`create table public.${q(table)} (${parts.join(', ')})`);
+      created.push(table);
     } else {
       for (const col of cols) {
         if (!have.has(col.name)) await client.query(`alter table public.${q(table)} add column ${q(col.name)} ${await typeOf(col.type)}`);
       }
     }
   }
+  return created;
+}
+
+/** Open ERP screens compare this number to decide whether to reload. */
+async function announceChange(client, orderIds = null) {
+  await client.query('update public.erp_order_revision set revision = revision + 1');
+  // Deleted orders are listed too, so screens remove them.
+  await client.query(`insert into public.erp_order_changes
+    select changed.id, (select revision from public.erp_order_revision)
+    from (${orderIds ? 'select distinct unnest($1::text[])' : 'select id from public.orders'}) as changed(id)
+    on conflict (order_id) do update set revision = excluded.revision`, orderIds ? [orderIds] : []);
 }
 
 /**
@@ -247,10 +260,7 @@ async function fill(client, source, onProgress) {
       warnings.push(`${index.name}: ${error.message}`);
     }
   }
-  // Open ERP screens compare this number to decide whether to reload.
-  await client.query('update public.erp_order_revision set revision = revision + 1');
-  await client.query(`insert into public.erp_order_changes select id, (select revision from public.erp_order_revision) from public.orders
-    on conflict (order_id) do update set revision = excluded.revision`);
+  await announceChange(client);
   await client.query("notify pgrst, 'reload schema'");
   return { counts, warnings };
 }
@@ -273,4 +283,5 @@ async function replaceAll(pool, source, onProgress = () => {}) {
 module.exports = {
   BATCH, UserError, parseConnection, toUrl, explain, connect, readShape,
   postgresSource, cloudSource, fileSource, writeFile, replaceAll, fill, q,
+  matchShape, cursorBatches, announceChange,
 };

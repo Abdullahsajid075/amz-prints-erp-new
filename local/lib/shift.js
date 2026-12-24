@@ -3,7 +3,34 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { API_DIR } = require('./config');
 const { schemaFiles } = require('./database');
-const { UserError, fill } = require('./sources');
+const { UserError, fill, q } = require('./sources');
+
+/** Only the ERP server's secret key may use these tables, never the public key. */
+async function lockDown(remote) {
+  await remote.query(`
+    do $$ declare item regclass; begin
+      for item in select c.oid::regclass from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' loop
+        execute format('alter table %s enable row level security', item);
+      end loop;
+    end $$;
+    grant usage on schema public to service_role;
+    revoke all on all tables in schema public from public, anon, authenticated;
+    revoke all on all sequences in schema public from public, anon, authenticated;
+    revoke all on all functions in schema public from public, anon, authenticated;
+    grant all on all tables in schema public to service_role;
+    grant all on all sequences in schema public to service_role;
+    grant execute on all functions in schema public to service_role;
+  `);
+}
+
+/** The same for tables that a sync has just added to a project already in use; its other tables stay as they are. */
+async function lockTables(remote, tables) {
+  for (const table of tables) {
+    await remote.query(`alter table public.${q(table)} enable row level security;
+      revoke all on public.${q(table)} from public, anon, authenticated;
+      grant all on public.${q(table)} to service_role`);
+  }
+}
 
 async function shiftOnline(remote, source, onProgress = () => {}) {
   // Never over existing tables: they could be another app, or an online ERP already in use.
@@ -20,23 +47,9 @@ async function shiftOnline(remote, source, onProgress = () => {}) {
       await remote.query(fs.readFileSync(path.join(API_DIR, name), 'utf8').replace(/^(begin|commit);\s*$/gim, ''));
     }
     const result = await fill(remote, source, onProgress);
-    // Only the ERP server's secret key may use these tables, never the public key.
-    await remote.query(`
-      do $$ declare item regclass; begin
-        for item in select c.oid::regclass from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' loop
-          execute format('alter table %s enable row level security', item);
-        end loop;
-      end $$;
-      grant usage on schema public to service_role;
-      revoke all on all tables in schema public from public, anon, authenticated;
-      revoke all on all sequences in schema public from public, anon, authenticated;
-      revoke all on all functions in schema public from public, anon, authenticated;
-      grant all on all tables in schema public to service_role;
-      grant all on all sequences in schema public to service_role;
-      grant execute on all functions in schema public to service_role;
-    `);
+    await lockDown(remote);
     for (const [table, count] of Object.entries(result.counts)) {
-      const { rows: [{ n }] } = await remote.query(`select count(*)::int as n from public."${table.replace(/"/g, '""')}"`);
+      const { rows: [{ n }] } = await remote.query(`select count(*)::int as n from public.${q(table)}`);
       if (n !== count) throw new Error(`${table}: ${count} rows sent, ${n} found`);
     }
     await remote.query('commit');
@@ -47,4 +60,4 @@ async function shiftOnline(remote, source, onProgress = () => {}) {
   }
 }
 
-module.exports = { shiftOnline };
+module.exports = { shiftOnline, lockTables };

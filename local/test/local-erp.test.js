@@ -90,6 +90,7 @@ before(async () => {
   await root.query("create role mover login password 'pw' createrole bypassrls");
   await root.query('grant set on parameter session_replication_role to mover');
   await root.query('create database live owner mover');
+  await root.query('create database spare owner mover');
   await root.query('create role anon; create role authenticated; create role service_role bypassrls;');
   await root.end();
   online = new pg.Client(cloudUrl('online'));
@@ -211,7 +212,7 @@ test('an empty project becomes the online database, and one in use is refused', 
   const done = await first.local('shiftOnline', { connection: live });
   assert.equal(done.error, undefined);
   assert.equal(done.counts.orders, 1200);
-  assert.match((await first.local('shiftOnline', { connection: live })).error, /pehle se tables/);
+  assert.match((await first.local('shiftOnline', { connection: live })).error, /copy hai/);
   const db = new pg.Client(live);
   await db.connect();
   try {
@@ -229,6 +230,7 @@ test('an empty project becomes the online database, and one in use is refused', 
     // The ERP's own triggers work there afterwards.
     await db.query("insert into customers (id, name, phone) values ('zz', 'Test', '03001234567')");
     assert.equal((await db.query("select customer_code from customers where id = 'zz'")).rows[0].customer_code, 'TEST-4567');
+    await db.query("delete from customers where id = 'zz'");
   } finally { await db.end(); }
 });
 
@@ -279,4 +281,96 @@ test('the daily file restores, and a damaged one is refused without losing data'
   const done = await second.local('restoreFile', { name: daily.name });
   assert.equal(done.error, undefined);
   assert.equal((await second.erp('GET', '/customers')).length, 1501);
+});
+
+test('the computer follows the online ERP, stands in for it, and moves it to a spare', async () => {
+  const dbs = {};
+  for (const name of ['live', 'spare']) {
+    dbs[name] = new pg.Client(`postgresql://mover:pw@127.0.0.1:${cloudPort}/${name}`);
+    await dbs[name].connect();
+  }
+  const { live, spare } = dbs;
+  const url = (name) => ({ connection: `postgresql://mover:pw@127.0.0.1:${cloudPort}/${name}` });
+  const sums = async (db) => {
+    const { rows } = await db.query("select relname as t from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and relname not like 'erp_order_%' order by 1");
+    const all = {};
+    for (const { t } of rows) all[t] = (await db.query(`select md5(string_agg(d, '|' order by d collate "C")) as sum from (select to_jsonb(t)::text from public."${t}" t) x(d)`)).rows[0].sum;
+    return all;
+  };
+  const good = async (action, body) => {
+    const answer = await first.local(action, body);
+    assert.equal(answer.error, undefined, action);
+    return answer;
+  };
+  try {
+    assert.equal((await first.status()).mode, 'copy');
+    assert.equal((await first.erp('POST', '/customers', { name: 'Lost', phone: '03110000000' }))._status, 423);
+    assert.equal((await first.erp('GET', '/orders')).length, 1200);
+    assert.match((await first.local('import', url('live'))).error, /copy hai/);
+    await live.query("insert into customers (id, name, phone) values ('zz', 'Test', '03001234567')");
+    await good('copyNow');
+
+    // A price change must not fetch the photo again, a new photo must arrive, and numbers may move between rows.
+    const NEW_PHOTO = `${PHOTO}AAAA`;
+    await live.query("update products set name = 'Cup' where id = 'p1'");
+    await live.query("insert into products (id, name, full_description, image) values ('p2', 'Cap', 'Red', $1)", [NEW_PHOTO]);
+    await live.query("delete from customers where id = 'zz'; insert into customers (id, name, phone) values ('zy', 'Test', '03001234567'); delete from orders where id = 'o1200'");
+    await live.query('create table later (id int primary key, note text); insert into later values (1, $$x$$)');
+    assert.deepEqual([(await good('copyNow')).sent, (await good('copyNow')).sent], [4, 0]);
+    const names = (await first.erp('GET', '/products')).map((p) => [p.name, p.image.length]).sort();
+    assert.deepEqual(names, [['Cap', NEW_PHOTO.length], ['Cup', PHOTO.length]]);
+    assert.equal((await first.erp('GET', '/orders')).length, 1199);
+
+    await good('setSpare', url('spare'));
+    assert.deepEqual(await sums(spare), await sums(live));
+    await live.query("update customers set name = 'Changed' where id = 'c5'");
+    await good('copyNow');
+    assert.deepEqual(await sums(spare), await sums(live));
+
+    // Online is down: work here, then send it back.
+    await good('startStandin');
+    const made = await first.erp('POST', '/customers', { name: 'Stand In', phone: '03119999999' });
+    assert.ok(made.id);
+    await first.erp('DELETE', '/customers/c9');
+    await good('endStandin');
+    assert.equal((await live.query("select count(*)::int n from customers where name = 'Stand In' or id = 'c9'")).rows[0].n, 1);
+    assert.equal((await good('copyNow')).sent, 0);
+    assert.deepEqual(await sums(spare), await sums(live));
+
+    // Both sides changed: nothing happens until the person chooses.
+    for (const keep of ['online', 'local']) {
+      await good('startStandin');
+      const here = await first.erp('POST', '/customers', { name: `Here ${keep}`, phone: keep === 'local' ? '03118888888' : '03117777777' });
+      await live.query('insert into customers (id, name, phone) values ($1, $1, $1)', [`there-${keep}`]);
+      const before = await sums(live);
+      assert.equal((await first.local('endStandin')).code, 'BOTH_CHANGED');
+      assert.deepEqual(await sums(live), before);
+      await good('endStandin', { keep });
+      const { rows } = await live.query('select id from customers where id = any($1)', [[here.id, `there-${keep}`]]);
+      assert.deepEqual(rows, [{ id: keep === 'local' ? here.id : 'there-online' }]);
+      await good('copyNow');
+    }
+    assert.ok((await first.status()).files.some((file) => file.name.endsWith('-online.erpbackup')));
+
+    // The main one fails; the spare takes its place, and the old one becomes the spare.
+    await good('useSpare');
+    assert.match((await first.local('setSpare', url('spare'))).error, /online ERP wala/);
+    await spare.query("insert into customers (id, name, phone) values ('after', 'After', '1')");
+    await good('copyNow');
+    assert.deepEqual(await sums(live), await sums(spare));
+
+    // Entries on the spare stop the copy instead of vanishing.
+    await live.query("insert into customers (id, name, phone) values ('own', 'Own', '2')");
+    assert.match((await first.local('copyNow')).error, /nayi entries/);
+    assert.equal((await live.query("select count(*)::int n from customers where id = 'own'")).rows[0].n, 1);
+    assert.equal((await first.local('setSpare', url('live'))).code, 'SPARE_IN_USE');
+    await good('setSpare', { ...url('live'), replace: true });
+    assert.deepEqual(await sums(live), await sums(spare));
+
+    const { rows: open } = await spare.query("select relname from pg_class c where relnamespace = 'public'::regnamespace and relkind = 'r' and (has_table_privilege('anon', c.oid, 'select') or not relrowsecurity)");
+    assert.deepEqual(open, []);
+  } finally {
+    await live.end();
+    await spare.end();
+  }
 });

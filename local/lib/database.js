@@ -99,6 +99,12 @@ async function applySchema(pool, config) {
       create table if not exists erp_local.backup_state (
         table_name text, id text, hash text not null, primary key (table_name, id)
       );
+      create table if not exists erp_local.sync_rows (
+        link text, table_name text, id text, version text not null, primary key (link, table_name, id)
+      );
+      create table if not exists erp_local.sync_tables (
+        link text, table_name text, signature text not null, primary key (link, table_name)
+      );
     `);
     await client.query(`alter role authenticator password ${client.escapeLiteral(config.databasePassword)}`);
     const files = schemaFiles();
