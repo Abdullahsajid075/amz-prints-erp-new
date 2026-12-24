@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
@@ -230,7 +231,10 @@ const Acknowledgments = () => {
                   >
                     <ShoppingBag className="h-4 w-4 mr-1" />Create vendor PO
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => resolvePurchase(row)}>Resolve</Button>
+                  <CardMenu
+                    name={row.name}
+                    groups={[{ items: [{ label: 'Mark resolved', icon: ClipboardCheck, hint: 'Hides this card', onSelect: () => resolvePurchase(row) }] }]}
+                  />
                 </div>
               </article>
             ))}
@@ -334,9 +338,10 @@ const Acknowledgments = () => {
                   >
                     <Bell className="h-4 w-4 mr-1" />Reminder
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => openReschedule(row)}>
-                    <CalendarClock className="h-4 w-4 mr-1" />Reschedule
-                  </Button>
+                  <CardMenu
+                    name={row.customerName || row.poNumber}
+                    groups={[{ items: [{ label: 'Reschedule', icon: CalendarClock, hint: 'Pick a date', onSelect: () => openReschedule(row) }] }]}
+                  />
                 </div>
               </article>
             ))}
@@ -368,9 +373,10 @@ const Acknowledgments = () => {
                   >
                     <Bell className="h-4 w-4 mr-1" />Reminder
                   </Button>
-                  <Button variant="outline" size="sm" onClick={() => openReschedule(row)}>
-                    <CalendarClock className="h-4 w-4 mr-1" />Reschedule
-                  </Button>
+                  <CardMenu
+                    name={row.customerName || row.poNumber}
+                    groups={[{ items: [{ label: 'Reschedule', icon: CalendarClock, hint: 'Pick a date', onSelect: () => openReschedule(row) }] }]}
+                  />
                 </div>
               </article>
             ))}

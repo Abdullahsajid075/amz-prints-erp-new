@@ -2,6 +2,7 @@ import { todayKey } from '@/utils/today';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -349,7 +350,23 @@ const Employees = () => {
                   </Badge>
                 </div>
                 <div className="p-2 space-y-1">
-                  <p className="font-semibold text-sm leading-tight line-clamp-1" style={{ color: '#1F2937' }}>{emp.name}</p>
+                  <div className="flex items-center gap-1">
+                    <p className="min-w-0 flex-1 font-semibold text-sm leading-tight line-clamp-1" style={{ color: '#1F2937' }}>{emp.name}</p>
+                    <CardMenu
+                      name={emp.name}
+                      className="-my-1 -mr-1"
+                      testId={`employee-menu-${emp.id}`}
+                      groups={[
+                        {
+                          items: [
+                            { label: 'Edit employee', icon: Edit, onSelect: () => openEdit(emp) },
+                            { label: 'Print documents', icon: IdCard, hint: 'Card, badge, letter', onSelect: () => openDocs(emp) },
+                          ],
+                        },
+                        { items: [{ label: 'Delete employee', icon: Trash2, danger: true, onSelect: () => handleDelete(emp.id) }] },
+                      ]}
+                    />
+                  </div>
                   <p className="text-[11px] text-gray-500 line-clamp-1">
                     {emp.designation || emp.role || 'Staff'}
                     {emp.department ? ` · ${emp.department}` : ''}
@@ -365,17 +382,6 @@ const Employees = () => {
                   {emp.salary != null && emp.salary !== '' && Number(emp.salary) > 0 && (
                     <p className="text-[11px] font-medium" style={{ color: accent }}>{formatCurrency(Number(emp.salary) || 0)}</p>
                   )}
-                  <div className="flex gap-1 pt-1">
-                    <Button size="sm" variant="outline" className="h-7 flex-1 text-[11px]" onClick={() => openEdit(emp)}>
-                      <Edit className="h-3 w-3 mr-1" />Edit
-                    </Button>
-                    <Button size="sm" variant="outline" className="h-7 w-7 p-0" title="Card / Badge / Letter" onClick={() => openDocs(emp)}>
-                      <IdCard className="h-3.5 w-3.5" style={{ color: accent }} />
-                    </Button>
-                    <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => handleDelete(emp.id)}>
-                      <Trash2 className="h-3 w-3 text-rose-500" />
-                    </Button>
-                  </div>
                 </div>
               </CardContent>
             </Card>

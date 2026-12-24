@@ -1,11 +1,11 @@
 import AppLoader from '@/components/shared/AppLoader';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { getLiveSnapshot, saveLiveSnapshot, useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { tokenStorage } from '@/services/tokenStorage';
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -16,10 +16,10 @@ import { invoicesAPI } from '@/services/api';
 import { notifyOrderEvent, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
-import { formatCurrency, formatDate, invoiceOrderIds, invoiceBalanceDue, invoicePendingScore } from '@/utils/helpers';
+import { formatCardCurrency, formatCurrency, formatDate, invoiceOrderIds, invoiceBalanceDue, invoicePendingScore } from '@/utils/helpers';
 import { sortBy, pinFirst } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
-import { Plus, Search, Eye, Edit, FileText, Copy as CopyIcon, Wallet, Combine, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Plus, Search, Eye, Edit, FileText, Copy as CopyIcon, Wallet, Combine, Bell, Printer, Trash2 } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import { toast } from 'sonner';
@@ -92,20 +92,37 @@ const Invoices = () => {
     }
   }
 
-  const invoiceMenu = (invoice) => (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button type="button" size="icon" variant="ghost" className="h-7 w-7 shrink-0" aria-label={`Actions for ${invoice.invoiceNumber}`}>
-          <MoreHorizontal className="h-4 w-4" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem className="text-red-600" onSelect={() => { setDeleteError(''); setAdminPassword(''); setDeleteTarget(invoice); }}>
-          <Trash2 className="mr-2 h-4 w-4" />Delete Invoice
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+  const invoiceMenu = (invoice, { row = false } = {}) => {
+    const due = invoiceBalance(invoice) > 0;
+    return (
+      <CardMenu
+        name={invoice.invoiceNumber}
+        testId={`invoice-menu-${invoice.id}`}
+        groups={[
+          {
+            items: [
+              !row && { label: 'Edit invoice', icon: Edit, onSelect: () => navigate(`/invoices/${invoice.id}/edit`), testId: `edit-invoice-${invoice.id}` },
+              due && { label: 'Receive payment', icon: Wallet, iconClass: 'text-emerald-700', onSelect: () => setPaymentInvoice(invoice), testId: `pay-invoice-${invoice.id}` },
+              { label: 'Print invoice', icon: Printer, hint: 'A4 or PDF', onSelect: () => navigate(`/invoices/${invoice.id}`, { state: { print: true } }), testId: `print-invoice-${invoice.id}` },
+            ],
+          },
+          {
+            label: 'Message customer',
+            items: [
+              { label: 'Send invoice', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => shareOnWhatsApp(invoice), testId: `whatsapp-invoice-${invoice.id}` },
+              due && { label: 'Ask for payment', icon: Bell, iconClass: 'text-amber-700', hint: 'WhatsApp', onSelect: () => sendPaymentReminder(invoice), testId: `remind-invoice-${invoice.id}` },
+              { label: 'Copy invoice link', icon: CopyIcon, onSelect: () => copyShareLink(invoice), testId: `share-invoice-${invoice.id}` },
+            ],
+          },
+          {
+            items: [
+              { label: 'Delete invoice', icon: Trash2, danger: true, hint: 'Admin password', onSelect: () => { setDeleteError(''); setAdminPassword(''); setDeleteTarget(invoice); } },
+            ],
+          },
+        ]}
+      />
+    );
+  };
 
   const filtered = (Array.isArray(invoices) ? invoices : []).filter(inv =>
     !search ||
@@ -399,7 +416,7 @@ const Invoices = () => {
               {activeInvoices.map(invoice => (
                 <div
                   key={invoice.id}
-                  className={`group relative bg-white border rounded-xl p-3.5 hover:shadow-md hover:border-orange-200 transition-all ${
+                  className={`group relative bg-white border rounded-xl p-3 hover:shadow-md hover:border-orange-200 transition-all ${
                     invoicePendingScore(invoice)
                       ? 'border-orange-300 ring-1 ring-orange-100'
                       : 'border-gray-100'
@@ -407,7 +424,7 @@ const Invoices = () => {
                   data-testid={`invoice-card-${invoice.id}`}
                 >
                   <div className="absolute top-0 left-0 right-0 h-0.5 rounded-t-xl" style={{ background: 'linear-gradient(90deg, #c84208, #24211e)' }} />
-                  <div className="flex items-start justify-between mb-2">
+                  <div className="flex items-start justify-between gap-1 mb-1">
                     <label className="flex items-center gap-2 min-w-0">
                       <input
                         type="checkbox"
@@ -421,7 +438,6 @@ const Invoices = () => {
                         aria-label={`Select ${invoice.invoiceNumber}`}
                       />
                       <div className="min-w-0">
-                      <p className="text-[9px] text-gray-500 uppercase tracking-wider font-semibold">Invoice</p>
                       <h3 className="text-sm font-bold break-words" style={{ color: '#1F2937' }}>{invoice.invoiceNumber}</h3>
                       {invoiceOrderIds(invoice).length > 0 && (
                         <p className="text-[10px] text-orange-600 truncate">
@@ -430,59 +446,24 @@ const Invoices = () => {
                       )}
                       </div>
                     </label>
-                    <div className="flex items-center gap-1">
+                    <div className="-mr-1.5 -mt-1 flex shrink-0 items-center gap-0.5">
                       <Badge className={`${getStatusBadge(invoice.status)} text-[9px] shrink-0`}>{invoice.status}</Badge>
                       {invoiceMenu(invoice)}
                     </div>
                   </div>
 
-                  <div className="pb-2 mb-2 border-b border-gray-100">
-                    <p className="text-xs font-semibold truncate" style={{ color: '#1F2937' }}>{invoice.customerName}</p>
-                    <p className="text-[10px] text-gray-500">{formatDate(invoice.date)}</p>
+                  <p className="text-sm font-semibold truncate text-ink">{invoice.customerName}</p>
+
+                  <div className="grid grid-cols-2 gap-2 my-2 rounded-lg bg-muted px-2.5 py-1.5">
+                    <div><p className="text-[9px] text-gray-500 uppercase">Total</p><p className="text-[13px] font-bold" style={{ color: '#c84208' }}>{formatCardCurrency(invoice.totalAmount)}</p></div>
+                    <div><p className="text-[9px] text-gray-500 uppercase">Balance</p><p className={`text-[13px] font-bold ${invoicePendingScore(invoice) ? 'text-red-600' : 'text-gray-700'}`}>{formatCardCurrency(invoiceBalance(invoice))}</p></div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 mb-2">
-                    <div><p className="text-[9px] text-gray-500 uppercase">Total</p><p className="text-sm font-bold" style={{ color: '#c84208' }}>{formatCurrency(invoice.totalAmount)}</p></div>
-                    <div><p className="text-[9px] text-gray-500 uppercase">Balance</p><p className={`text-sm font-bold ${invoicePendingScore(invoice) ? 'text-red-600' : 'text-gray-700'}`}>{formatCurrency(invoiceBalance(invoice))}</p></div>
-                  </div>
-
-                  <div className="flex gap-1 flex-wrap">
-                    <Button size="sm" className="flex-1 text-white h-7 text-[11px] px-2" style={{ backgroundColor: '#c84208' }} onClick={() => navigate(`/invoices/${invoice.id}`)} data-testid={`view-invoice-${invoice.id}`}>
-                      <Eye className="h-3 w-3 mr-1" />View
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-gray-500">{formatDate(invoice.date)}</span>
+                    <Button size="sm" className="rounded-lg" onClick={() => navigate(`/invoices/${invoice.id}`)} data-testid={`view-invoice-${invoice.id}`}>
+                      <Eye className="h-3 w-3" />View
                     </Button>
-                    <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => navigate(`/invoices/${invoice.id}/edit`)} title="Edit" data-testid={`edit-invoice-${invoice.id}`}>
-                      <Edit className="h-3 w-3" />
-                    </Button>
-                    <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => copyShareLink(invoice)} title="Copy link" data-testid={`share-invoice-${invoice.id}`}>
-                      <CopyIcon className="h-3 w-3" />
-                    </Button>
-                    <Button size="icon" variant="outline" className="h-7 w-7 text-green-600 hover:bg-green-50" onClick={() => shareOnWhatsApp(invoice)} title="WhatsApp" data-testid={`whatsapp-invoice-${invoice.id}`}>
-                      <WhatsAppIcon className="h-3 w-3" />
-                    </Button>
-                    {invoiceBalance(invoice) > 0 && (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-[11px] px-2 text-emerald-700 border-emerald-300 hover:bg-emerald-50"
-                          onClick={() => setPaymentInvoice(invoice)}
-                          title="Record payment"
-                          data-testid={`pay-invoice-${invoice.id}`}
-                        >
-                          <Wallet className="h-3 w-3 mr-1" />Pay
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-[11px] px-2 text-amber-700 border-amber-300 hover:bg-amber-50"
-                          onClick={() => sendPaymentReminder(invoice)}
-                          title="Payment reminder"
-                          data-testid={`remind-invoice-${invoice.id}`}
-                        >
-                          <WhatsAppIcon className="h-3 w-3 mr-1" />Remind
-                        </Button>
-                      </>
-                    )}
                   </div>
                 </div>
               ))}
@@ -517,9 +498,12 @@ const Invoices = () => {
                       <td className="py-2.5 px-3 font-semibold">{invoice.invoiceNumber}</td>
                       <td className="py-2.5 px-3 truncate max-w-[180px]">{invoice.customerName}</td>
                       <td className="py-2.5 px-3 text-right">{formatCurrency(invoice.totalAmount)}</td>
-                      <td className="py-2.5 px-3"><div className="flex items-center gap-1"><Badge className={getStatusBadge(invoice.status)}>{invoice.status}</Badge>{invoiceMenu(invoice)}</div></td>
+                      <td className="py-2.5 px-3"><Badge className={getStatusBadge(invoice.status)}>{invoice.status}</Badge></td>
                       <td className="py-2.5 px-3 text-right">
-                        <Button size="sm" variant="ghost" onClick={() => navigate(`/invoices/${invoice.id}`)}>View</Button>
+                        <div className="flex items-center justify-end gap-1">
+                          <Button size="sm" variant="outline" onClick={() => navigate(`/invoices/${invoice.id}`)}><Eye className="h-3 w-3" />View</Button>
+                          {invoiceMenu(invoice, { row: true })}
+                        </div>
                       </td>
                     </tr>
                   ))}

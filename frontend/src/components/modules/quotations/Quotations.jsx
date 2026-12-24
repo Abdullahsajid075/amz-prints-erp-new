@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { quotationsAPI } from '@/services/api';
@@ -195,32 +196,21 @@ const Quotations = () => {
                       </td>
                       <td className="py-2.5 px-3 text-right">
                         <div className="flex items-center gap-1 justify-end">
-                          {!(['accepted'].includes(String(q.status || '').trim().toLowerCase())
-                            || /accept|converted/i.test(String(q.status || ''))) && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 text-xs gap-1 border-green-200 text-green-700 hover:bg-green-50"
-                              title="Follow up on WhatsApp"
-                              data-testid={`quotation-followup-${q.id}`}
-                              onClick={() => sendFollowUp(q)}
-                            >
-                              <WhatsAppIcon className="h-3.5 w-3.5" />
-                              <span className="hidden sm:inline">Follow up</span>
-                            </Button>
-                          )}
-                          <Button size="icon" variant="ghost" className="h-8 w-8" title="View / Edit" onClick={() => navigate(`/quotations/${q.id}/edit`)}>
-                            <Edit className="h-4 w-4" />
-                          </Button>
-                          <Button size="icon" variant="ghost" className="h-8 w-8" title="Open" onClick={() => navigate(`/quotations/${q.id}/edit`)}>
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          <Button size="icon" variant="ghost" className="h-8 w-8" title="Print" onClick={() => handlePrint(q)}>
-                            <Printer className="h-4 w-4" />
-                          </Button>
-                          <Button size="icon" variant="ghost" className="h-8 w-8" title="Delete" onClick={() => handleDelete(q.id)}>
-                            <Trash2 className="h-4 w-4 text-red-600" />
-                          </Button>
+                          <Button size="sm" variant="outline" onClick={() => navigate(`/quotations/${q.id}/edit`)}><Eye className="h-3 w-3" />View</Button>
+                          <CardMenu
+                            name={q.orderId}
+                            testId={`quotation-menu-${q.id}`}
+                            groups={[
+                              {
+                                items: [
+                                  { label: 'Edit quotation', icon: Edit, onSelect: () => navigate(`/quotations/${q.id}/edit`) },
+                                  { label: 'Print quotation', icon: Printer, hint: 'A4 page', onSelect: () => handlePrint(q) },
+                                  !/accept|converted/i.test(String(q.status || '')) && { label: 'Follow up', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => sendFollowUp(q), testId: `quotation-followup-${q.id}` },
+                                ],
+                              },
+                              { items: [{ label: 'Delete quotation', icon: Trash2, danger: true, onSelect: () => handleDelete(q.id) }] },
+                            ]}
+                          />
                         </div>
                       </td>
                     </tr>

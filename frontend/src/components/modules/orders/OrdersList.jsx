@@ -2,16 +2,17 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { ordersAPI, settingsAPI, invoicesAPI, productsAPI } from '@/services/api';
 import { openInvoicesForCustomer } from '@/utils/invoiceOrders';
-import { formatCurrency, formatDate, getStatusColor, invoiceBalanceDue } from '@/utils/helpers';
+import { formatCardCurrency, formatCurrency, formatDate, getStatusColor, invoiceBalanceDue } from '@/utils/helpers';
 import { documentFileName } from '@/utils/printHelpers';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
-import { ORDER_STATUS, ORDER_STATUS_OPTIONS, isOpenOrder, isNotStartedOrder, isSettledOrderStatus, isCancelledOrderStatus, isWebsiteOrder, isPendingStatus, isPendingWebsiteOrder, normalizeOrderStatus } from '@/utils/constants';
+import { ORDER_STATUS, ORDER_STATUS_OPTIONS, OPEN_ORDER_STATUSES, isOpenOrder, isNotStartedOrder, isSettledOrderStatus, isCancelledOrderStatus, isWebsiteOrder, isPendingStatus, isPendingWebsiteOrder, normalizeOrderStatus } from '@/utils/constants';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver, isReadyForDeliveryStatus } from '@/utils/deliveryRules';
 import { sortBy, pinFirst } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
@@ -31,6 +32,16 @@ const ORDER_SORT_OPTS = [
   { value: 'status', label: 'Status' },
   { value: 'totalAmount', label: 'Amount' },
 ];
+
+/** Light background and count colour of each status column. */
+const COLUMN_STYLE = {
+  [ORDER_STATUS.PENDING]: { panel: 'border-amber-200 bg-amber-50', dot: 'bg-amber-500' },
+  [ORDER_STATUS.RECEIVED]: { panel: 'border-blue-200 bg-blue-50', dot: 'bg-blue-500' },
+  [ORDER_STATUS.DESIGNING]: { panel: 'border-purple-200 bg-purple-50', dot: 'bg-purple-500' },
+  [ORDER_STATUS.PROOF_APPROVAL]: { panel: 'border-pink-200 bg-pink-50', dot: 'bg-pink-500' },
+  [ORDER_STATUS.PRINTING]: { panel: 'border-cyan-200 bg-cyan-50', dot: 'bg-cyan-500' },
+  [ORDER_STATUS.READY]: { panel: 'border-green-200 bg-green-50', dot: 'bg-green-500' },
+};
 
 const COMPLETED_STATUSES = ['Delivered', 'Cancelled'];
 
@@ -143,6 +154,14 @@ const OrdersList = () => {
     const co = sortedOrders.filter((o) => !isOpenOrder(o) && (COMPLETED_STATUSES.includes(o.status) || isSettledOrderStatus(o.status)));
     return { inProgress: ip, completed: co };
   }, [sortedOrders]);
+
+  const columns = useMemo(() => OPEN_ORDER_STATUSES.map((status) => ({
+    status,
+    orders: inProgress.filter((order) => normalizeOrderStatus(order.status).toLowerCase() === status.toLowerCase()),
+  })), [inProgress]);
+
+  const showColumn = (status) => document.getElementById(`order-column-${status}`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
 
   const handleView = useCallback(async (orderId) => {
     try {
@@ -295,14 +314,17 @@ const OrdersList = () => {
     }
   };
 
-  const StatusSelect = ({ order, compact }) => (
+  const StatusSelect = ({ order, compact, tinted }) => (
     <Select
       value={normalizeOrderStatus(order.status) || ORDER_STATUS.RECEIVED}
       disabled={!!statusBusyId}
       onValueChange={(v) => changeOrderStatus(order, v)}
     >
       <SelectTrigger
-      className={compact ? 'h-7 w-[132px] text-[10px] px-2 rounded-lg bg-white/70' : 'h-8 w-full text-xs rounded-lg bg-white/70'}
+      className={tinted
+          ? `h-8 min-w-0 flex-1 rounded-lg border-transparent px-2.5 text-xs font-semibold shadow-none [&>span]:truncate ${getStatusColor(normalizeOrderStatus(order.status) || ORDER_STATUS.RECEIVED)}`
+          : compact ? 'h-7 w-[132px] text-[10px] px-2 rounded-lg bg-white/70' : 'h-8 w-full text-xs rounded-lg bg-white/70'}
+        aria-label={`Status of ${order.orderId || 'order'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <SelectValue />
@@ -618,157 +640,109 @@ const OrdersList = () => {
     }
   };
 
+  const orderMenu = (order, { row = false } = {}) => {
+    const cancelled = isCancelledOrderStatus(order.status);
+    const deliverGate = canManuallyDeliver(order, catalog);
+    const showDesignReminders = needsDesignDocsReminder(order);
+    return (
+      <CardMenu
+        name={order.orderId}
+        testId={`order-menu-${order.id}`}
+        groups={[
+          {
+            items: [
+              !row && !isLockedOrder(order) && { label: 'Edit order', icon: Edit, onSelect: () => navigate(`/orders/${order.id}/edit`), testId: `edit-order-${order.id}` },
+              row && { label: 'Duplicate order', icon: Copy, onSelect: () => handleDuplicate(order.id) },
+              !row && !isLockedOrder(order) && {
+                label: 'Mark delivered',
+                icon: Truck,
+                hint: deliverGate.ok ? '' : (deliverGate.message === STOCK_REQUIRED_MESSAGE ? 'Purchase required' : 'Invoice required'),
+                disabled: !!statusBusyId,
+                onSelect: () => confirmManualDeliver(order),
+                testId: `deliver-order-${order.id}`,
+              },
+              { label: 'Receive payment', icon: Wallet, iconClass: 'text-emerald-700', onSelect: () => openPayment(order), testId: `pay-order-${order.id}` },
+              order.invoiceId && { label: 'Open invoice', icon: FileText, hint: order.invoiceNumber, onSelect: () => navigate(`/invoices/${order.invoiceId}`), testId: `invoice-order-${order.id}` },
+              !order.invoiceId && !cancelled && { label: 'Create invoice', icon: FileText, onSelect: () => handleGenerateInvoice(order), testId: `invoice-order-${order.id}` },
+              !order.invoiceId && !cancelled && { label: 'Add to current invoice', icon: Link, onSelect: () => handleAddToCurrentInvoice(order), testId: `add-current-invoice-${order.id}` },
+            ],
+          },
+          {
+            label: 'Print',
+            items: [
+              { label: 'Order sheet', icon: Printer, hint: 'A4 page', onSelect: () => handlePrint(order), testId: `print-order-${order.id}` },
+              { label: 'Customer slip', icon: Receipt, hint: 'POS printer', onSelect: () => handlePrintOrderSlip(order), testId: `order-slip-${order.id}` },
+              !row && isReadyForDeliveryStatus(order.status) && { label: 'Delivery slip', icon: Truck, hint: 'With the parcel', onSelect: () => navigate(`/orders/${order.id}/delivery-slip`), testId: `delivery-slip-${order.id}` },
+            ],
+          },
+          {
+            label: 'Message customer',
+            items: [
+              { label: 'Order status', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => handleWhatsApp(order), testId: `whatsapp-order-${order.id}` },
+              showDesignReminders && { label: 'Ask for approval', icon: Bell, iconClass: 'text-amber-700', hint: 'WhatsApp', onSelect: () => sendOrderReminder(order, 'approval'), testId: `reminder-approval-${order.id}` },
+              showDesignReminders && { label: 'Ask for docs / data', icon: Bell, iconClass: 'text-sky-700', hint: 'WhatsApp', onSelect: () => sendOrderReminder(order, 'documents'), testId: `reminder-docs-${order.id}` },
+              { label: 'Ask for advance', icon: Bell, iconClass: 'text-emerald-700', hint: hasAdvanceReceived(order) ? 'Already paid' : 'WhatsApp', disabled: hasAdvanceReceived(order), onSelect: () => sendOrderReminder(order, 'advance'), testId: `reminder-advance-${order.id}` },
+              orderIsDeliveredWithBalance(order) && { label: 'Ask for balance', icon: Bell, iconClass: 'text-green-700', hint: 'WhatsApp', onSelect: () => handleUrduBalanceRequest(order), testId: `balance-urdu-${order.id}` },
+              { label: 'Copy tracking link', icon: Link2, onSelect: () => copyTrackingLink(order), testId: `track-link-${order.id}` },
+            ],
+          },
+        ]}
+      />
+    );
+  };
+
   const renderCard = (order) => (
     <div
       key={order.id}
       className={`order-card-3d ${isNotStartedOrder(order) ? 'order-card-3d--priority' : ''}`}
       data-testid={`order-card-${order.id}`}
     >
-      <div className="order-card-3d-inner">
+      <div className="order-card-3d-inner !p-3">
         <div className="order-card-3d-body">
-          <div className="flex items-start justify-between mb-2.5 gap-2">
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Order</p>
-              <h3 className="text-lg font-display font-bold truncate" style={{ color: '#24211e' }}>{order.orderId}</h3>
-              <div className="flex flex-wrap items-center gap-1 mt-0.5">
-                {isWebsiteOrder(order) && (
-                  <Badge className="bg-sky-100 text-sky-800 text-[9px] px-1.5 py-0 h-4" data-testid={`website-badge-${order.id}`}>
-                    <Globe className="h-2.5 w-2.5 mr-0.5" />Website
-                  </Badge>
-                )}
-              </div>
-            </div>
-            <Badge className={`${getStatusColor(order.status)} text-[10px] shrink-0 shadow-sm`}>{order.status}</Badge>
+          <div className="flex items-center gap-1.5">
+            <h3 className="min-w-0 truncate font-display text-base font-bold text-ink">{order.orderId}</h3>
+            {isWebsiteOrder(order) && (
+              <Badge className="h-4 shrink-0 bg-sky-100 px-1.5 py-0 text-[9px] text-sky-800" data-testid={`website-badge-${order.id}`}>
+                <Globe className="mr-0.5 h-2.5 w-2.5" />Website
+              </Badge>
+            )}
+            <div className="-mr-1.5 ml-auto shrink-0">{orderMenu(order)}</div>
           </div>
-          <div className="mb-2.5">
-            <StatusSelect order={order} />
-          </div>
-          <div className="space-y-1 mb-1">
-            <div className="flex items-center gap-2 text-sm">
-              <User className="h-3.5 w-3.5 shrink-0" style={{ color: '#c84208' }} />
-              <span className="font-semibold truncate" style={{ color: '#24211e' }}>{order.customerName}</span>
-            </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500">
-              <span>{formatDate(order.date)}</span>
-              <span>Due {formatDate(order.deliveryDate)}</span>
-            </div>
-          </div>
-          <div className="order-glass-money">
+          <p className="truncate text-sm font-semibold text-ink">{order.customerName}</p>
+          <p className="mt-0.5 flex justify-between gap-2 text-[11px] text-slate-500">
+            <span>{formatDate(order.date)}</span>
+            <span>Due {formatDate(order.deliveryDate)}</span>
+          </p>
+          <div className="order-glass-money !my-2 !flex flex-wrap justify-between !gap-x-1.5 !gap-y-1 !px-2.5 sm:!px-1.5 !py-1.5">
             <div>
               <p className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Total</p>
-              <p className="text-sm font-bold" style={{ color: '#c84208' }}>{formatCurrency(orderDisplayTotal(order))}</p>
+              <p className="text-[13px] sm:text-[11px] font-bold" style={{ color: '#c84208' }}>{formatCardCurrency(orderDisplayTotal(order))}</p>
             </div>
             <div>
               <p className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Received</p>
-              <p className="text-sm font-bold text-emerald-700">{formatCurrency(order.advancePayment || 0)}</p>
+              <p className="text-[13px] sm:text-[11px] font-bold text-emerald-700">{formatCardCurrency(order.advancePayment || 0)}</p>
             </div>
             <div>
               <p className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Balance</p>
-              <p className="text-sm font-bold" style={{ color: '#24211e' }}>{formatCurrency(orderBalanceDue(order))}</p>
+              <p className="text-[13px] sm:text-[11px] font-bold text-ink">{formatCardCurrency(orderBalanceDue(order))}</p>
             </div>
           </div>
-          <div className="order-glass-actions">
-            {isPendingWebsiteOrder(order) && (
-              <Button
-                size="sm"
-                className="flex-1 text-white text-xs h-8 rounded-lg shadow-sm"
-                style={{ backgroundColor: '#10B981' }}
-                disabled={!!statusBusyId}
-                onClick={() => confirmWebsiteOrder(order)}
-                data-testid={`confirm-website-${order.id}`}
-              >
-                <CheckCircle2 className="h-3 w-3 mr-1" />Confirm
-              </Button>
-            )}
-            <Button size="sm" className="flex-1 text-white text-xs h-8 rounded-lg shadow-sm" style={{ backgroundColor: '#c84208' }} onClick={() => handleView(order.id)} data-testid={`view-order-${order.id}`}>
-              <Eye className="h-3 w-3 mr-1" />View
-            </Button>
-            {isReadyForDeliveryStatus(order.status) && (
-              <Button size="icon" variant="outline" className="h-8 w-8 rounded-lg bg-white/50" title="Delivery Slip" onClick={() => navigate(`/orders/${order.id}/delivery-slip`)} data-testid={`delivery-slip-${order.id}`}>
-                <Truck className="h-3.5 w-3.5" style={{ color: '#c84208' }} />
-              </Button>
-            )}
-            {!isLockedOrder(order) && (
-              <Button
-                size="sm"
-                className="h-8 px-2 text-[11px] font-semibold rounded-lg text-white"
-                style={{ backgroundColor: canManuallyDeliver(order, catalog).ok ? '#24211e' : '#94a3b8' }}
-                title={canManuallyDeliver(order, catalog).ok ? 'Manually confirm delivery' : (canManuallyDeliver(order, catalog).message || INVOICE_REQUIRED_MESSAGE)}
-                disabled={!!statusBusyId}
-                onClick={() => confirmManualDeliver(order)}
-                data-testid={`deliver-order-${order.id}`}
-              >
-                <Truck className="h-3 w-3 mr-1" />Deliver
-              </Button>
-            )}
-            {order.invoiceId ? (
-              <Button size="sm" variant="outline" className="h-8 px-2 text-[11px] font-semibold rounded-lg bg-white/50" title={order.invoiceNumber || 'Open invoice'} onClick={() => navigate(`/invoices/${order.invoiceId}`)} data-testid={`invoice-order-${order.id}`}>
-                {order.invoiceNumber || 'Invoice'}
-              </Button>
-            ) : !isCancelledOrderStatus(order.status) ? (
-              <>
-                <Button size="sm" variant="outline" className="h-8 px-2 text-[11px] rounded-lg bg-white/50" title="Create invoice" onClick={() => handleGenerateInvoice(order)} data-testid={`invoice-order-${order.id}`}>
-                  Create invoice
-                </Button>
-                <Button size="sm" variant="outline" className="h-8 px-2 text-[11px] rounded-lg bg-white/50" title="Add to current invoice" onClick={() => handleAddToCurrentInvoice(order)} data-testid={`add-current-invoice-${order.id}`}>
-                  <Link className="h-3 w-3 mr-1" />Add to current invoice
-                </Button>
-              </>
-            ) : null}
-            <Button size="icon" variant="outline" className="h-8 w-8 rounded-lg bg-white/50 text-green-600 hover:bg-green-50" title="WhatsApp" onClick={() => handleWhatsApp(order)} data-testid={`whatsapp-order-${order.id}`}>
-              <WhatsAppIcon className="h-3.5 w-3.5" />
-            </Button>
-            <Button size="icon" variant="outline" className="h-8 w-8 rounded-lg bg-white/50" title="Copy tracking link" onClick={() => copyTrackingLink(order)} data-testid={`track-link-${order.id}`}>
-              <Link2 className="h-3.5 w-3.5" style={{ color: '#c84208' }} />
-            </Button>
-            <Button size="icon" variant="outline" className="h-8 w-8 rounded-lg bg-white/50" title="Customer order slip (POS printer)" onClick={() => handlePrintOrderSlip(order)} data-testid={`order-slip-${order.id}`}>
-              <Receipt className="h-3.5 w-3.5" style={{ color: '#c84208' }} />
-            </Button>
-            <Button size="icon" variant="outline" className="h-8 w-8 rounded-lg bg-white/50" title="Print" onClick={() => handlePrint(order)} data-testid={`print-order-${order.id}`}>
-              <Printer className="h-3.5 w-3.5" />
-            </Button>
-            <Button size="icon" variant="outline" className="h-8 w-8 rounded-lg bg-white/50 text-emerald-700" title="Receive payment" onClick={() => openPayment(order)} data-testid={`pay-order-${order.id}`}>
-              <Wallet className="h-3.5 w-3.5" />
-            </Button>
-            {!isLockedOrder(order) && (
-              <Button size="icon" variant="ghost" className="h-8 w-8 rounded-lg" title="Edit" onClick={() => navigate(`/orders/${order.id}/edit`)} data-testid={`edit-order-${order.id}`}>
-                <Edit className="h-3.5 w-3.5" />
-              </Button>
-            )}
-          </div>
-          <div className="flex gap-1 mt-1.5 flex-wrap">
-            {needsDesignDocsReminder(order) && (
-              <>
-                <Button type="button" size="sm" variant="outline" className="flex-1 min-w-[30%] h-7 text-[10px] px-1.5 text-amber-800 border-amber-200/80 bg-white/40 hover:bg-amber-50" title="WhatsApp: Waiting for approval" onClick={() => sendOrderReminder(order, 'approval')} data-testid={`reminder-approval-${order.id}`}>
-                  <Bell className="h-3 w-3 mr-1 shrink-0" />Approval
-                </Button>
-                <Button type="button" size="sm" variant="outline" className="flex-1 min-w-[30%] h-7 text-[10px] px-1.5 text-sky-800 border-sky-200/80 bg-white/40 hover:bg-sky-50" title="WhatsApp: Required documents or data" onClick={() => sendOrderReminder(order, 'documents')} data-testid={`reminder-docs-${order.id}`}>
-                  <FileText className="h-3 w-3 mr-1 shrink-0" />Docs / Data
-                </Button>
-              </>
-            )}
+          {isPendingWebsiteOrder(order) && (
             <Button
-              type="button"
               size="sm"
-              variant="outline"
-              disabled={hasAdvanceReceived(order)}
-              className={`flex-1 min-w-[30%] h-7 text-[10px] px-1.5 ${
-                hasAdvanceReceived(order)
-                  ? 'text-gray-400 border-gray-200 opacity-60 cursor-not-allowed'
-                  : 'text-emerald-800 border-emerald-200/80 bg-white/40 hover:bg-emerald-50'
-              }`}
-              title={hasAdvanceReceived(order) ? 'Advance already received' : 'WhatsApp: Soft reminder for advance payment'}
-              onClick={() => sendOrderReminder(order, 'advance')}
-              data-testid={`reminder-advance-${order.id}`}
+              className="mb-1.5 w-full rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+              disabled={!!statusBusyId}
+              onClick={() => confirmWebsiteOrder(order)}
+              data-testid={`confirm-website-${order.id}`}
             >
-              <Wallet className="h-3 w-3 mr-1 shrink-0" />
-              {hasAdvanceReceived(order) ? 'Advance paid' : 'Advance'}
+              <CheckCircle2 className="h-3 w-3" />Confirm order
             </Button>
-            {orderIsDeliveredWithBalance(order) && (
-              <Button type="button" size="sm" variant="outline" className="flex-1 min-w-[30%] h-7 text-[10px] px-1.5 text-green-800 border-green-200/80 bg-white/40 hover:bg-green-50" title="WhatsApp: remaining balance reminder" onClick={() => handleUrduBalanceRequest(order)} data-testid={`balance-urdu-${order.id}`}>
-                <WhatsAppIcon className="h-3 w-3 mr-1 shrink-0" />Balance due
-              </Button>
-            )}
+          )}
+          <div className="flex items-center gap-1.5">
+            <StatusSelect order={order} tinted />
+            <Button size="sm" className="shrink-0 rounded-lg" onClick={() => handleView(order.id)} data-testid={`view-order-${order.id}`}>
+              <Eye className="h-3 w-3" />View
+            </Button>
           </div>
         </div>
       </div>
@@ -780,7 +754,7 @@ const OrdersList = () => {
       <PageHeader
         eyebrow={loading ? 'Sales' : `Sales · ${allOrders.length} Total Orders`}
         title="Orders"
-        subtitle="In-process orders as cards · completed orders in the list below"
+        subtitle="Open orders in a column for each status · completed orders in the list below"
         actions={(
           <>
             <Button variant="outline" onClick={fetchOrders} className="rounded-xl" data-testid="search-button">
@@ -819,16 +793,51 @@ const OrdersList = () => {
       <div>
         <div className="mb-3">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-700">In Progress ({inProgress.length})</h2>
-          <p className="text-[11px] text-gray-500 mt-0.5">Not started orders stay at the top</p>
+          <p className="text-[11px] text-gray-500 mt-0.5">One column for each status. Change an order's status to move it to another column.</p>
         </div>
         {loading ? (
           <div className="text-center py-8 text-gray-500">Loading...</div>
         ) : inProgress.length === 0 ? (
           <Card><CardContent className="p-8 text-center text-gray-500 text-sm">No in-progress orders.</CardContent></Card>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {inProgress.map(renderCard)}
-          </div>
+          <>
+            <div className="mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6" data-testid="order-status-counts">
+              {columns.map(({ status, orders: list }) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => showColumn(status)}
+                  className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left ${COLUMN_STYLE[status].panel}`}
+                >
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${COLUMN_STYLE[status].dot}`} />
+                  <span className="min-w-0 flex-1 truncate text-xs font-semibold text-ink">{status}</span>
+                  <span className="text-base font-bold leading-none text-ink">{list.length}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex items-start gap-2.5 overflow-x-auto pb-2 max-sm:snap-x max-sm:snap-mandatory" data-testid="order-board">
+              {columns.map(({ status, orders: list }) => (
+                <section
+                  key={status}
+                  id={`order-column-${status}`}
+                  aria-label={`${status}: ${list.length} orders`}
+                  className={`flex max-h-[75vh] flex-col rounded-xl border max-sm:w-[86%] max-sm:shrink-0 max-sm:snap-start ${
+                    list.length ? 'sm:min-w-[228px] sm:flex-1' : 'sm:w-[132px] sm:shrink-0'
+                  } ${COLUMN_STYLE[status].panel}`}
+                  data-testid={`order-column-${status}`}
+                >
+                  <h3 className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-ink">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${COLUMN_STYLE[status].dot}`} />
+                    <span className="min-w-0 flex-1 truncate">{status}</span>
+                    <span className="rounded-full bg-white px-2 py-0.5">{list.length}</span>
+                  </h3>
+                  <div className="min-h-0 space-y-2 overflow-y-auto px-2 pb-2">
+                    {list.length ? list.map(renderCard) : <p className="py-4 text-center text-xs text-slate-500">No orders</p>}
+                  </div>
+                </section>
+              ))}
+            </div>
+          </>
         )}
       </div>
 
@@ -866,43 +875,8 @@ const OrdersList = () => {
                       <td className="py-2.5 px-3"><StatusSelect order={order} compact /></td>
                       <td className="py-2.5 px-3 text-right">
                         <div className="flex items-center gap-1 justify-end">
-                          <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => handleView(order.id)} title="View"><Eye className="h-4 w-4" /></Button>
-                          {order.invoiceId ? (
-                            <Button size="sm" variant="ghost" className="h-8 px-2 text-[11px] font-semibold" onClick={() => navigate(`/invoices/${order.invoiceId}`)} title={order.invoiceNumber || 'Open invoice'}>
-                              {order.invoiceNumber || 'Invoice'}
-                            </Button>
-                          ) : !isCancelledOrderStatus(order.status) ? (
-                            <>
-                              <Button size="sm" variant="ghost" className="h-8 px-2 text-[11px]" onClick={() => handleGenerateInvoice(order)} title="Create invoice">
-                                Create invoice
-                              </Button>
-                              <Button size="sm" variant="ghost" className="h-8 px-2 text-[11px]" onClick={() => handleAddToCurrentInvoice(order)} title="Add to current invoice">
-                                Add to current invoice
-                              </Button>
-                            </>
-                          ) : null}
-                          <Button size="icon" variant="ghost" className="h-8 w-8 text-emerald-700" onClick={() => openPayment(order)} title="Receive payment"><Wallet className="h-4 w-4" /></Button>
-                          <Button size="icon" variant="ghost" className="h-8 w-8 text-green-600" onClick={() => handleWhatsApp(order)} title="WhatsApp"><WhatsAppIcon className="h-4 w-4" /></Button>
-                          {needsDesignDocsReminder(order) && (
-                            <>
-                              <Button size="icon" variant="ghost" className="h-8 w-8 text-amber-700" onClick={() => sendOrderReminder(order, 'approval')} title="Waiting for approval"><Bell className="h-4 w-4" /></Button>
-                              <Button size="icon" variant="ghost" className="h-8 w-8 text-sky-700" onClick={() => sendOrderReminder(order, 'documents')} title="Required documents / data"><FileText className="h-4 w-4" /></Button>
-                            </>
-                          )}
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className={`h-8 w-8 ${hasAdvanceReceived(order) ? 'text-gray-300' : 'text-emerald-700'}`}
-                            disabled={hasAdvanceReceived(order)}
-                            onClick={() => sendOrderReminder(order, 'advance')}
-                            title={hasAdvanceReceived(order) ? 'Advance already received' : 'Advance payment reminder'}
-                          >
-                            <Wallet className="h-4 w-4" />
-                          </Button>
-                          <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => copyTrackingLink(order)} title="Copy tracking link"><Link2 className="h-4 w-4" style={{ color: '#c84208' }} /></Button>
-                          <Button size="icon" variant="ghost" className="h-8 w-8 text-orange-600" onClick={() => handlePrintOrderSlip(order)} title="Customer order slip (POS printer)" data-testid={`order-slip-row-${order.id}`}><Receipt className="h-4 w-4" /></Button>
-                          <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => handlePrint(order)} title="Print"><Printer className="h-4 w-4" /></Button>
-                          <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => handleDuplicate(order.id)} title="Duplicate"><Copy className="h-4 w-4" /></Button>
+                          <Button size="sm" variant="outline" onClick={() => handleView(order.id)}><Eye className="h-3 w-3" />View</Button>
+                          {orderMenu(order, { row: true })}
                         </div>
                       </td>
                     </tr>

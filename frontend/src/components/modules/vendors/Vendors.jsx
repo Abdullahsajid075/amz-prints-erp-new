@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams, Navigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -9,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { vendorsAPI, purchasesAPI } from '@/services/api';
-import { formatCurrency } from '@/utils/helpers';
+import { formatCardCurrency, formatCurrency } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
 import PurchaseSectionNav from '@/components/modules/purchases/PurchaseSectionNav';
@@ -230,40 +231,42 @@ const Vendors = () => {
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
                 {sorted.map((v) => (
-                  <div key={v.id} className="bg-white border border-gray-200 rounded-xl p-5 hover:shadow-lg hover:border-orange-300 transition-all" data-testid={`vendor-card-${v.id}`}>
-                    <div className="flex items-start justify-between mb-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-12 h-12 rounded-lg flex items-center justify-center" style={{ backgroundColor: '#FFF4EB' }}><Building2 className="h-6 w-6" style={{ color: '#c84208' }} /></div>
-                        <div>
-                          <h3 className="font-bold" style={{ color: '#24211e' }}>{v.name}</h3>
-                          <p className="text-xs text-gray-500">{v.contactPerson}</p>
-                        </div>
+                  <div key={v.id} className="bg-white border border-gray-200 rounded-xl p-3 hover:shadow-md hover:border-orange-300 transition-all" data-testid={`vendor-card-${v.id}`}>
+                    <div className="flex items-start gap-2.5">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: '#FFF4EB' }}><Building2 className="h-4 w-4" style={{ color: '#c84208' }} /></div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-sm font-bold text-ink">{v.name}</h3>
+                        <p className="truncate text-xs text-gray-500">{[v.contactPerson, v.category].filter(Boolean).join(' · ')}</p>
                       </div>
-                      <Badge variant="outline" className="text-xs">{v.category}</Badge>
+                      {canManage && (
+                        <CardMenu
+                          name={v.name}
+                          className="-mr-1.5 -mt-1"
+                          testId={`vendor-menu-${v.id}`}
+                          groups={[
+                            { items: [{ label: 'Edit vendor', icon: Edit, onSelect: () => openEdit(v) }] },
+                            { items: [{ label: 'Delete vendor', icon: Trash2, danger: true, onSelect: () => handleDelete(v.id) }] },
+                          ]}
+                        />
+                      )}
                     </div>
-                    <div className="space-y-1 text-xs text-gray-600 mb-3">
-                      {v.phone && <p className="flex items-center gap-1"><Phone className="h-3 w-3" />{v.phone}</p>}
-                      {v.email && <p className="flex items-center gap-1"><Mail className="h-3 w-3" />{v.email}</p>}
-                      {v.address && <p className="flex items-start gap-1"><MapPin className="h-3 w-3 mt-0.5 flex-shrink-0" />{v.address}</p>}
+                    <div className="mt-2 space-y-0.5 text-xs text-gray-600">
+                      {v.phone && <p className="flex items-center gap-1"><Phone className="h-3 w-3 shrink-0" />{v.phone}</p>}
+                      {v.email && <p className="flex items-center gap-1 min-w-0"><Mail className="h-3 w-3 shrink-0" /><span className="truncate">{v.email}</span></p>}
+                      {v.address && <p className="flex items-start gap-1"><MapPin className="h-3 w-3 mt-0.5 shrink-0" />{v.address}</p>}
                     </div>
-                    <div className="grid grid-cols-2 gap-2 pb-3 border-b border-gray-100 mb-3">
-                      <div><p className="text-xs text-gray-500">Purchases</p><p className="font-bold" style={{ color: '#24211e' }}>{formatCurrency(v.totalPurchases || 0)}</p></div>
-                      <div><p className="text-xs text-gray-500">Payable</p><p className="font-bold" style={{ color: (v.outstandingBalance || 0) > 0 ? '#EF4444' : '#10B981' }}>{formatCurrency(v.outstandingBalance || 0)}</p></div>
+                    <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-muted px-2.5 py-1.5">
+                      <div className="flex-1"><p className="text-[10px] text-gray-500">Purchases</p><p className="text-[13px] font-bold text-ink">{formatCardCurrency(v.totalPurchases || 0)}</p></div>
+                      <div className="flex-1"><p className="text-[10px] text-gray-500">Payable</p><p className={`text-[13px] font-bold ${(v.outstandingBalance || 0) > 0 ? 'text-red-600' : 'text-emerald-700'}`}>{formatCardCurrency(v.outstandingBalance || 0)}</p></div>
+                      {canManage && v.accountPaymentsEnabled && v.outstandingBalance > 0 && (
+                        <Button size="sm" className="shrink-0" onClick={() => setPayVendor(v)}
+                          data-testid={`pay-vendor-account-${v.id}`} aria-label={`Pay ${v.name}`}>
+                          <CreditCard className="h-3 w-3" />Pay
+                        </Button>
+                      )}
                     </div>
-                    {canManage && (
-                      <div className="flex flex-wrap gap-2">
-                        {v.accountPaymentsEnabled && v.outstandingBalance > 0 && (
-                          <Button size="sm" className="flex-1" onClick={() => setPayVendor(v)}
-                            data-testid={`pay-vendor-account-${v.id}`} aria-label={`Pay ${v.name}`}>
-                            <CreditCard className="h-4 w-4" /> Pay
-                          </Button>
-                        )}
-                        <Button size="sm" variant="outline" className="flex-1" onClick={() => openEdit(v)}><Edit className="h-3 w-3 mr-1" />Edit</Button>
-                        <Button size="icon" variant="ghost" onClick={() => handleDelete(v.id)}><Trash2 className="h-4 w-4 text-red-600" /></Button>
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>

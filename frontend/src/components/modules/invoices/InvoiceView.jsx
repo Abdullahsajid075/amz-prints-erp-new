@@ -3,7 +3,7 @@ import InvoiceHeader from './InvoiceHeader';
 import InvoiceRedesign from './InvoiceRedesign';
 import InvoiceOrderProgress from '../tracking/InvoiceOrderProgress';
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import InvoiceScanStrip, { InvoicePaymentCard } from './InvoiceScanStrip';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +29,11 @@ const InvoiceView = ({ isPublic = false }) => {
     : getLiveSnapshot('invoices')?.value.find((inv) => String(inv.id) === String(invoiceId)) || null));
   const [loading, setLoading] = useState(!invoice);
   const [accountDue, setAccountDue] = useState(0);
+  // Print chosen from the invoice list's menu: wait for the latest invoice and dues, then print once.
+  const { state: openedWith } = useLocation();
+  const [printPending, setPrintPending] = useState(!isPublic && !!openedWith?.print);
+  const [latestLoaded, setLatestLoaded] = useState(false);
+  const [duesLoaded, setDuesLoaded] = useState(false);
 
   const template = brand?.invoice?.template || 'bold';
   const accent = primary || '#c84208';
@@ -54,6 +59,7 @@ const InvoiceView = ({ isPublic = false }) => {
         return;
       }
       setInvoice(data);
+      setLatestLoaded(true);
     } catch (err) {
       console.error('Failed to load invoice', err);
       toast.error('Failed to load invoice');
@@ -71,11 +77,16 @@ const InvoiceView = ({ isPublic = false }) => {
   const ownBalance = pendingBalance();
   useEffect(() => {
     setAccountDue(0);
-    if (isPublic || !customerId || customerId === 'cust_walkin') return undefined;
+    setDuesLoaded(false);
+    if (isPublic || !customerId || customerId === 'cust_walkin') {
+      setDuesLoaded(true);
+      return undefined;
+    }
     let cancelled = false;
     customersAPI.getById(customerId)
       .then((res) => { if (!cancelled) setAccountDue(Number(res.data?.outstanding) || 0); })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setDuesLoaded(true); });
     return () => { cancelled = true; };
   }, [isPublic, customerId, ownBalance]);
 
@@ -87,6 +98,14 @@ const InvoiceView = ({ isPublic = false }) => {
     });
     printIsolatedNode('printable-invoice', title);
   };
+
+  useEffect(() => {
+    if (!printPending || !latestLoaded || !duesLoaded) return;
+    setPrintPending(false);
+    // Drop the request from history, so a reload or Back does not print again.
+    navigate('.', { replace: true, state: null });
+    handlePrint();
+  });
 
   const copyShareLink = () => {
     const link = `${window.location.origin}/invoice/${invoice.shareToken}`;

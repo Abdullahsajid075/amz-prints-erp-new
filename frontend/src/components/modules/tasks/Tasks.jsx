@@ -16,6 +16,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -93,15 +94,16 @@ function TaskCard({ task, onEdit, onDelete, overlay }) {
             <p className="text-[11px] text-slate-500 mt-0.5">Due {ymd(task.deadline)}</p>
           ) : null}
           <p className="text-[10px] uppercase tracking-wide mt-1" style={{ color: style.tint }}>{task.status}</p>
-          <div className="flex gap-1 mt-2">
-            <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={(e) => { e.stopPropagation(); onEdit(task); }}>
-              <Edit className="h-3.5 w-3.5" />
-            </Button>
-            <Button type="button" size="sm" variant="ghost" className="h-7 px-2" onClick={(e) => { e.stopPropagation(); onDelete(task); }}>
-              <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-            </Button>
-          </div>
         </div>
+        <CardMenu
+          name={task.title}
+          className="-mr-1.5 -mt-1.5"
+          testId={`task-menu-${task.id}`}
+          groups={[
+            { items: [{ label: 'Edit task', icon: Edit, onSelect: () => onEdit(task) }] },
+            { items: [{ label: 'Delete task', icon: Trash2, danger: true, onSelect: () => onDelete(task) }] },
+          ]}
+        />
       </div>
     </article>
   );

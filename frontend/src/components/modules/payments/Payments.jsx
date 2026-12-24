@@ -3,6 +3,7 @@ import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -695,21 +696,25 @@ const Payments = () => {
                           <td className={`py-3 px-3 text-right font-bold whitespace-nowrap max-md:!py-1 max-md:order-2 ${isIn ? 'text-emerald-700' : 'text-rose-600'}`}>{isIn ? '+' : '-'}{formatCurrency(p.amount)}</td>
                           <td className="py-3 px-3 text-right max-md:!py-0 max-md:order-6">
                             <div className="flex items-center gap-1 justify-end">
-                              <Button size="icon" variant="ghost" title="Print slip" onClick={() => reprint(p)}>
-                                <Printer className="h-4 w-4" />
-                              </Button>
-                              <Button size="icon" variant="ghost" className="text-green-600" title="WhatsApp" onClick={() => resendWhatsApp(p)}>
-                                <WhatsAppIcon className="h-4 w-4" />
-                              </Button>
-                              {action === 'cancel' && isAdmin && (
-                                <Button size="sm" variant="ghost" className="text-red-600" title="Cancel a wrong payment" onClick={() => setCancelTarget(p)} data-testid={`cancel-payment-${p.id}`}>Cancel</Button>
-                              )}
-                              {action === 'edit' && (
-                                <>
-                                  <Button size="icon" variant="ghost" onClick={() => openEdit(p)} data-testid={`edit-payment-${p.id}`}><Edit className="h-4 w-4" /></Button>
-                                  <Button size="icon" variant="ghost" onClick={() => handleDelete(p.id)} data-testid={`delete-payment-${p.id}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>
-                                </>
-                              )}
+                              <CardMenu
+                                name={displayPaymentRef(p) || 'payment'}
+                                testId={`payment-menu-${p.id}`}
+                                groups={[
+                                  {
+                                    items: [
+                                      { label: 'Print slip', icon: Printer, hint: 'POS printer', onSelect: () => reprint(p) },
+                                      { label: 'Send slip', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => resendWhatsApp(p) },
+                                      action === 'edit' && { label: 'Edit payment', icon: Edit, onSelect: () => openEdit(p), testId: `edit-payment-${p.id}` },
+                                    ],
+                                  },
+                                  {
+                                    items: [
+                                      action === 'cancel' && isAdmin && { label: 'Cancel payment', icon: X, danger: true, hint: 'If it is wrong', onSelect: () => setCancelTarget(p), testId: `cancel-payment-${p.id}` },
+                                      action === 'edit' && { label: 'Delete payment', icon: Trash2, danger: true, onSelect: () => handleDelete(p.id), testId: `delete-payment-${p.id}` },
+                                    ],
+                                  },
+                                ]}
+                              />
                             </div>
                           </td>
                         </tr>
