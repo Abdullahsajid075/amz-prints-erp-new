@@ -145,6 +145,9 @@ export function invoicePendingScore(invoice) {
   return paid <= 0.009 ? 2 : 1;
 }
 
+/** Same amount without empty paisa, so three figures fit side by side on a small card. */
+export const formatCardCurrency = (amount) => formatCurrency(amount).replace(/\.00$/, '');
+
 export const getStatusColor = (status) => {
   const colors = {
     'Pending': 'bg-amber-100 text-amber-800',

@@ -2,6 +2,7 @@ import { todayKey } from '@/utils/today';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -388,14 +389,14 @@ const Expenses = () => {
                               </Button>
                             )}
                             {canEditRow && (
-                              <Button size="icon" variant="ghost" onClick={() => openEdit(expense)} data-testid={`edit-expense-${expense.id}`}>
-                                <Edit className="h-4 w-4" />
-                              </Button>
-                            )}
-                            {canEditRow && (
-                              <Button size="icon" variant="ghost" onClick={() => handleDelete(expense.id)} data-testid={`delete-expense-${expense.id}`}>
-                                <Trash2 className="h-4 w-4 text-red-600" />
-                              </Button>
+                              <CardMenu
+                                name={expense.description || 'expense'}
+                                testId={`expense-menu-${expense.id}`}
+                                groups={[
+                                  { items: [{ label: 'Edit expense', icon: Edit, onSelect: () => openEdit(expense), testId: `edit-expense-${expense.id}` }] },
+                                  { items: [{ label: 'Delete expense', icon: Trash2, danger: true, onSelect: () => handleDelete(expense.id), testId: `delete-expense-${expense.id}` }] },
+                                ]}
+                              />
                             )}
                           </div>
                         </td>

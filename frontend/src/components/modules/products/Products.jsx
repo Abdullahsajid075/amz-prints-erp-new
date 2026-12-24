@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -518,10 +519,26 @@ const Products = () => {
                         </span>
                       )}
                     </div>
-                    <div className="p-3 space-y-1.5">
-                      <p className="text-sm font-semibold leading-snug line-clamp-2 min-h-[2.5rem]" style={{ color: '#24211e' }}>
-                        {product.name}
-                      </p>
+                    <div className="p-2.5 space-y-1">
+                      <div className="flex items-start gap-1">
+                        <p className="min-w-0 flex-1 text-sm font-semibold leading-snug line-clamp-2 min-h-[2.5rem] text-ink">{product.name}</p>
+                        <CardMenu
+                          name={product.name}
+                          className="-mr-1.5 -mt-1"
+                          testId={`product-menu-${product.id}`}
+                          groups={[
+                            {
+                              items: [
+                                { label: 'Edit', icon: Edit, onSelect: () => openEditDialog(product) },
+                                isCatalogReady(product) && product.showOnWebsite !== false
+                                  ? { label: 'Hide from website', icon: EyeOff, onSelect: () => setWebsiteVisibility(product, false), testId: `hide-website-${product.id}` }
+                                  : { label: 'Show on website', icon: Globe, onSelect: () => setWebsiteVisibility(product, true), testId: `show-website-${product.id}` },
+                              ],
+                            },
+                            { items: [{ label: 'Delete', icon: Trash2, danger: true, onSelect: () => handleDelete(product) }] },
+                          ]}
+                        />
+                      </div>
                       <div className="flex flex-wrap gap-1">
                         <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-5 border-gray-600 text-gray-700">
                           {service ? 'Service' : 'Product'}
@@ -572,37 +589,6 @@ const Products = () => {
                       ) : (
                         <p className="text-[11px] text-slate-500">Service — no quantity</p>
                       )}
-                      <div className="flex gap-1.5 pt-1">
-                        <Button size="sm" variant="outline" className="h-8 flex-1 text-xs border-gray-600" onClick={() => openEditDialog(product)}>
-                          <Edit className="h-3.5 w-3.5 mr-1" />Edit
-                        </Button>
-                        {isCatalogReady(product) && product.showOnWebsite !== false ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-8 px-2 text-xs"
-                            title="Hide from website"
-                            data-testid={`hide-website-${product.id}`}
-                            onClick={() => setWebsiteVisibility(product, false)}
-                          >
-                            <EyeOff className="h-3.5 w-3.5 mr-1" />Hide
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-8 px-2 text-xs"
-                            title="Show on website"
-                            data-testid={`show-website-${product.id}`}
-                            onClick={() => setWebsiteVisibility(product, true)}
-                          >
-                            <Globe className="h-3.5 w-3.5 mr-1" />Show
-                          </Button>
-                        )}
-                        <Button size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => handleDelete(product)}>
-                          <Trash2 className="h-3.5 w-3.5 text-red-600" />
-                        </Button>
-                      </div>
                     </div>
                   </div>
                 );

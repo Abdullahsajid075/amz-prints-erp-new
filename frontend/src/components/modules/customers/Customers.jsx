@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -495,7 +496,7 @@ const Customers = () => {
                       const pending = customerHasPendingPayment(c);
                       const blocked = isCustomerBlocked(c);
                       return (
-                        <tr key={c.id} className="border-b last:border-0 hover:bg-orange-50/40 max-md:grid max-md:grid-cols-[1fr_auto] max-md:items-center max-md:py-2" data-testid={`customer-row-${c.id}`}>
+                        <tr key={c.id} className="border-b last:border-0 hover:bg-orange-50/40 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center max-md:py-2" data-testid={`customer-row-${c.id}`}>
                           <td className="py-2 px-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <div className="w-8 h-8 rounded-lg overflow-hidden bg-slate-100 shrink-0 flex items-center justify-center text-xs font-bold" style={{ color: '#24211e' }}>
@@ -513,28 +514,37 @@ const Customers = () => {
                           <td className={`py-2 px-2 text-right font-bold whitespace-nowrap max-md:order-2 ${pending ? 'text-rose-600' : 'text-emerald-700'}`}><span className="md:hidden block text-[10px] font-semibold uppercase text-slate-500">Balance</span>{formatCurrency(c.outstanding)}</td>
                           <td className="py-2 px-2 text-right text-sky-700 whitespace-nowrap max-md:order-4 max-md:py-0.5"><span className="md:hidden text-xs">Advance </span>{formatCurrency(c.creditBalance)}</td>
                           <td className="py-2 px-2 max-md:order-5 max-md:col-span-2 max-md:py-0.5">
-                            <div className="flex flex-wrap justify-end gap-1 max-md:gap-0">
-                              <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => openLedger(c)} title="Ledger"><BookOpen className="h-4 w-4" /></Button>
-                              <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => openEdit(c)} title="Edit"><Edit className="h-4 w-4" /></Button>
-                              <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => openCustomerPayment(c)} title="Payment"><Wallet className="h-4 w-4" /></Button>
-                              {pending ? (
-                                <>
-                                  <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => setCardCustomer(c)} title="View card"><IdCard className="h-4 w-4" /></Button>
-                                  <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => printCardFor(c)} title="Download / print card"><Download className="h-4 w-4" /></Button>
-                                </>
-                              ) : (
-                                <span className="text-[10px] text-slate-400 self-center px-1">Card locked</span>
-                              )}
-                              <Button size="sm" variant="ghost" className="h-8 px-2 text-green-600" onClick={() => sendBalanceRequest(c, c.outstanding)} disabled={balanceSending} title="WhatsApp"><WhatsAppIcon className="h-4 w-4" /></Button>
-                              {canUnblock && c.id !== 'cust_walkin' && (
-                                <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => { setWebCustomer(c); setWebPassword(''); }} title="Website login"><KeyRound className="h-4 w-4" /></Button>
-                              )}
-                              {blocked && canUnblock ? (
-                                <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => handleUnblock(c)} title="Unblock"><ShieldBan className="h-4 w-4" /></Button>
-                              ) : (
-                                <Button size="sm" variant="ghost" className="h-8 px-2 text-rose-600" onClick={() => openBlockDialog(c)} title="Block"><ShieldBan className="h-4 w-4" /></Button>
-                              )}
-                              <Button size="sm" variant="ghost" className="h-8 px-2 text-rose-600" onClick={() => handleDelete(c.id)} title="Delete"><Trash2 className="h-4 w-4" /></Button>
+                            <div className="flex items-center justify-end gap-1">
+                              <Button size="sm" variant="outline" onClick={() => openLedger(c)}><BookOpen className="h-3 w-3" />Ledger</Button>
+                              <CardMenu
+                                name={c.name}
+                                testId={`customer-menu-${c.id}`}
+                                groups={[
+                                  {
+                                    items: [
+                                      { label: 'Edit customer', icon: Edit, onSelect: () => openEdit(c) },
+                                      { label: 'Receive payment', icon: Wallet, iconClass: 'text-emerald-700', onSelect: () => openCustomerPayment(c) },
+                                      { label: 'Balance message', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', disabled: balanceSending, onSelect: () => sendBalanceRequest(c, c.outstanding) },
+                                      canUnblock && c.id !== 'cust_walkin' && { label: 'Website login', icon: KeyRound, onSelect: () => { setWebCustomer(c); setWebPassword(''); } },
+                                    ],
+                                  },
+                                  {
+                                    label: 'Customer card',
+                                    items: [
+                                      { label: 'View card', icon: IdCard, disabled: !pending, hint: pending ? '' : 'Only with a balance', onSelect: () => setCardCustomer(c) },
+                                      { label: 'Print card', icon: Download, disabled: !pending, hint: pending ? 'Or save as PDF' : 'Only with a balance', onSelect: () => printCardFor(c) },
+                                    ],
+                                  },
+                                  {
+                                    items: [
+                                      blocked && canUnblock
+                                        ? { label: 'Unblock customer', icon: ShieldBan, onSelect: () => handleUnblock(c) }
+                                        : { label: 'Block customer', icon: ShieldBan, danger: true, onSelect: () => openBlockDialog(c) },
+                                      { label: 'Delete customer', icon: Trash2, danger: true, onSelect: () => handleDelete(c.id) },
+                                    ],
+                                  },
+                                ]}
+                              />
                             </div>
                           </td>
                         </tr>
