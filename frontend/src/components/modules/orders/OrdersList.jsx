@@ -24,6 +24,7 @@ import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import { openWhatsAppChat, fillTemplate, buildTemplateVars, resolveWhatsAppTemplate, notifyOrderEvent } from '@/services/notifications';
+import { addBeforeSignature, orderReminderMessage } from '@/utils/whatsappMessages';
 import { orderIsDeliveredWithBalance, openUrduBalanceWhatsApp } from '@/utils/customerHelpers';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { useLiveOrderData } from '@/context/LiveOrdersContext';
@@ -411,7 +412,7 @@ const OrdersList = () => {
       let msg = fillTemplate(template, vars);
       // Only append track link if template didn't already include it
       if (normalizeOrderStatus(full.status) !== ORDER_STATUS.READY && trackUrl && !String(msg || '').includes(trackUrl) && !/Track your order/i.test(msg)) {
-        msg = `${msg}\n\nTrack your order : ${trackUrl}`;
+        msg = addBeforeSignature(msg, `Track your order: ${trackUrl}`);
       }
       const result = openWhatsAppChat(full.customerPhone, msg);
       if (!result.ok) toast.error('Could not open WhatsApp');
@@ -462,22 +463,14 @@ const OrdersList = () => {
         toast.message('Advance payment already received — reminder not needed');
         return;
       }
-      const name = full.customerName || 'Customer';
       const oid = full.orderId || full.id || '';
-      const companyName = company?.name || 'Amazon Printing Services';
       const total = orderDisplayTotal(full);
       const advance = Number(full.advancePayment || 0);
       const balance = Math.max(0, total - advance);
-      let msg = '';
-      if (type === 'approval') {
-        msg = `Dear ${name},\n\n*Reminder — Waiting for approval*\n\nWe are waiting for your approval on order *${oid}*.\nPlease review the proof / details and confirm so we can proceed.\n\nThank you.\n${companyName}`;
-      } else if (type === 'documents') {
-        msg = `Dear ${name},\n\n*Reminder — Required documents / data*\n\nRequired documents or data are still pending for order *${oid}*.\nPlease share the required files or information at your earliest.\n\nThank you.\n${companyName}`;
-      } else if (type === 'advance') {
-        msg = `Dear ${name},\n\n*Soft reminder — Advance payment*\n\nYour order *${oid}* is still not continuing because the advance payment has not been received yet.\n\nPlease pay the advance payment to proceed with your order.`
-          + (total > 0 ? `\n\nOrder total: ${formatCurrency(total)}\nBalance due: ${formatCurrency(balance)}` : '')
-          + `\n\nThank you.\n${companyName}`;
-      } else {
+      const msg = orderReminderMessage(type, {
+        name: full.customerName, orderNo: oid, total, balance, companyName: company?.name,
+      });
+      if (!msg) {
         toast.error('Unknown reminder type');
         return;
       }

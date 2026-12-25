@@ -282,6 +282,14 @@ const Settings = () => {
   const update = (section, field, value) =>
     setSettings({ ...settings, [section]: { ...(settings[section] || {}), [field]: value } });
 
+  // "Ready" always sends the standard message, so a text saved for it is not in use.
+  const ownMessageCount = Object.entries(settings.notifications?.whatsappTemplates || {})
+    .filter(([key, text]) => !/^ready/i.test(key) && String(text || '').trim()).length;
+  const clearOwnMessages = () => {
+    update('notifications', 'whatsappTemplates', {});
+    toast.message('Standard messages selected. Press Save to keep this change.');
+  };
+
   const onImagePick = async (field, file) => {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
@@ -1094,16 +1102,25 @@ const Settings = () => {
             </CardHeader>
             <CardContent className="space-y-4">
               <p className="text-xs text-gray-500">
-                Customize your messages below. A blank template uses the default message. Pending payment details are added when a balance is due.
+                Each box shows the standard message. Write in a box to send your own text instead. Payment details are added when a balance is due.
                 Placeholders: {'{Customer Name}'}, {'{Order Number}'}, {'{Tracking Number}'}, {'{Status}'}, {'{Company Name}'}, {'{Invoice Link}'}, {'{payment_amount}'}, {'{balance_due}'}, {'{payment_details_url}'}
               </p>
-              {['quotation', 'created', 'website_confirmed', 'Order Received', 'Designing', 'Proof Approval', 'Printing', 'Ready for Delivery', 'Delivered', 'Cancelled', 'status', 'invoice_generated', 'payment_reminder', 'balance_reminder', 'payment_received', 'payment_sent', 'payment_details'].map((key) => {
+              {ownMessageCount > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3" data-testid="own-whatsapp-messages">
+                  <p className="text-sm text-amber-900">
+                    {ownMessageCount} {ownMessageCount === 1 ? 'message uses' : 'messages use'} your own saved text, not the standard text.
+                  </p>
+                  <Button type="button" variant="outline" size="sm" onClick={clearOwnMessages}>Use standard text for all</Button>
+                </div>
+              )}
+              {['quotation', 'created', 'website_confirmed', 'Order Received', 'Designing', 'Proof Approval', 'Printing', 'Ready', 'Delivered', 'Cancelled', 'status', 'invoice_generated', 'payment_reminder', 'balance_reminder', 'payment_received', 'payment_sent', 'payment_details'].map((key) => {
                 const saved = settings.notifications.whatsappTemplates || {};
                 const labelMap = {
                   quotation: 'Quotation',
                   created: 'Order Created / Received',
                   website_confirmed: 'Website order confirmed',
                   'Order Received': 'Order Received',
+                  Ready: 'Ready for Delivery (always the standard message)',
                   status: 'Generic status update',
                   invoice_generated: 'Invoice Generated',
                   payment_reminder: 'Payment Reminder',
@@ -1115,11 +1132,19 @@ const Settings = () => {
                 const label = labelMap[key] || key;
                 return (
                   <div key={key}>
-                    <Label className="mb-1 block">{label}</Label>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <Label>{label}</Label>
+                      {String(saved[key] || '').trim() && key !== 'Ready' && (
+                        <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => update('notifications', 'whatsappTemplates', { ...saved, [key]: '' })}>
+                          Use standard text
+                        </Button>
+                      )}
+                    </div>
                     <Textarea
-                      rows={key === 'created' ? 8 : 5}
-                      value={saved[key] || ''}
-                      placeholder={DEFAULT_WHATSAPP_TEMPLATES[key] ? `Example:\n${DEFAULT_WHATSAPP_TEMPLATES[key].slice(0, 120)}…` : 'Your message…'}
+                      rows={DEFAULT_WHATSAPP_TEMPLATES[key].split('\n').length + 1}
+                      value={key === 'Ready' ? '' : (saved[key] || '')}
+                      disabled={key === 'Ready'}
+                      placeholder={DEFAULT_WHATSAPP_TEMPLATES[key]}
                       onChange={(e) => update('notifications', 'whatsappTemplates', {
                         ...(settings.notifications.whatsappTemplates || {}),
                         [key]: e.target.value,
@@ -1141,7 +1166,7 @@ const Settings = () => {
                   const phone = settings.company.phone;
                   if (!phone) { toast.error('Set company phone first (as WhatsApp test number)'); return; }
                   resetWhatsAppChoice();
-                  openWhatsAppChat(phone, 'Test WhatsApp notification from AMZ Prints ERP.');
+                  openWhatsAppChat(phone, 'This is a test message from Amazon Printing Services. WhatsApp is working on this device.');
                   toast.message('WhatsApp opened — tap Send');
                 }}
               >

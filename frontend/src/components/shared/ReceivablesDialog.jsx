@@ -62,7 +62,7 @@ export default function ReceivablesDialog({ open, onOpenChange }) {
         return;
       }
       const result = await notifyOrderEvent({
-        event: 'payment_reminder',
+        event: party.invoiceNumber ? 'payment_reminder' : 'balance_reminder',
         order: {
           customerName: party.customerName || party.name,
           customerPhone: phone,

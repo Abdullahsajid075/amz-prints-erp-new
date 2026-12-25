@@ -1,4 +1,3 @@
-import { formatCurrency } from '@/utils/helpers';
 import { POS_MAJOR_SERVICES, documentFileName } from '@/utils/printHelpers';
 import { buildSlipQrs, verifyUrlForSlip } from '@/utils/slipQr';
 import { mergePosSettings } from '@/utils/moduleSettings';
@@ -35,26 +34,6 @@ export function saleFromPosOrder(order = {}) {
     date: order.date || '',
     orderId: order.orderId || order.id || '',
   };
-}
-
-export function buildPosWhatsAppReceipt(sale, company = {}) {
-  const companyName = company?.name || 'Amazon Printing Services';
-  const lines = (sale.products || [])
-    .map((p) => `• ${p.name} × ${p.quantity} = ${formatCurrency((Number(p.quantity) || 0) * (Number(p.rate) || 0))}`)
-    .join('\n');
-  return (
-    `*${companyName} — POS Receipt*\n`
-    + `Sale: *${sale.orderId || sale.id}*\n`
-    + `Customer: ${sale.customerName || 'Walk-in'}\n`
-    + (lines ? `${lines}\n` : '')
-    + (Number(sale.discount) > 0 ? `Discount: -${formatCurrency(sale.discount)}\n` : '')
-    + `Total: *${formatCurrency(sale.totalAmount)}*\n`
-    + `Received: ${formatCurrency(sale.receivedAmount != null ? sale.receivedAmount : sale.totalAmount)}\n`
-    + (Number(sale.changeBack) > 0 ? `Change: ${formatCurrency(sale.changeBack)}\n` : '')
-    + (Number(sale.balanceAmount) > 0 ? `Balance due: *${formatCurrency(sale.balanceAmount)}*\n` : '')
-    + `Pay: ${sale.paymentMethod || 'Cash'}\n`
-    + `\nThank you!`
-  );
 }
 
 /** 80mm POS receipt. `copy` marks a reprint, so one sale cannot pass as two. */

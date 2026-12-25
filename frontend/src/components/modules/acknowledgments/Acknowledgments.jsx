@@ -26,6 +26,7 @@ import {
 import { formatCurrency, formatDate } from '@/utils/helpers';
 import { isOpenBookingOrder } from '@/utils/purchaseNeeds';
 import { outsideServices } from '@/utils/jobCosting';
+import { purchaseOrderMessage } from '@/utils/whatsappMessages';
 import { openUrduBalanceWhatsApp } from '@/utils/customerHelpers';
 import { openWhatsAppChat, openBlankWhatsAppTab } from '@/services/notifications/whatsappChannel';
 import { useBrand } from '@/context/BrandContext';
@@ -38,23 +39,6 @@ function vendorPhone(vendors, row) {
   if (byId?.phone) return byId.phone;
   const byName = (vendors || []).find((v) => String(v.name || '').toLowerCase() === String(row.vendorName || '').toLowerCase());
   return byName?.phone || '';
-}
-
-function poDeliveryMessage(row, companyName) {
-  const items = (row.items || [])
-    .slice(0, 8)
-    .map((it, i) => `${i + 1}. ${it.name || 'Item'} × ${it.quantity || 0}`)
-    .join('\n');
-  const more = (row.items || []).length > 8 ? `\n… +${(row.items || []).length - 8} more` : '';
-  return (
-    `Dear ${row.vendorName || 'Vendor'},\n\n`
-    + `*Reminder — Delivery*\n\n`
-    + `Please deliver PO *${row.poNumber}* as per schedule.`
-    + (row.expectedDeliveryDate ? `\nExpected delivery: *${formatDate(row.expectedDeliveryDate)}*` : '')
-    + (row.totalAmount ? `\n\nPO total: ${formatCurrency(row.totalAmount)}` : '')
-    + (items ? `\n\nItems:\n${items}${more}` : '')
-    + `\n\nKindly confirm delivery status.\n\nThank you.\n${companyName}`
-  );
 }
 
 const Acknowledgments = () => {
@@ -154,7 +138,7 @@ const Acknowledgments = () => {
       return;
     }
     const pending = openBlankWhatsAppTab();
-    const result = openWhatsAppChat(phone, poDeliveryMessage(row, company?.name || 'Amazon Printing Services'), { pendingWindow: pending });
+    const result = openWhatsAppChat(phone, purchaseOrderMessage(row, { reminder: true, companyName: company?.name }), { pendingWindow: pending });
     if (!result?.ok) {
       toast.error('Could not open WhatsApp');
       return;
