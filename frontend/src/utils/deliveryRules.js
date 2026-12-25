@@ -91,7 +91,7 @@ export function orderDeliveryShortages(order, catalog) {
     const have = catalogOnHand(product, m.variationId);
     if (have + 1e-6 < packs) {
       const perPack = qtyOf(m.sheetsPerPack) || 1;
-      shortages.push({ name: m.name || product.name || 'Material', required: Math.round(packs * perPack), available: Math.floor(have * perPack + 1e-4) });
+      shortages.push({ name: m.name || product.name || 'Material', required: Number((packs * perPack).toFixed(3)), available: m.unit === 'own' ? have : Math.floor(have * perPack + 1e-4) });
     }
   });
   return shortages;
