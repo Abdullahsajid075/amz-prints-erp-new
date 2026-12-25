@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { FormSection } from '@/components/ui/form-section';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { customersAPI } from '@/services/api';
@@ -573,58 +574,56 @@ const Customers = () => {
 
       {/* Create/Edit dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="customer-dialog">
+        <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto" data-testid="customer-dialog">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">{editing ? 'Edit Customer' : 'Add Customer'}</DialogTitle>
             <DialogDescription>Contact details are saved to the customer portal and reused across invoices.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-3 mt-3">
-            <label className="flex items-center gap-3 rounded-xl border border-dashed border-orange-300 bg-orange-50/60 p-3 cursor-pointer">
-              <div className="w-20 h-20 rounded-lg border bg-white overflow-hidden flex items-center justify-center shrink-0">
-                {formData.photo ? (
-                  <img src={formData.photo} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <Camera className="h-7 w-7 text-orange-500" />
-                )}
-              </div>
-              <div className="space-y-1 flex-1">
-                <p className="text-sm font-bold">Customer photo (DP)</p>
-                <p className="text-xs text-slate-500">{imageBusy ? 'Processing…' : 'Click to upload a picture for the customer card'}</p>
-                <Input type="file" accept="image/*" onChange={onPickPhoto} disabled={imageBusy} className="text-xs" />
-                {formData.photo && (
-                  <Button type="button" variant="ghost" size="sm" className="h-7 text-xs text-red-600 px-0" onClick={() => setFormData({ ...formData, photo: '' })}>
-                    Remove photo
-                  </Button>
-                )}
-              </div>
-            </label>
-            <div><Label>Name *</Label><Input value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required data-testid="customer-name-input" /></div>
-            <div className="grid grid-cols-2 gap-3">
+            <FormSection title="Customer" cols={2}>
+              <div><Label>Name *</Label><Input value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required data-testid="customer-name-input" /></div>
               <div><Label>Phone</Label><Input value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} /></div>
+              <div><Label>City</Label><Input value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} /></div>
               <div><Label>Email</Label><Input type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} /></div>
-            </div>
-            <div><Label>Address</Label><Textarea rows={2} value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} /></div>
-            <div><Label>City</Label><Input value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} /></div>
-            <div><Label>Notes</Label><Textarea rows={2} value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} /></div>
-            <div className="rounded-lg border p-3 space-y-3" style={{ backgroundColor: '#FFF6ED' }}>
-              <p className="text-sm font-semibold flex items-center gap-2" style={{ color: '#24211e' }}>
-                <Bell className="h-4 w-4" style={{ color: '#c84208' }} /> Notification preferences
-              </p>
-              <div className="flex items-center justify-between">
-                <Label>WhatsApp notifications</Label>
+              <div className="col-span-2 sm:col-span-1"><Label>Address</Label><Textarea rows={2} value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} /></div>
+              <div className="col-span-2 sm:col-span-1"><Label>Notes</Label><Textarea rows={2} value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} /></div>
+            </FormSection>
+            <FormSection title="Photo for the customer card">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <div className="w-14 h-14 rounded-lg border bg-white overflow-hidden flex items-center justify-center shrink-0">
+                  {formData.photo ? (
+                    <img src={formData.photo} alt="" className="w-full h-full object-cover" />
+                  ) : (
+                    <Camera className="h-5 w-5 text-orange-500" />
+                  )}
+                </div>
+                <div className="space-y-1 flex-1">
+                    <p className="text-xs text-slate-500">{imageBusy ? 'Processing…' : 'Click to upload a picture for the customer card'}</p>
+                  <Input type="file" accept="image/*" onChange={onPickPhoto} disabled={imageBusy} className="text-xs" />
+                  {formData.photo && (
+                    <Button type="button" variant="ghost" size="sm" className="h-7 text-xs text-red-600 px-0" onClick={() => setFormData({ ...formData, photo: '' })}>
+                      Remove photo
+                    </Button>
+                  )}
+                </div>
+              </label>
+            </FormSection>
+            <FormSection title="Messages to this customer" icon={Bell} cols={2}>
+              <div className="flex items-center justify-between gap-2">
+                <Label>WhatsApp</Label>
                 <Switch
                   checked={formData.notifyWhatsApp !== false}
                   onCheckedChange={(v) => setFormData({ ...formData, notifyWhatsApp: v })}
                 />
               </div>
-              <div className="flex items-center justify-between">
-                <Label>Email notifications</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label>Email</Label>
                 <Switch
                   checked={formData.notifyEmail !== false}
                   onCheckedChange={(v) => setFormData({ ...formData, notifyEmail: v })}
                 />
               </div>
-            </div>
+            </FormSection>
             <DialogFooter className="gap-2 pt-3">
               <DialogClose asChild><Button type="button" variant="outline"><X className="h-4 w-4 mr-1" />Cancel</Button></DialogClose>
               <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving || imageBusy}><Save className="h-4 w-4 mr-1" />{saving ? 'Saving...' : editing ? 'Update' : 'Add'}</Button>

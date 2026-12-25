@@ -6,6 +6,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { cn } from "@/lib/utils"
 import { clearUnsaved, createTracker, hasUnsaved, registerTracker, warnBeforeUnload } from "@/utils/unsaved"
 
 export const UnsavedContext = React.createContext(null)
@@ -58,14 +59,14 @@ export function DiscardDialog({ open, onKeep, onDiscard }) {
 }
 
 /** A form that fills a whole page. Call `ref.current.clear()` once it is saved, before leaving. */
-export const GuardedPage = React.forwardRef(({ children, ...props }, ref) => {
+export const GuardedPage = React.forwardRef(({ children, className, ...props }, ref) => {
   const tracker = useUnsavedTracker()
   const box = React.useRef(null)
   React.useImperativeHandle(ref, () => tracker, [tracker])
   React.useEffect(() => tracker.watch(box.current), [tracker])
   return (
     <UnsavedContext.Provider value={tracker}>
-      <div ref={box} {...props}>{children}</div>
+      <div ref={box} className={cn("erp-form", className)} {...props}>{children}</div>
     </UnsavedContext.Provider>
   )
 })

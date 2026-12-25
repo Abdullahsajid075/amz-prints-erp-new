@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "@/index.css";
 import "@/styles/phone.css";
+import "@/styles/forms.css";
 import App from "@/App";
 import { setUpInstall } from "@/utils/installApp";
 
