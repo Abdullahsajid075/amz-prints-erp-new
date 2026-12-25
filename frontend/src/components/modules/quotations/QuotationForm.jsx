@@ -569,8 +569,8 @@ const QuotationForm = ({ printMode = false }) => {
             )}
             {form.products.map((line, index) => (
               <div key={line._key} className="rounded-xl border border-gray-100 bg-gray-50/50 p-3 space-y-2">
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
-                  <div className="md:col-span-5">
+                <div className="grid grid-cols-8 md:grid-cols-12 gap-2 items-end">
+                  <div className="col-span-8 md:col-span-5">
                     <ProductPicker
                       catalog={catalog}
                       value={catalogValueFor(line) || ''}
@@ -586,7 +586,7 @@ const QuotationForm = ({ printMode = false }) => {
                       <p className="text-[11px] text-red-600 mt-1">Product selection is required</p>
                     )}
                   </div>
-                  <div className="md:col-span-2">
+                  <div className="col-span-2">
                     <Label className="text-xs">Qty</Label>
                     <Input
                       className="bg-white"
@@ -596,7 +596,7 @@ const QuotationForm = ({ printMode = false }) => {
                       onChange={(e) => setLine(index, 'quantity', parseFloat(e.target.value) || 0)}
                     />
                   </div>
-                  <div className="md:col-span-2">
+                  <div className="col-span-2">
                     <Label className="text-xs">Rate</Label>
                     <Input
                       className="bg-white"
@@ -606,11 +606,11 @@ const QuotationForm = ({ printMode = false }) => {
                       onChange={(e) => setLine(index, 'rate', parseFloat(e.target.value) || 0)}
                     />
                   </div>
-                  <div className="md:col-span-2">
+                  <div className="col-span-3 md:col-span-2">
                     <Label className="text-xs">Amount</Label>
                     <Input readOnly className="bg-white font-semibold" value={formatCurrency((line.quantity || 0) * (line.rate || 0))} />
                   </div>
-                  <div className="md:col-span-1 flex justify-end">
+                  <div className="col-span-1 flex justify-end">
                     <Button
                       type="button"
                       size="icon"
@@ -625,7 +625,7 @@ const QuotationForm = ({ printMode = false }) => {
                     </Button>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <div>
                     <Label className="text-xs">Size</Label>
                     <Input className="bg-white" value={line.size} onChange={(e) => setLine(index, 'size', e.target.value)} />

@@ -437,9 +437,9 @@ const Tasks = () => {
             </div>
             <div>
               <Label>Description</Label>
-              <Textarea rows={4} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+              <Textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label>Assign to</Label>
                 <select className="mt-1 h-10 w-full rounded-md border px-3 text-sm" value={form.assigneeId} onChange={(e) => pickAssignee(e.target.value)}>

@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FormSection } from '@/components/ui/form-section';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
@@ -75,7 +76,7 @@ const POSSettings = () => {
   };
 
   return (
-    <div className="erp-page space-y-5" data-testid="pos-settings">
+    <div className="erp-page erp-form space-y-5" data-testid="pos-settings">
       <div className="erp-page-banner flex flex-wrap items-center justify-between gap-3">
         <div>
           <Button variant="outline" size="sm" onClick={() => navigate('/pos')}>
@@ -94,7 +95,7 @@ const POSSettings = () => {
         </div>
       </div>
 
-      <div className="rounded-2xl border bg-white p-5 space-y-4">
+      <FormSection title="Counter and slip" className="block space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <Label>Require opening register</Label>
@@ -126,21 +127,13 @@ const POSSettings = () => {
           <Label>Footer line</Label>
           <Input className="mt-1" value={form.poweredBy} onChange={(e) => setForm((p) => ({ ...p, poweredBy: e.target.value }))} />
         </div>
-      </div>
+      </FormSection>
 
-      <div className="rounded-2xl border bg-white p-5 space-y-4" data-testid="pos-barcode-settings">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 rounded-lg bg-slate-100 p-2">
-            <Barcode className="h-5 w-5 text-slate-700" />
-          </div>
-          <div>
-            <h2 className="font-semibold text-lg">Barcode + POS sticker roll</h2>
-            <p className="text-sm text-slate-500">
-              Inventory tags print on the same 80mm POS thermal printer as receipts.
-              Each sticker includes a CODE128 barcode. Scan the tag into the POS search box to add the product.
-            </p>
-          </div>
-        </div>
+      <FormSection title="Barcode + POS sticker roll" icon={Barcode} className="block space-y-3" data-testid="pos-barcode-settings">
+        <p className="text-xs text-slate-500">
+          Inventory tags print on the same 80mm POS thermal printer as receipts.
+          Each sticker includes a CODE128 barcode. Scan the tag into the POS search box to add the product.
+        </p>
         <div className="flex items-center justify-between">
           <div>
             <Label>Scan barcode at POS</Label>
@@ -243,10 +236,9 @@ const POSSettings = () => {
             );
           })}
         </div>
-      </div>
+      </FormSection>
 
-      <div className="rounded-2xl border bg-white p-5 space-y-3">
-        <Label>Services on POS slip</Label>
+      <FormSection title="Services on POS slip" className="block space-y-3">
         <div className="flex flex-wrap gap-2">
           {(form.slipServices || []).map((s, i) => (
             <Badge key={`${s}-${i}`} variant="outline" className="gap-1 pr-1">
@@ -276,7 +268,7 @@ const POSSettings = () => {
             <Plus className="h-4 w-4" />
           </Button>
         </div>
-      </div>
+      </FormSection>
     </div>
   );
 };

@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { FormSection } from '@/components/ui/form-section';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
@@ -41,8 +42,7 @@ function CatalogEditor({ title, items, onChange, placeholder }) {
   };
 
   return (
-    <div className="rounded-2xl border bg-white p-5 space-y-3">
-      <Label>{title}</Label>
+    <FormSection title={title} className="block space-y-3">
       <div className="flex flex-wrap gap-2">
         {items.map((item, i) => (
           <Badge key={`${item.name}-${i}`} variant="outline" className={`gap-1 pr-1 ${item.active === false ? 'opacity-50 line-through' : ''}`}>
@@ -79,7 +79,7 @@ function CatalogEditor({ title, items, onChange, placeholder }) {
         <Input placeholder={placeholder} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} />
         <Button type="button" size="sm" onClick={add}><Plus className="h-4 w-4" /></Button>
       </div>
-    </div>
+    </FormSection>
   );
 }
 
@@ -162,7 +162,7 @@ const InventorySettings = () => {
   };
 
   return (
-    <div className="erp-page space-y-5" data-testid="inventory-settings">
+    <div className="erp-page erp-form space-y-5" data-testid="inventory-settings">
       <div className="erp-page-banner flex items-center justify-between gap-3">
         <div>
           <Button variant="outline" size="sm" onClick={() => navigate('/warehouse/inventory')}>
@@ -181,7 +181,7 @@ const InventorySettings = () => {
         onChange={(inventoryMode) => setForm((p) => ({ ...p, inventoryMode }))}
       />
 
-      <div className="rounded-2xl border bg-white p-5 space-y-4">
+      <FormSection title="Stock rules" className="block space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <Label>Track stock</Label>
@@ -206,7 +206,7 @@ const InventorySettings = () => {
             onChange={(e) => setForm((p) => ({ ...p, defaultLowStock: Math.max(0, Number(e.target.value) || 0) }))}
           />
         </div>
-      </div>
+      </FormSection>
 
       <CatalogEditor
         title="Product categories"
@@ -227,10 +227,9 @@ const InventorySettings = () => {
         onSaved={(updated) => setProducts((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)))}
       />
 
-      <div className="rounded-2xl border bg-white p-5 space-y-4" data-testid="price-tag-settings">
+      <FormSection title="Inventory tags — POS sticker roll" className="block space-y-3" data-testid="price-tag-settings">
         <div>
-          <h2 className="font-semibold text-lg">Inventory tags — POS sticker roll</h2>
-          <p className="text-sm text-slate-500">
+          <p className="text-xs text-slate-500">
             Tags print on the <strong>80mm POS thermal printer</strong> in <strong>black ink</strong> with a CODE128 barcode.
             Size is shared with POS settings. One sticker per stock unit. Services are skipped. Variations print separately.
             Selected products print 1 black tag even if stock is 0. Scan the barcode at POS to add the product.
@@ -296,7 +295,7 @@ const InventorySettings = () => {
             );
           })}
         </div>
-      </div>
+      </FormSection>
     </div>
   );
 };

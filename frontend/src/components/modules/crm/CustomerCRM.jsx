@@ -594,7 +594,7 @@ const CustomerCRM = () => {
                 )}
               </div>
             ) : (
-              <>
+              <div className="grid grid-cols-2 gap-2">
                 <div>
                   <Label>Name *</Label>
                   <Input value={quickForm.name} onChange={(e) => setQuickForm({ ...quickForm, name: e.target.value })} required={addMode === 'new'} />
@@ -611,7 +611,7 @@ const CustomerCRM = () => {
                   <Label>City</Label>
                   <Input value={quickForm.city} onChange={(e) => setQuickForm({ ...quickForm, city: e.target.value })} />
                 </div>
-                <div>
+                <div className="col-span-2">
                   <Label>Initial note (optional)</Label>
                   <Textarea
                     rows={2}
@@ -619,7 +619,7 @@ const CustomerCRM = () => {
                     onChange={(e) => setQuickForm({ ...quickForm, notes: e.target.value })}
                   />
                 </div>
-              </>
+              </div>
             )}
 
             <div>

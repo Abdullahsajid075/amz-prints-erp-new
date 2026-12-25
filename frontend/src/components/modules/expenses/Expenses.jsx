@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { FormSection } from '@/components/ui/form-section';
 import { expensesAPI } from '@/services/api';
 import { formatCurrency, formatDate, isExpenseApproved } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
@@ -440,8 +441,8 @@ const Expenses = () => {
               {editing ? 'Edit Expense' : 'Record New Expense'}
             </DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSave} className="space-y-4 mt-4">
-            <div className="grid grid-cols-2 gap-4">
+          <form onSubmit={handleSave} className="space-y-3">
+            <FormSection title="Expense" cols={2}>
               <div>
                 <Label htmlFor="date">Date *</Label>
                 <Input
@@ -466,33 +467,30 @@ const Expenses = () => {
                   data-testid="expense-amount-input"
                 />
               </div>
-            </div>
-
-            <div>
-              <Label>Category *</Label>
-              <Select value={formData.category} onValueChange={(v) => setFormData({ ...formData, category: v })}>
-                <SelectTrigger data-testid="expense-category-select"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {CATEGORIES.map(c => (
-                    <SelectItem key={c.key} value={c.key}>{c.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label htmlFor="description">Description *</Label>
-              <Input
-                id="description"
-                placeholder="What is this expense for?"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                required
-                data-testid="expense-description-input"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
+              <div className="col-span-full">
+                <Label htmlFor="description">Description *</Label>
+                <Input
+                  id="description"
+                  placeholder="What is this expense for?"
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  required
+                  data-testid="expense-description-input"
+                />
+              </div>
+              <div className="col-span-full">
+                <Label>Category *</Label>
+                <Select value={formData.category} onValueChange={(v) => setFormData({ ...formData, category: v })}>
+                  <SelectTrigger data-testid="expense-category-select"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {CATEGORIES.map(c => (
+                      <SelectItem key={c.key} value={c.key}>{c.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </FormSection>
+            <FormSection title="Payment" cols={2}>
               <div>
                 <Label htmlFor="paidTo">Paid To</Label>
                 <Input
@@ -512,20 +510,18 @@ const Expenses = () => {
                   </SelectContent>
                 </Select>
               </div>
-            </div>
-
-            <div>
-              <Label htmlFor="notes">Notes</Label>
-              <Textarea
-                id="notes"
-                placeholder="Additional details..."
-                value={formData.notes}
-                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                rows={2}
-                data-testid="expense-notes-input"
-              />
-            </div>
-
+              <div className="col-span-full">
+                <Label htmlFor="notes">Notes</Label>
+                <Textarea
+                  id="notes"
+                  placeholder="Additional details..."
+                  value={formData.notes}
+                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                  rows={2}
+                  data-testid="expense-notes-input"
+                />
+              </div>
+            </FormSection>
             <DialogFooter className="gap-2 pt-4">
               <DialogClose asChild>
                 <Button type="button" variant="outline">
