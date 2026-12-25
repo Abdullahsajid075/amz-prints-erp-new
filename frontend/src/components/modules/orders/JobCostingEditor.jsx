@@ -16,7 +16,7 @@ import { Package, Plus, Printer, Trash2, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 
 const SMALL_SELECT = 'h-8 max-w-full rounded-md border bg-white px-2 text-xs';
-const ROW = 'grid grid-cols-[1fr_1fr_1fr_2.25rem] items-start gap-2 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_6.5rem_2.25rem]';
+const ROW = 'grid grid-cols-[1fr_1fr_1fr_2.25rem] items-start gap-x-2 gap-y-1.5 px-2.5 py-1.5 sm:grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_6.5rem_2.25rem]';
 const ADD_VENDOR = '__add__';
 const isProduct = (p) => !isServiceItem(p);
 const priceOf = (product, variation) => Number(catalogFieldsForOrderLine(product, variation).rate) || 0;
@@ -58,23 +58,23 @@ function Num({ label, className = '', onChange, testId, value, ...props }) {
 /** The saved rate is shown, not typed. Only a product or service without a rate asks for one. */
 function Rate({ label, fixed, value, onChange, testId }) {
   return fixed
-    ? <p className="flex h-9 items-center text-sm sm:justify-end" data-testid={testId}>{formatCurrency(value)}</p>
+    ? <p className="flex h-8 items-center max-md:h-10 text-sm sm:justify-end" data-testid={testId}>{formatCurrency(value)}</p>
     : <Num label={label} value={value} onChange={onChange} testId={testId} />;
 }
 
 function Section({ icon: Icon, title, columns, empty, children, addLabel, onAdd, addTestId }) {
   return (
-    <section className="rounded-xl border border-gray-200 bg-white">
-      <div className="hidden grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_6.5rem_2.25rem] items-center gap-2 rounded-t-xl border-b border-gray-200 bg-stone-50 px-3 py-2 text-xs text-gray-600 sm:grid">
+    <section className="rounded-lg border border-gray-200 bg-white">
+      <div className="hidden grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_6.5rem_2.25rem] items-center gap-2 rounded-t-lg border-b border-gray-200 bg-stone-50 px-2.5 py-1 text-xs text-gray-600 sm:grid">
         <h4 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900"><Icon className="h-4 w-4 text-[#c84208]" />{title}</h4>
         {columns.map((c) => <span key={c} className="text-right">{c}</span>)}
         <span />
       </div>
-      <h4 className="flex items-center gap-1.5 rounded-t-xl border-b border-gray-200 bg-stone-50 px-3 py-2 text-sm font-semibold sm:hidden"><Icon className="h-4 w-4 text-[#c84208]" />{title}</h4>
+      <h4 className="flex items-center gap-1.5 rounded-t-lg border-b border-gray-200 bg-stone-50 px-2.5 py-1.5 text-sm font-semibold sm:hidden"><Icon className="h-4 w-4 text-[#c84208]" />{title}</h4>
       <div className="divide-y divide-gray-100">{children}</div>
-      {empty && <p className="px-3 pt-2.5 text-xs text-gray-600">{empty}</p>}
-      <div className="p-2">
-        <Button type="button" size="sm" variant="ghost" className="text-[#a73206] hover:bg-orange-50 hover:text-[#a73206]" onClick={onAdd} data-testid={addTestId}>
+      {empty && <p className="px-2.5 pt-1.5 text-xs text-gray-600">{empty}</p>}
+      <div className="px-1 pb-1">
+        <Button type="button" size="sm" variant="ghost" className="h-8 max-md:h-10 text-[#a73206] hover:bg-orange-50 hover:text-[#a73206]" onClick={onAdd} data-testid={addTestId}>
           <Plus className="mr-1 h-4 w-4" />{addLabel}
         </Button>
       </div>
@@ -172,7 +172,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
 
   const removeRow = (list, index) => setCosting({ [list]: costing[list].filter((_, i) => i !== index) });
   const removeButton = (list, index, label) => (
-    <Button type="button" variant="ghost" size="icon" className="h-9 w-9" aria-label={label} onClick={() => removeRow(list, index)}>
+    <Button type="button" variant="ghost" size="icon" className="h-8 w-9 max-md:h-10" aria-label={label} onClick={() => removeRow(list, index)}>
       <Trash2 className="h-4 w-4 text-red-600" />
     </Button>
   );
@@ -209,7 +209,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
   };
 
   return (
-    <div className="space-y-3" data-testid={testId}>
+    <div className="space-y-2" data-testid={testId}>
       <div>
         <Label htmlFor={noteId}>Note for the customer *</Label>
         <Input
@@ -263,10 +263,10 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               <div className="sm:hidden">{removeButton('materials', index, 'Remove product')}</div>
               <Cell label="Quantity"><Num label="Quantity" value={material.sheetsPerPiece} onChange={(v) => setMaterial(index, { sheetsPerPiece: v })} testId={`${testId}-sheets-${index}`} /></Cell>
               <Cell label="Rate"><Rate label="Rate" fixed={fixed || !material.productId} value={material.rate} onChange={(rate) => setMaterial(index, { rate })} testId={`${testId}-rate-${index}`} /></Cell>
-              <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-9 items-center justify-end text-sm font-semibold" data-testid={`${testId}-amount-${index}`}>{formatCurrency(row.amount)}</p></Cell>
+              <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-8 items-center max-md:h-10 justify-end text-sm font-semibold" data-testid={`${testId}-amount-${index}`}>{formatCurrency(row.amount)}</p></Cell>
               <div className="hidden sm:block">{removeButton('materials', index, 'Remove product')}</div>
               {material.productId && (
-                <div className="order-last col-span-full flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <div className="order-last col-span-full flex empty:hidden flex-wrap items-center gap-x-3 gap-y-1.5">
                   {variations.length > 0 && (
                     <select className={SMALL_SELECT} aria-label="Variation" value={material.variationId || ''} onChange={(e) => pickMaterial(index, product, variations.find((v) => String(v.id) === e.target.value) || null)}>
                       <option value="">Select variation</option>
@@ -327,10 +327,10 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               <div className="sm:hidden">{removeButton('services', index, 'Remove service')}</div>
               <Cell label="Quantity"><Num label="Quantity" value={service.quantity} onChange={(quantity) => setService(index, { quantity })} testId={`${testId}-service-quantity-${index}`} /></Cell>
               <Cell label="Charge"><Rate label="Charge" fixed={!service.name || (!!product && priceOf(product) > 0)} value={service.rate} onChange={(rate) => setService(index, { rate })} testId={`${testId}-service-rate-${index}`} /></Cell>
-              <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-9 items-center justify-end text-sm font-semibold">{formatCurrency(row.amount)}</p></Cell>
+              <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-8 items-center max-md:h-10 justify-end text-sm font-semibold">{formatCurrency(row.amount)}</p></Cell>
               <div className="hidden sm:block">{removeButton('services', index, 'Remove service')}</div>
               {service.name && (
-                <div className="order-last col-span-full flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <div className="order-last col-span-full flex empty:hidden flex-wrap items-center gap-x-3 gap-y-1.5">
                   <select className={SMALL_SELECT} aria-label="Who does it" value={service.outside ? String(service.vendorId) : ''} onChange={(e) => pickVendor(index, e.target.value)} data-testid={`${testId}-service-vendor-${index}`}>
                     <option value="">Done by us</option>
                     <optgroup label="Done by a vendor">
@@ -355,7 +355,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
         })}
       </Section>
 
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-xl bg-[#FFF6ED] px-3 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-[#FFF6ED] px-2.5 py-2">
         <div className="text-xs text-gray-600">
           {totals.ownCost > 0 && (
             <p>Staff only: our cost {formatCurrency(totals.ownCost)}, profit <strong className={totals.profit < 0 ? 'text-red-700' : 'text-emerald-700'} data-testid={`${testId}-profit`}>{formatCurrency(totals.profit)}</strong>{totals.costMissing && ' (some buying prices are not entered)'}</p>

@@ -77,11 +77,11 @@ function SaleTypeQuestion({ onChoose, testId }) {
 
 function SaleTypeSwitch({ job, onChange, testId }) {
   return (
-    <div role="group" aria-label="Item type" className="inline-flex rounded-lg bg-stone-100 p-0.5">
+    <div role="group" aria-label="Item type" className="inline-flex rounded-lg bg-white/70 p-0.5">
       {SALE_TYPES.map((type) => {
         const active = type.job === job;
         return (
-          <button key={type.id} type="button" aria-pressed={active} onClick={() => { if (!active) onChange(type.job); }} className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${active ? 'bg-white text-[#a73206] shadow-sm' : 'text-gray-600 hover:text-gray-900'}`} data-testid={`${testId}-${type.id}`}>
+          <button key={type.id} type="button" aria-pressed={active} onClick={() => { if (!active) onChange(type.job); }} className={`rounded-md px-3 py-1 text-xs max-md:py-2 font-semibold transition-colors ${active ? 'bg-[#c84208] text-white' : 'text-gray-600 hover:text-gray-900'}`} data-testid={`${testId}-${type.id}`}>
             {type.title}
           </button>
         );
@@ -886,7 +886,7 @@ const OrderForm = () => {
                 const many = formData.products.length > 1;
                 return (
                   <section key={product._key} className="rounded-xl border border-stone-300 bg-[#FCFBF9]" data-testid={`product-${index}`}>
-                    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-stone-200 px-3 py-2">
+                    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-t-xl border-b border-stone-300 bg-stone-200/60 px-2.5 py-1">
                       <h3 className="text-sm font-bold text-gray-900">{product.ask ? 'What is the customer ordering?' : `Item ${index + 1}`}</h3>
                       {!product.ask && <SaleTypeSwitch job={job} onChange={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />}
                       {many && (
@@ -895,7 +895,7 @@ const OrderForm = () => {
                         </Button>
                       )}
                     </header>
-                    <div className="p-3">
+                    <div className="p-2">
                       {product.ask && <SaleTypeQuestion onChoose={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />}
                       {job && (
                         <JobCostingEditor
