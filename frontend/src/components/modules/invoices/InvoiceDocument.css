@@ -84,6 +84,7 @@
 .inv-line strong { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .inv-grand { margin: 5px 0; padding: 8px 10px; background: var(--inv-ink); color: #fff; font-size: 15px; font-weight: 700; }
 .inv-grand strong { font-weight: 700; }
+.inv-grand:only-child { margin: 0; }
 .inv-due { color: var(--inv-accent); font-size: 14px; font-weight: 700; }
 .inv-due strong { font-weight: 700; }
 .inv-due.is-paid { color: var(--inv-paid); }
@@ -118,6 +119,7 @@
 .inv-sheet[data-template='classic'] .inv-items th { color: #fff; }
 .inv-sheet[data-template='classic'] .inv-items td + td { border-left: 1px solid var(--inv-line); }
 .inv-sheet[data-template='classic'] .inv-totals { border: 1px solid var(--inv-ink); padding: 5px 0; }
+.inv-sheet[data-template='classic'] .inv-totals:has(> .inv-grand:only-child) { padding: 0; }
 .inv-sheet[data-template='classic'] .inv-foot { border-top: 1px solid var(--inv-ink); }
 
 /* Modern: tinted panels */
@@ -165,6 +167,11 @@
     min-height: 0;
     padding-block: 20px;
     & .inv-masthead { flex-direction: column; gap: 14px; }
+    & .inv-brand { width: 100%; }
+    & .inv-brand > div { min-width: 0; }
+    & .inv-contact span { display: inline-block; margin-right: 12px; }
+    & .inv-contact span + span::before { display: none; }
+    & .inv-contact .inv-address { display: block; }
     & .inv-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; }
     & h1 { font-size: 28px; }
     & .inv-facts, & .inv-summary { grid-template-columns: minmax(0, 1fr); }

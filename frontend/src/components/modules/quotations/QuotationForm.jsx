@@ -15,7 +15,8 @@ import { quotationFollowUpMessage } from '@/utils/whatsappMessages';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { formatCurrency } from '@/utils/helpers';
-import { documentFileName, printWithDocumentTitle } from '@/utils/printHelpers';
+import { documentFileName, printIsolatedNode } from '@/utils/printHelpers';
+import InvoiceDocument from '@/components/modules/invoices/InvoiceDocument';
 import { useBrand } from '@/context/BrandContext';
 import { ArrowLeft, Plus, Trash2, Save, ShoppingCart, Printer, FileText, PackagePlus } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,7 +37,7 @@ const QuotationForm = ({ printMode = false }) => {
   const unsaved = useRef(null);
   const { quotationId } = useParams();
   const isEdit = !!quotationId;
-  const { company, primary } = useBrand();
+  const { brand, company, primary } = useBrand();
   const accent = primary || '#c84208';
 
   const [form, setForm] = useState({
@@ -125,17 +126,20 @@ const QuotationForm = ({ printMode = false }) => {
     if (isEdit) loadQuotation();
   }, [isEdit, loadCustomers, loadCatalog, loadQuotation]);
 
+  const printQuotation = useCallback(() => {
+    const title = documentFileName({
+      docType: 'Quotation',
+      customerName: form.customerName,
+      orderNumber: form.orderId,
+    });
+    printIsolatedNode('printable-quotation', title, { footer: form.orderId });
+  }, [form.customerName, form.orderId]);
+
   useEffect(() => {
-    if (printMode && !loading && form.id) {
-      const title = documentFileName({
-        docType: 'Quotation',
-        customerName: form.customerName,
-        orderNumber: form.orderId,
-      });
-      const t = setTimeout(() => printWithDocumentTitle(title), 400);
-      return () => clearTimeout(t);
-    }
-  }, [printMode, loading, form.id, form.customerName, form.orderId]);
+    if (!printMode || loading || !form.id) return undefined;
+    const t = setTimeout(printQuotation, 400);
+    return () => clearTimeout(t);
+  }, [printMode, loading, form.id, printQuotation]);
 
   const setLine = (index, field, value) => {
     setForm((prev) => {
@@ -353,113 +357,31 @@ const QuotationForm = ({ printMode = false }) => {
 
   if (printMode) {
     return (
-      <div className="max-w-4xl mx-auto bg-white shadow-lg print:shadow-none invoice-container" data-testid="quotation-print">
-        <div className="h-2" style={{ backgroundColor: accent }} />
-        <div className="p-8 print:p-6">
-          <div className="flex justify-between items-start gap-6 border-b-2 pb-5 mb-6" style={{ borderColor: accent }}>
-            <div className="flex items-start gap-4">
-              {company.logo ? (
-                <img src={company.logo} alt="logo" className="h-16 object-contain" />
-              ) : (
-                <div className="w-16 h-16 rounded-xl flex items-center justify-center text-white text-2xl font-bold" style={{ backgroundColor: accent }}>
-                  {(company.name || 'A').charAt(0)}
-                </div>
-              )}
-              <div>
-                <h2 className="text-xl font-bold" style={{ color: '#24211e' }}>{company.name || 'AMZ Prints'}</h2>
-                <p className="text-sm text-gray-600">{company.tagline}</p>
-                <p className="text-xs text-gray-500 mt-1">{[company.address, company.phone, company.email].filter(Boolean).join(' · ')}</p>
-              </div>
-            </div>
-            <div className="text-right">
-              <p className="text-4xl font-black tracking-tight" style={{ color: accent }}>QUOTATION</p>
-              <p className="text-lg font-semibold mt-2">{form.orderId || 'Draft'}</p>
-              <p className="text-sm text-gray-600">{form.date || todayKey()}</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-6 mb-8">
-            <div>
-              <p className="text-xs uppercase tracking-wider font-semibold mb-1" style={{ color: accent }}>Quote For</p>
-              <p className="font-semibold text-lg">{form.customerName}</p>
-              <p className="text-sm text-gray-600">{form.customerPhone}</p>
-              <p className="text-sm text-gray-600">{form.customerEmail}</p>
-              <p className="text-sm text-gray-600">{form.customerAddress}</p>
-            </div>
-            <div className="text-right">
-              <p className="text-xs uppercase tracking-wider font-semibold mb-1" style={{ color: accent }}>Status</p>
-              <p className="font-semibold">{form.status || 'Draft'}</p>
-            </div>
-          </div>
-
-          <table className="w-full text-sm mb-6">
-            <thead>
-              <tr style={{ backgroundColor: '#24211e', color: '#fff' }}>
-                <th className="text-left p-3">#</th>
-                <th className="text-left p-3">Description</th>
-                <th className="text-right p-3">Qty</th>
-                <th className="text-right p-3">Rate</th>
-                <th className="text-right p-3">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {form.products.map((p, i) => (
-                <tr key={p._key} className="border-b border-gray-100">
-                  <td className="p-3 text-gray-500">{i + 1}</td>
-                  <td className="p-3">
-                    <p className="font-medium">{p.name}</p>
-                    {(p.size || p.material) && (
-                      <p className="text-xs text-gray-500">{[p.size, p.material].filter(Boolean).join(' · ')}</p>
-                    )}
-                  </td>
-                  <td className="p-3 text-right">{p.quantity}</td>
-                  <td className="p-3 text-right">{formatCurrency(p.rate)}</td>
-                  <td className="p-3 text-right font-semibold">{formatCurrency(p.quantity * p.rate)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <div className="flex justify-end mb-8">
-            <div className="w-64 space-y-2">
-              <div className="flex justify-between text-sm">
-                <span className="text-gray-600">Subtotal</span>
-                <span className="font-semibold">{formatCurrency(total)}</span>
-              </div>
-              <div className="flex justify-between px-3 py-2 rounded text-white font-bold" style={{ backgroundColor: accent }}>
-                <span>TOTAL</span>
-                <span>{formatCurrency(total)}</span>
-              </div>
-            </div>
-          </div>
-
-          {form.remarks && (
-            <div className="mb-8 p-4 bg-gray-50 rounded border border-gray-100">
-              <p className="text-xs uppercase font-semibold text-gray-700 mb-1">Notes</p>
-              <p className="text-sm text-gray-600 whitespace-pre-line">{form.remarks}</p>
-            </div>
-          )}
-
-          <div className="text-center text-xs text-gray-500 border-t pt-4">
-            Thank you for considering {company.name || 'AMZ Prints'} · This quotation is valid for 15 days
-            {company.website ? ` · ${company.website}` : ''}
-          </div>
-        </div>
-
-        <div className="no-print mt-6 flex gap-2 px-2 pb-4">
-          <Button variant="outline" onClick={() => navigate(`/quotations/${quotationId}/edit`)}>Back</Button>
-          <Button
-            onClick={() => printWithDocumentTitle(documentFileName({
-              docType: 'Quotation',
-              customerName: form.customerName,
-              orderNumber: form.orderId,
-            }))}
-            className="text-white"
-            style={{ backgroundColor: accent }}
-          >
-            <Printer className="h-4 w-4 mr-2" />Print
+      <div className="space-y-4">
+        <div className="erp-page-banner flex flex-wrap items-center justify-between gap-3 no-print">
+          <Button variant="outline" onClick={() => navigate(`/quotations/${quotationId}/edit`)}>
+            <ArrowLeft className="h-4 w-4 mr-2" />Back
+          </Button>
+          <Button onClick={printQuotation} className="text-white" style={{ backgroundColor: accent }}>
+            <Printer className="h-4 w-4 mr-2" />Print / PDF
           </Button>
         </div>
+        <InvoiceDocument
+          id="printable-quotation"
+          type="quotation"
+          invoice={{
+            ...form,
+            invoiceNumber: form.orderId || 'Draft',
+            date: form.date || todayKey(),
+            items: form.products,
+            subtotal: total,
+            totalAmount: total,
+            notes: form.remarks,
+          }}
+          company={company}
+          theme={brand?.theme}
+          settings={brand?.invoice}
+        />
       </div>
     );
   }

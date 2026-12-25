@@ -423,7 +423,7 @@ code {
   align-items: center;
 }
 
-/* Print styles for quotations and page chrome — the invoice has its own in InvoiceDocument.css */
+/* Printing a page from the browser: hide the ERP around it. Invoices and quotations have their own styles in InvoiceDocument.css */
 @media print {
   @page { size: A4; margin: 10mm 9mm 12mm 9mm; }
   .no-print, nav, aside, header, .erp-shell > nav, .erp-shell > aside, .erp-survey-launch, .erp-survey-overlay, .erp-survey-stage { display: none !important; }
@@ -431,77 +431,6 @@ code {
   main { padding: 0 !important; margin: 0 !important; }
   .erp-shell { --erp-dock-offset: 0px; background: white !important; }
   .erp-content { margin: 0 !important; padding: 0 !important; }
-  .invoice-container {
-    box-shadow: none !important;
-    border: none !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    max-width: 100% !important;
-    width: 100% !important;
-    font-size: 10.5px !important;
-    line-height: 1.3 !important;
-  }
-  .invoice-container thead { display: table-header-group; }
-  .invoice-container tfoot { display: table-footer-group; }
-  .invoice-container tr { page-break-inside: avoid; }
-  .invoice-container .p-8,
-  .invoice-container .p-6,
-  .invoice-container .px-8 {
-    padding-left: 0 !important;
-    padding-right: 0 !important;
-  }
-  .invoice-container .p-8,
-  .invoice-container .p-6 {
-    padding-top: 8px !important;
-    padding-bottom: 8px !important;
-  }
-  .invoice-container .pb-8,
-  .invoice-container .pb-6,
-  .invoice-container .pb-4 {
-    padding-bottom: 6px !important;
-  }
-  .invoice-container .p-4,
-  .invoice-container .p-3 {
-    padding: 4px 0 !important;
-  }
-  .invoice-container h1 {
-    font-size: 14px !important;
-    line-height: 1.2 !important;
-  }
-  .invoice-container .text-3xl,
-  .invoice-container .text-4xl,
-  .invoice-container .text-2xl,
-  .invoice-container .text-xl {
-    font-size: 13px !important;
-  }
-  .invoice-container .text-lg {
-    font-size: 11px !important;
-  }
-  .invoice-container .h-24,
-  .invoice-container .h-16 {
-    height: 48px !important;
-  }
-  .invoice-container .w-32,
-  .invoice-container .h-32,
-  .invoice-container .w-20,
-  .invoice-container .h-20 {
-    width: 56px !important;
-    height: 56px !important;
-  }
-  .invoice-container img.h-16,
-  .invoice-container img.h-24,
-  .invoice-container img.max-h-14,
-  .invoice-container img.max-h-20 {
-    max-height: 44px !important;
-    height: auto !important;
-  }
-  .invoice-container svg {
-    width: 56px !important;
-    height: 56px !important;
-  }
-  .invoice-container .gap-8 { gap: 0.6rem !important; }
-  .invoice-container .gap-6 { gap: 0.45rem !important; }
-  .invoice-container .gap-4 { gap: 0.4rem !important; }
   main, .App { padding: 0 !important; margin: 0 !important; }
 }
 
