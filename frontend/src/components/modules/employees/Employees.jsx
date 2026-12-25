@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { FormSection } from '@/components/ui/form-section';
 import { employeesAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { compressPortraitFile } from '@/utils/productImage';
@@ -421,7 +422,7 @@ const Employees = () => {
       </Dialog>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit employee' : 'Add employee'}</DialogTitle>
             <DialogDescription>
@@ -429,27 +430,26 @@ const Employees = () => {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="w-16 h-16 rounded-lg border bg-gray-50 overflow-hidden flex items-center justify-center shrink-0">
-                {form.photo ? (
-                  <img src={form.photo} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                ) : (
-                  <ImagePlus className="h-5 w-5 text-gray-300" />
-                )}
+            <FormSection title="Employee" cols={3}>
+              <div className="col-span-full flex items-center gap-3">
+                <div className="w-14 h-14 rounded-lg border bg-gray-50 overflow-hidden flex items-center justify-center shrink-0">
+                  {form.photo ? (
+                    <img src={form.photo} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  ) : (
+                    <ImagePlus className="h-5 w-5 text-gray-300" />
+                  )}
+                </div>
+                <div className="space-y-1 flex-1">
+                  <Label>Photo</Label>
+                  <Input type="file" accept="image/*" onChange={onPickPhoto} disabled={imageBusy} className="text-xs" />
+                  {form.photo && (
+                    <Button type="button" variant="ghost" size="sm" className="h-7 text-xs text-red-600 px-0" onClick={() => setForm({ ...form, photo: '' })}>
+                      Remove photo
+                    </Button>
+                  )}
+                </div>
               </div>
-              <div className="space-y-1 flex-1">
-                <Label>Photo</Label>
-                <Input type="file" accept="image/*" onChange={onPickPhoto} disabled={imageBusy} className="text-xs" />
-                {form.photo && (
-                  <Button type="button" variant="ghost" size="sm" className="h-7 text-xs text-red-600 px-0" onClick={() => setForm({ ...form, photo: '' })}>
-                    Remove photo
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="sm:col-span-2">
+              <div className="col-span-2 sm:col-span-1">
                 <Label>Full name *</Label>
                 <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
               </div>
@@ -461,14 +461,8 @@ const Employees = () => {
                 <Label>CNIC</Label>
                 <Input value={form.cnic} onChange={(e) => setForm({ ...form, cnic: e.target.value })} placeholder="xxxxx-xxxxxxx-x" />
               </div>
-              <div>
-                <Label>Phone</Label>
-                <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-              </div>
-              <div>
-                <Label>Email</Label>
-                <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-              </div>
+            </FormSection>
+            <FormSection title="Job" cols={3}>
               <div>
                 <Label>Role *</Label>
                 <select
@@ -517,18 +511,6 @@ const Employees = () => {
                 <Input type="date" value={form.joinDate} onChange={(e) => setForm({ ...form, joinDate: e.target.value })} />
               </div>
               <div>
-                <Label>End date (experience letter)</Label>
-                <Input type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
-              </div>
-              <div>
-                <Label>Card valid from</Label>
-                <Input type="date" value={form.validFrom} onChange={(e) => setForm({ ...form, validFrom: e.target.value })} />
-              </div>
-              <div>
-                <Label>Card valid until</Label>
-                <Input type="date" value={form.validUntil} onChange={(e) => setForm({ ...form, validUntil: e.target.value })} />
-              </div>
-              <div>
                 <Label>Salary</Label>
                 <Input type="number" value={form.salary} onChange={(e) => setForm({ ...form, salary: e.target.value })} />
               </div>
@@ -544,11 +526,21 @@ const Employees = () => {
                   <option value="On Leave">On Leave</option>
                 </select>
               </div>
+            </FormSection>
+            <FormSection title="Contact" cols={3}>
+              <div>
+                <Label>Phone</Label>
+                <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              </div>
+              <div>
+                <Label>Email</Label>
+                <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              </div>
               <div>
                 <Label>City</Label>
                 <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
               </div>
-              <div className="sm:col-span-2">
+              <div className="col-span-2 sm:col-span-1">
                 <Label>Address</Label>
                 <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
               </div>
@@ -560,11 +552,26 @@ const Employees = () => {
                 <Label>Emergency phone</Label>
                 <Input value={form.emergencyPhone} onChange={(e) => setForm({ ...form, emergencyPhone: e.target.value })} />
               </div>
-              <div className="sm:col-span-2">
-                <Label>Notes</Label>
-                <Textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            </FormSection>
+            <FormSection title="Card and letter dates" cols={3}>
+              <div>
+                <Label>Card valid from</Label>
+                <Input type="date" value={form.validFrom} onChange={(e) => setForm({ ...form, validFrom: e.target.value })} />
               </div>
-            </div>
+              <div>
+                <Label>Card valid until</Label>
+                <Input type="date" value={form.validUntil} onChange={(e) => setForm({ ...form, validUntil: e.target.value })} />
+              </div>
+              <div>
+                <Label>End date (experience letter)</Label>
+                <Input type="date" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} />
+              </div>
+            </FormSection>
+            <FormSection title="Notes" cols={1}>
+              <div>
+                <Textarea aria-label="Notes" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              </div>
+            </FormSection>
             <DialogFooter>
               <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
               <Button type="submit" className="text-white" style={{ backgroundColor: accent }} disabled={saving || imageBusy}>

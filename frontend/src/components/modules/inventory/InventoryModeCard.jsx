@@ -102,7 +102,7 @@ export default function InventoryModeCard({
 
   return (
     <div
-      className={`rounded-2xl border p-5 space-y-4 ${active ? 'border-orange-300 bg-orange-50/70' : 'bg-white'}`}
+      className={`rounded-[10px] border p-3 space-y-3 ${active ? 'border-orange-300 bg-orange-50/70' : 'bg-white'}`}
       data-testid="inventory-mode-card"
     >
       <div className="flex items-start justify-between gap-3">
