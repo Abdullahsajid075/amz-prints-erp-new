@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { customersAPI, invoicesAPI, paymentsAPI } from '@/services/api';
 import { formatCurrency, formatDate } from '@/utils/helpers';
 
@@ -26,7 +26,7 @@ function CorrectionDialog({ open, title, description, children, reason, setReaso
             <Textarea id="correction-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} required minLength={3} maxLength={300} />
           </div>
           <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Close</Button>
+            <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>Close</Button></DialogClose>
             <Button type="submit" variant="destructive" disabled={busy || reason.trim().length < 3} data-testid="correction-save">{busy ? 'Saving…' : action}</Button>
           </DialogFooter>
         </form>

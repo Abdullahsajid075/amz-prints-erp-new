@@ -3,7 +3,8 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { useMarkUnsaved } from '@/components/ui/unsaved-guard';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { customersAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { customerMatchesQuery } from '@/utils/customerSearch';
@@ -38,6 +39,7 @@ export default function CustomerPicker({
   const [blockedCustomer, setBlockedCustomer] = useState(null);
   const wrapRef = useRef(null);
   const inputRef = useRef(null);
+  const markUnsaved = useMarkUnsaved();
 
   const options = useMemo(() => {
     const list = (Array.isArray(customers) ? customers : [])
@@ -80,6 +82,7 @@ export default function CustomerPicker({
       setBlockedCustomer(c);
       return;
     }
+    markUnsaved?.();
     onChange?.({
       customerId: c.id || '',
       customerName: c.name || '',
@@ -93,6 +96,7 @@ export default function CustomerPicker({
 
   const clearCustomer = () => {
     if (locked) return;
+    markUnsaved?.();
     onChange?.({
       customerId: '',
       customerName: '',
@@ -217,6 +221,7 @@ export default function CustomerPicker({
               placeholder="Search name or phone…"
               value={query}
               disabled={locked}
+              data-not-form-data
               data-testid={testId}
               onFocus={() => setListOpen(true)}
               onChange={(e) => {
@@ -354,7 +359,7 @@ export default function CustomerPicker({
             </div>
           </div>
           <DialogFooter className="gap-2 mt-3">
-            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
             <Button
               className="text-white"
               style={{ backgroundColor: accent }}

@@ -3,7 +3,7 @@ import { Lock, Trash2, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { slipMoney } from '@/utils/slipMoney';
 
 const rs = (amount) => `Rs ${slipMoney(amount)}`;
@@ -20,7 +20,7 @@ function FormDialog({ title, description, onClose, onSubmit, submitLabel, busyLa
           </DialogHeader>
           {children}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+            <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>Cancel</Button></DialogClose>
             <Button type="submit" disabled={busy || disabled}>{icon}{busy ? busyLabel : submitLabel}</Button>
           </DialogFooter>
         </form>

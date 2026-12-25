@@ -2,7 +2,7 @@ import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -123,8 +123,10 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
   };
 
   const locked = saving || uncertain;
+  // A recorded payment empties the boxes, which is not something left to save.
+  const typedNext = !receipt || Boolean(amount || notes);
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !locked) onClose(); }}>
+    <Dialog open guard={typedNext} onOpenChange={(open) => { if (!open && !locked) onClose(); }}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Pay vendor · {vendor.name}</DialogTitle>
@@ -212,7 +214,7 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
             </>
           )}
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={locked} onClick={onClose}>Close</Button>
+            <DialogClose asChild><Button type="button" variant="outline" disabled={locked}>Close</Button></DialogClose>
             {!purchases.length && error && !uncertain && (
               <Button type="button" variant="outline" disabled={loading} onClick={() => { setError(''); loadPayables(true); }}>Reload balance</Button>
             )}

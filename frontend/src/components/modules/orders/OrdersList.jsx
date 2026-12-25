@@ -908,7 +908,7 @@ const OrdersList = () => {
       </Card>
 
       {/* View dialog */}
-      <Dialog open={viewOpen} onOpenChange={(open) => {
+      <Dialog guard={false} open={viewOpen} onOpenChange={(open) => {
         setViewOpen(open);
         if (!open && routeOrderId) navigate('/orders', { replace: true });
       }}>

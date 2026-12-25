@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { useMarkUnsaved } from '@/components/ui/unsaved-guard';
 import { productMatchesQuery } from '@/utils/productSearch';
 import { Search, ChevronDown, X, Plus } from 'lucide-react';
 
@@ -26,6 +27,7 @@ export default function ProductPicker({
   const [listOpen, setListOpen] = useState(false);
   const wrapRef = useRef(null);
   const inputRef = useRef(null);
+  const markUnsaved = useMarkUnsaved();
 
   const selected = useMemo(
     () => (catalog || []).find((p) => String(p.id) === String(value)),
@@ -55,12 +57,14 @@ export default function ProductPicker({
   }, [listOpen]);
 
   const pick = (p) => {
+    markUnsaved?.();
     onSelect?.(p);
     setQuery('');
     setListOpen(false);
   };
 
   const clear = () => {
+    markUnsaved?.();
     onSelect?.(null);
     setQuery('');
     setListOpen(true);
@@ -76,6 +80,7 @@ export default function ProductPicker({
           ref={inputRef}
           className="bg-white h-9 pl-8 pr-16"
           data-testid={testId}
+          data-not-form-data
           placeholder={displayName || placeholder}
           value={listOpen ? query : (query || displayName)}
           required={required && !value}

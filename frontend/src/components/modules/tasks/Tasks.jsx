@@ -21,7 +21,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import FilterToggle from '@/components/shared/FilterToggle';
 import PageHeader from '@/components/shared/PageHeader';
 import { tasksAPI, employeesAPI } from '@/services/api';
@@ -466,7 +466,7 @@ const Tasks = () => {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setDialogOpen(false)}>Cancel</Button>
+            <DialogClose asChild><Button variant="ghost">Cancel</Button></DialogClose>
             <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save task'}</Button>
           </DialogFooter>
         </DialogContent>

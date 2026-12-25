@@ -516,7 +516,7 @@ const Invoices = () => {
         </CardContent>
       </Card>
 
-      <Dialog open={!!deleteTarget} onOpenChange={(open) => {
+      <Dialog guard={false} open={!!deleteTarget} onOpenChange={(open) => {
         if (!open && !deletingInvoice) { setDeleteTarget(null); setAdminPassword(''); }
       }}>
         <DialogContent className="max-w-md">

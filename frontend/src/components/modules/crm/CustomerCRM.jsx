@@ -20,7 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { customersAPI, settingsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { customerMatchesQuery } from '@/utils/customerSearch';
@@ -635,7 +635,7 @@ const CustomerCRM = () => {
               </select>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setQuickOpen(false)}>Cancel</Button>
+              <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
               <Button type="submit" className="text-white" style={{ backgroundColor: accent }} disabled={savingQuick}>
                 {savingQuick ? 'Saving…' : 'Add to CRM'}
               </Button>

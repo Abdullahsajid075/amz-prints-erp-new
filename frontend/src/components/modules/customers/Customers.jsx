@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { customersAPI } from '@/services/api';
@@ -626,7 +626,7 @@ const Customers = () => {
               </div>
             </div>
             <DialogFooter className="gap-2 pt-3">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}><X className="h-4 w-4 mr-1" />Cancel</Button>
+              <DialogClose asChild><Button type="button" variant="outline"><X className="h-4 w-4 mr-1" />Cancel</Button></DialogClose>
               <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving || imageBusy}><Save className="h-4 w-4 mr-1" />{saving ? 'Saving...' : editing ? 'Update' : 'Add'}</Button>
             </DialogFooter>
           </form>
@@ -778,7 +778,7 @@ const Customers = () => {
               </div>
               <p className="text-xs text-gray-500">Extra amount is saved as customer credit for future invoices/orders.</p>
               <DialogFooter className="gap-2">
-                <Button type="button" variant="outline" onClick={() => setPayCustomer(null)} disabled={paySaving}>Cancel</Button>
+                <DialogClose asChild><Button type="button" variant="outline" disabled={paySaving}>Cancel</Button></DialogClose>
                 <Button type="submit" className="text-white" style={{ backgroundColor: '#c84208' }} disabled={paySaving}>
                   <Wallet className="h-4 w-4 mr-1" />{paySaving ? 'Saving…' : 'Record & print receipt'}
                 </Button>
@@ -802,7 +802,7 @@ const Customers = () => {
               <Input id="web-password" type="text" autoComplete="off" minLength={6} required value={webPassword} onChange={(e) => setWebPassword(e.target.value)} />
             </div>
             <DialogFooter className="gap-2">
-              <Button type="button" variant="outline" onClick={() => setWebCustomer(null)}>Cancel</Button>
+              <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
               <Button type="submit" className="text-white" style={{ backgroundColor: '#c84208' }} disabled={webSaving || !webCustomer?.phone}>
                 {webSaving ? 'Saving…' : 'Save password'}
               </Button>
@@ -832,7 +832,7 @@ const Customers = () => {
             />
           </div>
           <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={() => setBlockDialogOpen(false)}>Cancel</Button>
+            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
             <Button type="button" className="bg-red-600 text-white hover:bg-red-700" disabled={blockSaving} onClick={handleBlock}>
               {blockSaving ? 'Blocking…' : 'Block Customer'}
             </Button>

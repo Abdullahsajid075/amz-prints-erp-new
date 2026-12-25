@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { GuardedPage } from '@/components/ui/unsaved-guard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/shared/PageHeader';
@@ -20,6 +21,7 @@ function readSlip(file) {
 }
 
 export default function CompanyAssets() {
+  const unsaved = useRef(null);
   const [assets, setAssets] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [form, setForm] = useState(blank);
@@ -51,6 +53,7 @@ export default function CompanyAssets() {
         slipName: file?.name,
         slipData: file ? await readSlip(file) : '',
       });
+      unsaved.current?.clear();
       setAssets((previous) => [data, ...previous]);
       setForm(blank);
       formElement.elements.slip.value = '';
@@ -75,7 +78,7 @@ export default function CompanyAssets() {
   }
 
   return (
-    <section className="space-y-4">
+    <GuardedPage ref={unsaved} className="space-y-4">
       <PageHeader title="Company Assets" />
       {loadError && <p role="alert" className="text-red-700">{loadError}</p>}
       {!assets && !loadError && <p>Loading company assets…</p>}
@@ -114,6 +117,6 @@ export default function CompanyAssets() {
           </div>
         </>
       )}
-    </section>
+    </GuardedPage>
   );
 }

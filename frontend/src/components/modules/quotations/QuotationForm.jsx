@@ -1,8 +1,9 @@
 import { todayKey } from '@/utils/today';
 import ProductPicker from '@/components/shared/ProductPicker';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { GuardedPage } from '@/components/ui/unsaved-guard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -31,6 +32,7 @@ const emptyLine = () => ({
 
 const QuotationForm = ({ printMode = false }) => {
   const navigate = useNavigate();
+  const unsaved = useRef(null);
   const { quotationId } = useParams();
   const isEdit = !!quotationId;
   const { company, primary } = useBrand();
@@ -263,11 +265,13 @@ const QuotationForm = ({ printMode = false }) => {
       const payload = { ...buildPayload(), id: isEdit ? quotationId : undefined };
       if (isEdit) {
         const updated = await quotationsAPI.update(quotationId, payload);
+        unsaved.current?.clear();
         toast.success('Quotation updated');
         await notifyQuotation(updated.data || payload);
         navigate('/quotations');
       } else {
         const created = await quotationsAPI.create(payload);
+        unsaved.current?.clear();
         toast.success('Quotation created');
         await notifyQuotation(created.data || payload);
         navigate(`/quotations/${created.data.id}/edit`, { replace: true });
@@ -325,6 +329,7 @@ const QuotationForm = ({ printMode = false }) => {
       };
 
       const createdOrder = await ordersAPI.create(orderPayload);
+      unsaved.current?.clear();
       if (isEdit && quoteId) {
         try {
           await quotationsAPI.update(quoteId, { ...payload, status: 'Accepted' });
@@ -469,7 +474,7 @@ const QuotationForm = ({ printMode = false }) => {
   }
 
   return (
-    <div className="space-y-3 pb-6" data-testid="quotation-form">
+    <GuardedPage ref={unsaved} className="space-y-3 pb-6" data-testid="quotation-form">
       <div className="erp-page-banner erp-page-banner--shell overflow-hidden">
         <div className="h-1.5" style={{ backgroundColor: accent }} />
         <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -659,7 +664,7 @@ const QuotationForm = ({ printMode = false }) => {
           </CardContent>
         </Card>
       </div>
-    </div>
+    </GuardedPage>
   );
 };
 

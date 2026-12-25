@@ -1,8 +1,9 @@
 import { todayKey } from '@/utils/today';
 import { preparePaymentChime } from '@/utils/paymentSound';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { GuardedPage } from '@/components/ui/unsaved-guard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -25,7 +26,7 @@ import { printOrderBookSlip } from '@/utils/orderBookSlip';
 import { Plus, Trash2, Save, ArrowLeft, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import { emailNoticeText } from '@/utils/orderEmail';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 
 const emptyProduct = () => ({
   _key: `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -52,6 +53,7 @@ const isServiceLine = (line, catalog = []) => {
 
 const OrderForm = () => {
   const navigate = useNavigate();
+  const unsaved = useRef(null);
   const { orderId } = useParams();
   const [searchParams] = useSearchParams();
   const isEdit = !!orderId;
@@ -357,6 +359,7 @@ const OrderForm = () => {
     setDeleting(true);
     try {
       await ordersAPI.delete(orderId);
+      unsaved.current?.clear();
       toast.success('Order deleted successfully');
       navigate('/orders', { replace: true });
     } catch (error) {
@@ -496,6 +499,7 @@ const OrderForm = () => {
 
       if (isEdit) {
         const updated = await ordersAPI.update(orderId, orderData);
+        unsaved.current?.clear();
         const server = updated.data || {};
         toast.success('Order updated successfully', { description: emailNoticeText(server) || undefined });
         if (server._invoiceError) toast.error(server._invoiceError);
@@ -544,6 +548,7 @@ const OrderForm = () => {
       } else {
         const playChime = advancePayment > 0 ? preparePaymentChime() : undefined;
         const created = await ordersAPI.create(orderData);
+        unsaved.current?.clear();
         playChime?.();
         toast.success('Order created successfully', { description: emailNoticeText(created.data) || undefined });
         const data = { ...orderData, ...(created.data || {}) };
@@ -584,7 +589,7 @@ const OrderForm = () => {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-3 pb-6" data-testid="order-form">
+    <GuardedPage ref={unsaved} className="max-w-4xl mx-auto space-y-3 pb-6" data-testid="order-form">
       <div className="erp-page-banner erp-page-banner--shell overflow-hidden">
         <div className="h-1.5" style={{ backgroundColor: accent }} />
         <div className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -1068,7 +1073,7 @@ const OrderForm = () => {
             <div><Label>Email</Label><Input value={newDesigner.email} onChange={(e) => setNewDesigner((p) => ({ ...p, email: e.target.value }))} /></div>
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setAddDesignerOpen(false)}>Cancel</Button>
+            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
             <Button
               type="button"
               className="text-white"
@@ -1140,7 +1145,7 @@ const OrderForm = () => {
           if (quickProduct.index >= 0) pickProduct(quickProduct.index, created);
         }}
       />
-    </div>
+    </GuardedPage>
   );
 };
 

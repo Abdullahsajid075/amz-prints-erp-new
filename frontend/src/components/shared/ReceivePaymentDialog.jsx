@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { invoicesAPI, ordersAPI } from '@/services/api';
 import { useBrand } from '@/context/BrandContext';
 import { finishPaymentRecording } from '@/utils/paymentActions';
@@ -121,7 +121,7 @@ export default function ReceivePaymentDialog({ order, invoice, onClose, onSaved 
               <Input id="receive-note" value={data.notes} onChange={(e) => set('notes')(e.target.value)} placeholder="Receipt / transfer reference" />
             </div>
             <DialogFooter className="gap-2">
-              <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Close</Button>
+              <DialogClose asChild><Button type="button" variant="outline" disabled={saving}>Close</Button></DialogClose>
               <Button type="submit" className="text-white" style={{ backgroundColor: '#c84208' }} disabled={saving} data-testid="receive-payment-save">
                 <Wallet className="h-4 w-4 mr-1" />{saving ? 'Saving…' : 'Save & print receipt'}
               </Button>
