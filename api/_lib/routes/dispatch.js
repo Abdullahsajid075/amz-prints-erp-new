@@ -628,7 +628,8 @@ async function syncProductStock(oldLines, newLines, opts = {}) {
     const row = rows.find((r) => r.id === pid);
     if (!row || !productTracksInventory(row) || isServiceProduct(row)) continue;
     const have = num(row.stock);
-    const next = have - delta;
+    // Packs opened for a job leave part packs, so keep the sum clean.
+    const next = Number((have - delta).toFixed(4));
     if (delta > 0 && next < -0.0001 && !policy.allowNeg && !opts.allowShortage) {
       throw new Error(`Insufficient stock for ${row.name || 'item'}: available ${have}, required ${delta}`);
     }

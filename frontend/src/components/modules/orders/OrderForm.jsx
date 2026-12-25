@@ -25,7 +25,7 @@ import { productStock } from '@/utils/purchaseNeeds';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver } from '@/utils/deliveryRules';
 import { useBrand } from '@/context/BrandContext';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
-import { Plus, Trash2, Save, ArrowLeft, Calculator, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
+import { Plus, ShoppingBag, Trash2, Save, ArrowLeft, Calculator, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import { emailNoticeText } from '@/utils/orderEmail';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
@@ -53,9 +53,41 @@ const isServiceLine = (line, catalog = []) => {
   return String(p?.productType || '').toLowerCase() === 'service';
 };
 
+function SaleTypeSwitch({ job, onChange, testId }) {
+  const option = (value, Icon, title, hint) => {
+    const active = job === value;
+    return (
+      <button
+        type="button"
+        aria-pressed={active}
+        onClick={() => { if (!active) onChange(value); }}
+        className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${active ? 'border-orange-500 bg-orange-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+        data-testid={`${testId}-${value ? 'job' : 'direct'}`}
+      >
+        <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${active ? 'text-orange-700' : 'text-gray-400'}`} />
+        <span className="min-w-0">
+          <span className={`block text-sm font-semibold ${active ? 'text-orange-800' : 'text-gray-700'}`}>{title}</span>
+          <span className="block text-[11px] leading-snug text-gray-500">{hint}</span>
+        </span>
+      </button>
+    );
+  };
+  return (
+    <div role="group" aria-label="Is it a job?">
+      <p className="mb-1 text-xs font-medium text-gray-700">Is it a job?</p>
+      <div className="grid grid-cols-2 gap-2">
+        {option(false, ShoppingBag, 'No, direct sale', 'Product, full packet, print or service')}
+        {option(true, Calculator, 'Yes, it is a job', 'Paper and services with costing')}
+      </div>
+    </div>
+  );
+}
+
 const OrderForm = () => {
   const navigate = useNavigate();
   const unsaved = useRef(null);
+  // What was typed on the other side of the job question, kept in case of a wrong tap.
+  const otherSide = useRef({});
   const { orderId } = useParams();
   const [searchParams] = useSearchParams();
   const calculatedJob = useLocation().state?.job;
@@ -158,6 +190,9 @@ const OrderForm = () => {
               _key: p._key || p.id || `p_${i}_${Date.now()}`,
               name: p.name || '',
               productId: p.productId || '',
+              variationId: p.variationId || '',
+              variationName: p.variationName || '',
+              sku: p.sku || '',
               quantity: service ? 1 : (Number(p.quantity) || 1),
               rate: Number(p.rate) || 0,
               size: service ? '' : (p.size || ''),
@@ -354,12 +389,15 @@ const OrderForm = () => {
     setFormData((prev) => ({ ...prev, products: [...prev.products, emptyProduct()] }));
   };
 
-  const addJob = () => {
-    setFormData((prev) => {
-      // The blank first line gives way to the job.
-      const kept = prev.products.filter((p) => isJobLine(p) || p.productId || p.name);
-      return { ...prev, products: [...kept, { ...emptyJob(), _key: `job_${Date.now()}` }] };
-    });
+  const setSaleType = (line, asJob) => {
+    const key = line._key;
+    const next = otherSide.current[key] || (asJob ? emptyJob() : emptyProduct());
+    otherSide.current[key] = line;
+    if (line.productId && line.name) unsaved.current?.mark();
+    setFormData((prev) => ({
+      ...prev,
+      products: prev.products.map((p) => (p._key === key ? { ...next, _key: key } : p)),
+    }));
   };
 
   const changeJob = (index, job) => {
@@ -844,6 +882,7 @@ const OrderForm = () => {
                         </Button>
                       )}
                     </div>
+                    <SaleTypeSwitch job onChange={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />
                     <JobCostingEditor
                       job={product}
                       onChange={(job) => changeJob(index, job)}
@@ -869,6 +908,7 @@ const OrderForm = () => {
                     </Button>
                   )}
                 </div>
+                <SaleTypeSwitch job={false} onChange={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />
                 {service ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="sm:col-span-2">
@@ -928,8 +968,8 @@ const OrderForm = () => {
                       onSelect={(p) => pickProduct(index, p)}
                       onAddNew={(name) => goAddProduct(index, name)}
                       allowCreate
-                      label="Product * (type to search)"
-                      placeholder="Type any word to find product…"
+                      label="Product or service * (type to search)"
+                      placeholder="Type any word to find it…"
                       testId={`product-select-${index}`}
                       required
                     />
@@ -1010,28 +1050,16 @@ const OrderForm = () => {
               );
             })}
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full border-dashed border-orange-300 text-orange-700 hover:bg-orange-50"
-                onClick={addProduct}
-                data-testid="add-product-button"
-              >
-                <Plus className="h-4 w-4 mr-2" />
-                Add more items
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full border-dashed border-orange-300 text-orange-700 hover:bg-orange-50"
-                onClick={addJob}
-                data-testid="add-job-button"
-              >
-                <Calculator className="h-4 w-4 mr-2" />
-                Add custom job with costing
-              </Button>
-            </div>
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full border-dashed border-orange-300 text-orange-700 hover:bg-orange-50"
+              onClick={addProduct}
+              data-testid="add-product-button"
+            >
+              <Plus className="h-4 w-4 mr-2" />
+              Add more items
+            </Button>
           </CardContent>
         </Card>
 
