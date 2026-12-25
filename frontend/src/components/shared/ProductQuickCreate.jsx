@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -125,7 +125,7 @@ export default function ProductQuickCreate({
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange?.(false)}>Cancel</Button>
+          <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
           <Button className="text-white" style={{ backgroundColor: accent }} disabled={saving} onClick={save} data-testid="save-quick-product">
             {saving ? 'Saving…' : 'Save product'}
           </Button>

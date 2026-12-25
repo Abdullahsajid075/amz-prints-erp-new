@@ -4,8 +4,39 @@ import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import BackCloses from "@/components/ui/back-closes"
+import { DiscardDialog, UnsavedContext, useUnsavedTracker } from "@/components/ui/unsaved-guard"
 
-const Dialog = DialogPrimitive.Root
+/**
+ * Closing it by a click outside, Escape, the X or a DialogClose button asks first when something
+ * was filled in. Set `guard={false}` on a window whose controls save by themselves.
+ */
+const Dialog = ({ open, onOpenChange, guard = true, children, ...props }) => {
+  const tracker = useUnsavedTracker()
+  const [asking, setAsking] = React.useState(false)
+
+  React.useEffect(() => {
+    if (open) return
+    tracker.clear()
+    setAsking(false)
+  }, [open, tracker])
+
+  const change = (next) => {
+    if (!next && guard && tracker.isDirty()) setAsking(true)
+    else onOpenChange?.(next)
+  }
+
+  return (
+    <UnsavedContext.Provider value={guard ? tracker : null}>
+      <DialogPrimitive.Root open={open} onOpenChange={change} {...props}>
+        {children}
+      </DialogPrimitive.Root>
+      <DiscardDialog
+        open={asking}
+        onKeep={() => setAsking(false)}
+        onDiscard={() => { setAsking(false); tracker.clear(); onOpenChange?.(false) }} />
+    </UnsavedContext.Provider>
+  )
+}
 
 const DialogTrigger = DialogPrimitive.Trigger
 
@@ -24,11 +55,20 @@ const DialogOverlay = React.forwardRef(({ className, ...props }, ref) => (
 ))
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
-const DialogContent = React.forwardRef(({ className, children, ...props }, ref) => (
+const DialogContent = React.forwardRef(({ className, children, ...props }, ref) => {
+  const tracker = React.useContext(UnsavedContext)
+  const stopWatching = React.useRef(null)
+  const setContent = React.useCallback((element) => {
+    stopWatching.current?.()
+    stopWatching.current = element && tracker ? tracker.watch(element) : null
+    if (typeof ref === "function") ref(element)
+    else if (ref) ref.current = element
+  }, [ref, tracker])
+  return (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
-      ref={ref}
+      ref={setContent}
       className={cn(
         "erp-window fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] sm:rounded-lg",
         className
@@ -43,7 +83,8 @@ const DialogContent = React.forwardRef(({ className, children, ...props }, ref) 
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
-))
+  )
+})
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
 const DialogHeader = ({

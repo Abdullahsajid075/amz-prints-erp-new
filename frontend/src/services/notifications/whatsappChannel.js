@@ -7,6 +7,7 @@
  * switches it to the browser page. Phones always use the web link, which opens the app.
  */
 
+import { openAppLink } from '@/utils/unsaved';
 import { toast } from 'sonner';
 import { registerChannel } from './channels';
 import { MAX_APP_URL, isPhoneOrTablet, readWhatsAppChoice, saveWhatsAppChoice } from '@/utils/whatsappLaunch';
@@ -209,7 +210,7 @@ export function openWhatsAppChat(phone, text, opts = {}) {
   }
 
   try {
-    window.location.href = urls.deepLink;
+    openAppLink(urls.deepLink);
     return { ok: true, phone: urls.phone, channel: 'whatsapp', weak: true };
   } catch {
     /* ignore */

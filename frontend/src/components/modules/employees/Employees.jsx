@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import { employeesAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { compressPortraitFile } from '@/utils/productImage';
@@ -566,7 +566,7 @@ const Employees = () => {
               </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
               <Button type="submit" className="text-white" style={{ backgroundColor: accent }} disabled={saving || imageBusy}>
                 {saving ? 'Saving…' : 'Save'}
               </Button>

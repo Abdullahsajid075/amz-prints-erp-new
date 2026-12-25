@@ -3,11 +3,12 @@ import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import ProductPicker from '@/components/shared/ProductPicker';
 import AppLoader from '@/components/shared/AppLoader';
 import { preparePaymentChime } from '@/utils/paymentSound';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { DndContext, PointerSensor, useSensor, useSensors, useDraggable, useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { GuardedPage } from '@/components/ui/unsaved-guard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -159,6 +160,7 @@ function InvoiceItemsDropZone({ children }) {
 
 const InvoiceForm = () => {
   const navigate = useNavigate();
+  const unsaved = useRef(null);
   const { invoiceId } = useParams();
   const isEdit = !!invoiceId;
   const { primary, company } = useBrand();
@@ -644,9 +646,11 @@ const InvoiceForm = () => {
       let res;
       if (isEdit) {
         res = await invoicesAPI.update(invoiceId, payload);
+        unsaved.current?.clear();
         toast.success('Invoice updated');
       } else {
         res = await invoicesAPI.create(payload);
+        unsaved.current?.clear();
         playChime?.();
         toast.success(`Invoice ${res.data?.invoiceNumber || payload.invoiceNumber} created. Linked orders are eligible for delivery and were not marked Delivered.`);
         const data = { ...payload, ...(res.data || {}) };
@@ -703,7 +707,7 @@ const InvoiceForm = () => {
   }
 
   return (
-    <div className="space-y-3 pb-6" data-testid="invoice-form">
+    <GuardedPage ref={unsaved} className="space-y-3 pb-6" data-testid="invoice-form">
       <div className="erp-page-banner erp-page-banner--shell overflow-hidden">
         <div className="h-1.5" style={{ background: `linear-gradient(90deg, ${accent} 0%, #24211e 100%)` }} />
         <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -1095,7 +1099,7 @@ const InvoiceForm = () => {
           setFormData((current) => ({ ...current, paidAmount: (Number(current.paidAmount) || 0) + added }));
         }}
       />
-    </div>
+    </GuardedPage>
   );
 };
 

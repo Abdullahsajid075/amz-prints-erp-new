@@ -3,8 +3,20 @@ import * as SelectPrimitive from "@radix-ui/react-select"
 import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useMarkUnsaved } from "@/components/ui/unsaved-guard"
 
-const Select = SelectPrimitive.Root
+const Select = ({ onValueChange, ...props }) => {
+  const markUnsaved = useMarkUnsaved()
+  return (
+    <SelectPrimitive.Root
+      {...props}
+      onValueChange={(value) => {
+        // Radix reports an empty value by itself when its options change.
+        if (value) markUnsaved?.()
+        onValueChange?.(value)
+      }} />
+  )
+}
 
 const SelectGroup = SelectPrimitive.Group
 

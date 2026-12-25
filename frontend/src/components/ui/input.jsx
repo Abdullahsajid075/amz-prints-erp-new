@@ -1,8 +1,9 @@
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
+import { useNumberDraft } from "@/hooks/useNumberDraft"
 
-const Input = React.forwardRef(({ className, type, ...props }, ref) => {
+const PlainInput = React.forwardRef(({ className, type, ...props }, ref) => {
   return (
     <input
       type={type}
@@ -14,6 +15,18 @@ const Input = React.forwardRef(({ className, type, ...props }, ref) => {
       {...props} />
   );
 })
+PlainInput.displayName = "PlainInput"
+
+const NumberInput = React.forwardRef((props, ref) => (
+  <PlainInput {...props} {...useNumberDraft(props)} type="number" ref={ref} />
+))
+NumberInput.displayName = "NumberInput"
+
+const Input = React.forwardRef((props, ref) => (
+  props.type === "number" && props.value !== undefined
+    ? <NumberInput {...props} ref={ref} />
+    : <PlainInput {...props} ref={ref} />
+))
 Input.displayName = "Input"
 
 export { Input }

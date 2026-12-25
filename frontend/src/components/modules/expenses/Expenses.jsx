@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { expensesAPI } from '@/services/api';
 import { formatCurrency, formatDate, isExpenseApproved } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
@@ -527,10 +527,12 @@ const Expenses = () => {
             </div>
 
             <DialogFooter className="gap-2 pt-4">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                <X className="h-4 w-4 mr-1" />
-                Cancel
-              </Button>
+              <DialogClose asChild>
+                <Button type="button" variant="outline">
+                  <X className="h-4 w-4 mr-1" />
+                  Cancel
+                </Button>
+              </DialogClose>
               <Button
                 type="submit"
                 style={{ backgroundColor: '#c84208' }}

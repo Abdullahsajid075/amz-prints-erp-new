@@ -1,10 +1,13 @@
 import React, { useEffect } from 'react';
 import '@/App.css';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import {
+  createBrowserRouter, RouterProvider, Routes, Route, Navigate, useLocation,
+} from 'react-router-dom';
 import { AuthProvider } from '@/context/AuthContext';
 import { BrandProvider } from '@/context/BrandContext';
 import { Toaster } from '@/components/ui/sonner';
 import { NotificationProvider } from '@/context/NotificationCenter';
+import { LeaveGuard } from '@/components/ui/unsaved-guard';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import Login from '@/components/modules/auth/Login';
 import MainLayout from '@/components/layout/MainLayout';
@@ -76,13 +79,10 @@ function VendorRedirect() {
   return <Navigate to={`/purchases/vendors${search}`} replace />;
 }
 
-function App() {
-  useEffect(() => {
-    document.title = 'Amazon Printings (PVT) Ltd';
-  }, []);
-
+function AppRoutes() {
   return (
-    <BrowserRouter>
+    <>
+      <LeaveGuard />
       <Routes>
         {/* Public — no Auth / no Vercel login */}
         <Route path="/login" element={<Login />} />
@@ -224,8 +224,19 @@ function App() {
         {/* Unknown URLs → login (NOT dashboard — that caused bounce loops) */}
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
-    </BrowserRouter>
+    </>
   );
+}
+
+// Only this kind of router can hold a link back while an unsaved form asks first.
+const router = createBrowserRouter([{ path: '*', element: <AppRoutes /> }]);
+
+function App() {
+  useEffect(() => {
+    document.title = 'Amazon Printings (PVT) Ltd';
+  }, []);
+
+  return <RouterProvider router={router} />;
 }
 
 export default App;

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import CardMenu from '@/components/shared/CardMenu';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import PageHeader from '@/components/shared/PageHeader';
 import { ordersAPI, productsAPI, purchasesAPI, invoicesAPI, customersAPI, vendorsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
@@ -396,7 +396,7 @@ const Acknowledgments = () => {
             <Input type="date" value={rescheduleDate} onChange={(e) => setRescheduleDate(e.target.value)} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRescheduleRow(null)}>Cancel</Button>
+            <DialogClose asChild><Button variant="outline">Cancel</Button></DialogClose>
             <Button className="text-white" style={{ backgroundColor: '#c84208' }} onClick={saveReschedule}>Save date</Button>
           </DialogFooter>
         </DialogContent>
