@@ -78,6 +78,22 @@ export function orderDeliveryShortages(order, catalog) {
       });
     }
   });
+  const needed = new Map();
+  lines.flatMap((line) => line?.costing?.materials || []).forEach((m) => {
+    const missing = (qtyOf(m.sheets) - qtyOf(m.taken)) / (qtyOf(m.sheetsPerPack) || 1);
+    if (!(missing > 0)) return;
+    const key = `${m.productId}::${m.variationId || ''}`;
+    needed.set(key, { m, packs: (needed.get(key)?.packs || 0) + missing });
+  });
+  needed.forEach(({ m, packs }) => {
+    const product = catalog.find((p) => String(p.id) === String(m.productId));
+    if (!tracksInventory(product)) return;
+    const have = catalogOnHand(product, m.variationId);
+    if (have + 1e-6 < packs) {
+      const perPack = qtyOf(m.sheetsPerPack) || 1;
+      shortages.push({ name: m.name || product.name || 'Material', required: Math.round(packs * perPack), available: Math.floor(have * perPack + 1e-4) });
+    }
+  });
   return shortages;
 }
 

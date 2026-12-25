@@ -65,6 +65,21 @@ const {
 } = require('../lib/inventoryStock');
 const { remainingOrderIds } = require('../lib/orderCancelInvoice');
 const {
+  MATERIALS_KEY,
+  cleanMaterialSetup,
+  eachMaterial,
+  isJobBill,
+  jobLines,
+  jobShortages,
+  materialSetup,
+  planJobBills,
+  prepareJobLines,
+  saveJobBills,
+  settleJobStock,
+  withoutCosting,
+  workStarted,
+} = require('../lib/jobCosting');
+const {
   ORDER_ADVANCE,
   adjustCredit,
   attachOrderPayments,
@@ -562,7 +577,7 @@ function annotateBackorders(lines, catalogRows = []) {
     return rows.find((r) => String(r.name || '').trim().toLowerCase() === name) || null;
   };
   return (Array.isArray(lines) ? lines : []).map((line) => {
-    const row = findRow(line);
+    const row = String(line.productId || '').startsWith('calc_') ? null : findRow(line);
     if (!row || isServiceProduct(row) || !productTracksInventory(row)) {
       return { ...line, backorder: 0 };
     }
@@ -613,7 +628,8 @@ async function syncProductStock(oldLines, newLines, opts = {}) {
     const row = rows.find((r) => r.id === pid);
     if (!row || !productTracksInventory(row) || isServiceProduct(row)) continue;
     const have = num(row.stock);
-    const next = have - delta;
+    // Packs opened for a job leave part packs, so keep the sum clean.
+    const next = Number((have - delta).toFixed(4));
     if (delta > 0 && next < -0.0001 && !policy.allowNeg && !opts.allowShortage) {
       throw new Error(`Insufficient stock for ${row.name || 'item'}: available ${have}, required ${delta}`);
     }
@@ -657,9 +673,71 @@ async function persistOrderStock(row, { isPos = false, oldLines = [], deduct = f
   row.products = annotateBackorders(row.products, catalog || []);
 }
 
+const loadStockCatalog = async () => (await dbSelectSafe('products', 'id,name,stock,product_type,category,track_inventory,variations')) || [];
+
 async function loadOrderStockShortages(order) {
-  const catalog = await dbSelectSafe('products', 'id,name,stock,product_type,category,track_inventory,variations');
-  return orderDeliveryShortages(order, catalog || []);
+  const catalog = await loadStockCatalog();
+  const materials = jobLines(order.products).length && (await loadInventoryPolicy()).track ? jobShortages(order, catalog) : [];
+  return [...orderDeliveryShortages(order, catalog), ...materials];
+}
+
+/**
+ * Brings stock and vendor bills in line with the custom jobs on an order.
+ * Call it just before the order is saved, then `finish()` after, or `undo()` if the save failed.
+ */
+async function settleJobs(saved, row, { deleting = false } = {}) {
+  const savedProducts = saved ? asArray(saved.products) : [];
+  // Cancelling already decided what comes back; deleting the cancelled order changes nothing more.
+  if ((deleting && isCancelledStatus(saved.status)) || (!jobLines(savedProducts).length && !jobLines(row.products).length)) {
+    return { finish: async () => '', undo: async () => {} };
+  }
+  const wasCancelled = !!saved && isCancelledStatus(saved.status);
+  const cancelled = isCancelledStatus(row.status);
+  let stockMode = 'take';
+  let billMode = 'active';
+  if (deleting) {
+    stockMode = 'release';
+    billMode = 'remove';
+  } else if (cancelled) {
+    const keep = wasCancelled || workStarted(saved?.status);
+    stockMode = keep ? 'keep' : 'release';
+    billMode = keep ? null : 'cancel';
+  }
+  const planBills = () => (billMode
+    ? planJobBills(supabase, row, savedProducts, row.products, billMode)
+    : { steps: [], notice: '' });
+  // Refuses the change here, before anything moves, when a vendor was already paid.
+  await planBills();
+  const undo = await settleJobStock(supabase, savedProducts, row.products, {
+    mode: stockMode, policy: await loadInventoryPolicy(), loadCatalog: loadStockCatalog,
+  });
+  return {
+    undo,
+    async finish() {
+      let plan;
+      try {
+        plan = await planBills();
+        await saveJobBills(supabase, dbWrite, plan);
+        if (!deleting && !cancelled) await rememberMaterials(row.products);
+      } catch (err) {
+        console.error('job costing', dbErrorMessage(err));
+        return 'The order was saved, but its vendor bill was not. Open the order and save it again.';
+      }
+      return plan.notice;
+    },
+  };
+}
+
+/** The first job that uses a paper also fills in its pack size, so nobody types it twice. */
+async function rememberMaterials(products) {
+  const setup = materialSetup(await getSettingsObject());
+  const fresh = {};
+  eachMaterial(products).forEach((m) => {
+    if (!setup[m.productId] && !fresh[m.productId]) {
+      fresh[m.productId] = cleanMaterialSetup({ ...m, packCost: num(m.cost) * num(m.sheetsPerPack) });
+    }
+  });
+  if (Object.keys(fresh).length) await saveSettingsObject({ [MATERIALS_KEY]: { ...setup, ...fresh } });
 }
 
 async function applyPurchaseStockDelta(items, sign) {
@@ -805,9 +883,11 @@ async function confirmManualDelivery(order, user) {
     throw Object.assign(new Error(gate.message || INVOICE_REQUIRED_MESSAGE), { statusCode: 400 });
   }
   if (gate.already) return order;
+  const jobs = await settleJobs(order, order);
   try {
     await persistOrderStock(order, { isPos: false, deduct: true });
   } catch (err) {
+    await jobs.undo();
     throw Object.assign(new Error(err.message || STOCK_REQUIRED_MESSAGE), { statusCode: 400 });
   }
   const hist = Array.isArray(order.status_history) ? [...order.status_history] : [];
@@ -828,7 +908,13 @@ async function confirmManualDelivery(order, user) {
     by: userLabel(user),
     process: 'manual-delivery',
   }));
-  const { error: deliverError } = await supabase.from('orders').update({ status: 'Delivered', status_history: hist }).eq('id', order.id);
+  const { error: deliverError } = await supabase.from('orders').update({
+    status: 'Delivered',
+    status_history: hist,
+    ...(jobLines(order.products).length ? { products: order.products } : {}),
+  }).eq('id', order.id);
+  if (deliverError) await jobs.undo();
+  else await jobs.finish();
   if (!deliverError) await emailStageChange({ ...order, status: 'Delivered' }, order.status);
   const { data } = await supabase.from('orders').select('*').eq('id', order.id).maybeSingle();
   return data || { ...order, status: 'Delivered', status_history: hist };
@@ -1969,6 +2055,7 @@ async function dispatch(req, res) {
           ledger: led,
           orders: relatedOrders.map((o) => {
             const api = mapOrder(o);
+            api.products = withoutCosting(api.products);
             const keys = [o.order_id, o.id].filter(Boolean).map(String);
             const inv = (relatedInvoices || []).find((row) => {
               const ids = collectOrderIds({}, row);
@@ -2275,6 +2362,20 @@ async function dispatch(req, res) {
     if (path === '/settings') {
       if (method === 'GET') return send(res, await getSettingsObject());
       if (method === 'PUT' || method === 'POST') return send(res, await saveSettingsObject(body));
+    }
+
+    if (path === '/job-materials' && method === 'GET') {
+      return send(res, materialSetup(await getSettingsObject()));
+    }
+    if (path.startsWith('/job-materials/') && method === 'PUT') {
+      const materialId = decodeURIComponent(path.split('/')[2] || '').trim();
+      const { data: product, error } = await supabase.from('products').select('id').eq('id', materialId).maybeSingle();
+      if (error) throw error;
+      if (!product) return sendError(res, 'Product not found', 404);
+      let entry;
+      try { entry = cleanMaterialSetup(body); } catch (err) { return sendError(res, err.message, 400); }
+      await saveSettingsObject({ [MATERIALS_KEY]: { ...materialSetup(await getSettingsObject()), [materialId]: entry } });
+      return send(res, entry);
     }
 
     if (path === '/pos/register' || path.startsWith('/pos/register/')) {
@@ -3065,6 +3166,12 @@ async function dispatch(req, res) {
         return send(res, mapPurchase(row));
       }
       const purId = path.split('/')[2];
+      if (isJobBill(purId) && (method === 'PUT' || method === 'DELETE')) {
+        const { data: jobBill } = await supabase.from('purchases').select('*').eq('id', purId).maybeSingle();
+        if (jobBill && await loadOrderByRef(jobBill.linked_order_id)) {
+          return sendError(res, `This bill comes from the services on order ${jobBill.linked_order_id}. Change it in that order.`, 409);
+        }
+      }
       if (purId && method === 'PUT') {
         const { data: existing } = await supabase.from('purchases').select('*').eq('id', purId).maybeSingle();
         if (!existing) return sendError(res, 'Not found', 404);
@@ -3258,6 +3365,7 @@ async function dispatch(req, res) {
         }
         if (docType !== 'pos') body.trackingNumber = await nextTrackingNumber();
         const row = orderFromBody(body);
+        row.products = prepareJobLines(row.products);
         if (docType === 'pos') {
           const soldBy = String(body.soldBy || body.cashier || '').trim();
           if (soldBy && !/\bBy\s+/i.test(String(row.remarks || ''))) {
@@ -3295,8 +3403,19 @@ async function dispatch(req, res) {
           return sendError(res, INVOICE_REQUIRED_MESSAGE, 400);
         }
         await persistOrderStock(row, { isPos: docType === 'pos' });
+        let jobs;
+        try {
+          jobs = await settleJobs(null, row);
+        } catch (err) {
+          if (usedCredit?.payment) {
+            await adjustCredit(row.customer_id, usedCredit.applied);
+            await removePayment(usedCredit.payment.id);
+          }
+          throw err;
+        }
         const { error } = await supabase.from('orders').insert(row);
         if (error) {
+          await jobs.undo();
           if (docType === 'pos') {
             try { await syncProductStock(row.products, []); } catch { /* keep original insert error */ }
           }
@@ -3306,6 +3425,7 @@ async function dispatch(req, res) {
           }
           throw error;
         }
+        const jobNotice = await jobs.finish();
         if (docType === 'pos' && num(row.advance_payment) > 0) {
           try {
             await insertPayment({
@@ -3345,7 +3465,7 @@ async function dispatch(req, res) {
         if (row._invoiceError) mapped._invoiceError = row._invoiceError;
         if (row._invoiceNo) mapped.invoiceNumber = row._invoiceNo;
         if (row._invoiceId) mapped.invoiceId = row._invoiceId;
-        return send(res, { ...mapped, emailNotice: waitingEmail(row.id) });
+        return send(res, { ...mapped, jobNotice, emailNotice: waitingEmail(row.id) });
       }
     }
 
@@ -3355,6 +3475,7 @@ async function dispatch(req, res) {
       return send(res, { ok: true, ...result });
     }
 
+    let undoJobs = null;
     if (path.startsWith('/orders/')) {
       const oid = path.split('/')[2];
       const action = path.split('/')[3];
@@ -3363,9 +3484,18 @@ async function dispatch(req, res) {
         // also try by order_id
         const { data: byCode } = await supabase.from('orders').select('*').eq('order_id', oid).maybeSingle();
         if (!byCode) return sendError(res, 'Order not found', 404);
-        return await handleOrderByRow(byCode, action, method, body, res);
+        return await runOrderAction(byCode, action, method, body, res);
       }
-      return await handleOrderByRow(existing, action, method, body, res);
+      return await runOrderAction(existing, action, method, body, res);
+    }
+
+    async function runOrderAction(...args) {
+      try {
+        return await handleOrderByRow(...args);
+      } catch (err) {
+        if (undoJobs) await undoJobs();
+        throw err;
+      }
     }
 
     async function handleOrderByRow(existing, action, method, body, res) {
@@ -3423,15 +3553,22 @@ async function dispatch(req, res) {
         if (!wasCancelled && nowCancelled) {
           invoiceSync = await syncInvoiceAfterOrderCancelled(existing);
         }
+        const jobRow = { ...existing, status, products: structuredClone(asArray(existing.products)) };
+        const jobs = await settleJobs(existing, jobRow);
         const orderPatch = { status, status_history: hist };
+        if (jobLines(jobRow.products).length) orderPatch.products = jobRow.products;
         if (!wasCancelled && nowCancelled) {
           orderPatch.balance_amount = 0;
         }
         const { error: statusError } = await supabase.from('orders').update(orderPatch).eq('id', existing.id);
-        if (statusError) throw statusError;
+        if (statusError) {
+          await jobs.undo();
+          throw statusError;
+        }
+        const jobNotice = await jobs.finish();
         const { data } = await supabase.from('orders').select('*').eq('id', existing.id).maybeSingle();
         await emailStageChange({ ...existing, status }, existing.status);
-        return send(res, { ...(await withInvoiceMeta(mapOrder(data))), invoiceSync, emailNotice: waitingEmail(existing.id) });
+        return send(res, { ...(await withInvoiceMeta(mapOrder(data))), invoiceSync, jobNotice, emailNotice: waitingEmail(existing.id) });
       }
       if (action === 'deliver' && (method === 'PATCH' || method === 'POST')) {
         try {
@@ -3448,8 +3585,15 @@ async function dispatch(req, res) {
         copy.id = id('order');
         copy.order_id = await nextOrderId();
         copy.tracking_number = await nextTrackingNumber();
-        await supabase.from('orders').insert(copy);
-        return send(res, mapOrder(copy));
+        copy.products = prepareJobLines(copy.products);
+        const jobs = await settleJobs(null, copy);
+        const { error: copyError } = await supabase.from('orders').insert(copy);
+        if (copyError) {
+          await jobs.undo();
+          throw copyError;
+        }
+        const jobNotice = await jobs.finish();
+        return send(res, { ...mapOrder(copy), jobNotice });
       }
       if (action === 'invoice' && method === 'POST') {
         if (String(existing.doc_type || '').toLowerCase() === 'quotation') {
@@ -3499,6 +3643,7 @@ async function dispatch(req, res) {
         row.id = existing.id;
         row.order_id = existing.order_id;
         row.tracking_number = existing.tracking_number;
+        row.products = prepareJobLines(row.products, existing.products);
         const quotation = String(existing.doc_type || '').toLowerCase() === 'quotation';
         if (!quotation) {
           if (Math.abs(num(row.advance_payment) - num(existing.advance_payment)) > 0.009) {
@@ -3509,13 +3654,21 @@ async function dispatch(req, res) {
             ? existing.balance_amount
             : Math.max(0, num(row.total_amount) - num(existing.advance_payment));
         }
+        const jobs = quotation ? await settleJobs(null, { products: [] }) : await settleJobs(existing, row);
+        // Until the order row is saved, any error has to put the sheets back.
+        undoJobs = jobs.undo;
         if (isDeliveredStatus(row.status) || /^closed$/i.test(String(row.status))) {
           try {
-            await assertOrderCanBeDelivered(existing);
+            await assertOrderCanBeDelivered({ ...existing, products: row.products });
             const delivered = await confirmManualDelivery({ ...existing, ...row, status: existing.status, status_history: existing.status_history }, user);
             row.status = delivered.status || 'Delivered';
             row.status_history = delivered.status_history || existing.status_history;
+            if (jobLines(row.products).length && Array.isArray(delivered.products)) row.products = delivered.products;
+            // The delivery itself saved the order with these sheets.
+            if (!isDeliveredStatus(existing.status)) undoJobs = null;
           } catch (err) {
+            await jobs.undo();
+            undoJobs = null;
             return sendError(res, err.message, err.statusCode || 400);
           }
         }
@@ -3536,8 +3689,10 @@ async function dispatch(req, res) {
             row.balance_amount = 0;
             const { error: cancelError } = await supabase.from('orders').update(row).eq('id', existing.id);
             if (cancelError) throw cancelError;
+            undoJobs = null;
+            const jobNotice = await jobs.finish();
             await emailStageChange(row, existing.status);
-            return send(res, { ...mapOrder(row), invoiceSync, emailNotice: waitingEmail(existing.id) });
+            return send(res, { ...mapOrder(row), invoiceSync, jobNotice, emailNotice: waitingEmail(existing.id) });
           } else if (putIsPos) {
             await persistOrderStock(row, { isPos: true, oldLines: existing.products });
           } else {
@@ -3549,6 +3704,8 @@ async function dispatch(req, res) {
         const { data: saved, error: orderError } = await supabase.from('orders').update(row)
           .eq('id', existing.id).select('*').maybeSingle();
         if (orderError) throw orderError;
+        undoJobs = null;
+        const jobNotice = await jobs.finish();
         // Delivery was emailed above, inside confirmManualDelivery.
         if (!isDeliveredStatus(row.status)) await emailStageChange(row, existing.status);
         const emailNotice = waitingEmail(existing.id);
@@ -3556,12 +3713,12 @@ async function dispatch(req, res) {
           await syncLinkedOrderBalances(await settleInvoice(holder), invoiceBefore, { [existing.id]: existing.total_amount });
           const { data: synced, error: readError } = await supabase.from('orders').select('*').eq('id', existing.id).single();
           if (readError) throw readError;
-          return send(res, { ...(await withInvoiceMeta(mapOrder(synced))), emailNotice });
+          return send(res, { ...(await withInvoiceMeta(mapOrder(synced))), jobNotice, emailNotice });
         }
         if (activeOrder && saved && num(row.total_amount) !== num(existing.total_amount) && !(await findInvoiceHoldingOrder(existing))) {
-          return send(res, { ...(await withInvoiceMeta(mapOrder(await settleOrder(saved)))), emailNotice });
+          return send(res, { ...(await withInvoiceMeta(mapOrder(await settleOrder(saved)))), jobNotice, emailNotice });
         }
-        return send(res, { ...(await withInvoiceMeta(mapOrder(row))), emailNotice });
+        return send(res, { ...(await withInvoiceMeta(mapOrder(row))), jobNotice, emailNotice });
       }
       if (method === 'DELETE') {
         if ((await loadOrderReceipts(existing)).some((row) => row.category === ORDER_ADVANCE)) {
@@ -3577,7 +3734,13 @@ async function dispatch(req, res) {
             await syncProductStock(existing.products, []);
           }
         }
-        await supabase.from('orders').delete().eq('id', existing.id);
+        const jobs = await settleJobs(existing, { ...existing, products: [] }, { deleting: true });
+        const { error: deleteError } = await supabase.from('orders').delete().eq('id', existing.id);
+        if (deleteError) {
+          await jobs.undo();
+          throw deleteError;
+        }
+        await jobs.finish();
         return send(res, { success: true });
       }
       return sendError(res, 'Method not allowed', 405);

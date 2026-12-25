@@ -1,4 +1,5 @@
 import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
+import { openJobMaterials } from '@/utils/jobCosting';
 
 function qtyOf(v) {
   return Math.max(0, Number(v) || 0);
@@ -66,7 +67,17 @@ export function buildPurchaseNeeds({ orders = [], products = [], purchases = [] 
 
   const groups = new Map();
   (Array.isArray(orders) ? orders : []).filter(isOpenBookingOrder).forEach((order) => {
-    (Array.isArray(order.products) ? order.products : []).forEach((line) => {
+    // Sheets already cut for a job have left on-hand, so only the missing ones count, in packs.
+    const materials = openJobMaterials(order).map((m) => ({
+      productId: m.productId,
+      variationId: m.variationId,
+      name: m.name,
+      quantity: m.missing / (Number(m.sheetsPerPack) || 1),
+      sheets: m.missing,
+    }));
+    const lines = (Array.isArray(order.products) ? order.products : [])
+      .filter((line) => !String(line.productId || '').startsWith('calc_'));
+    [...lines, ...materials].forEach((line) => {
       const product = findProduct(line);
       const need = lineShortage(line, product);
       if (!(need > 0)) return;
@@ -77,11 +88,13 @@ export function buildPurchaseNeeds({ orders = [], products = [], purchases = [] 
         variationId: line.variationId || '',
         name: line.variationName || line.name || product?.name || 'Item',
         required: 0,
+        sheets: 0,
         incoming: incoming.get(key) || 0,
         stock: productStock(product, line.variationId),
         orders: [],
       };
       current.required += need;
+      current.sheets += line.sheets || 0;
       current.orders.push({
         id: order.id,
         orderId: order.orderId || order.id,
@@ -95,12 +108,15 @@ export function buildPurchaseNeeds({ orders = [], products = [], purchases = [] 
   return Array.from(groups.values())
     .map((row) => {
       const ordered = row.incoming || 0;
-      const remaining = Math.max(0, row.required - row.stock - ordered);
+      const missing = Math.max(0, row.required - row.stock - ordered);
+      // Paper for jobs is counted in sheets but bought in whole packs.
+      const remaining = row.sheets ? Math.ceil(missing - 1e-6) : missing;
       let status = 'Need to purchase';
       if (remaining <= 0) status = 'Covered';
       else if (ordered > 0 || row.stock > 0) status = 'Partially covered';
       return {
         ...row,
+        required: Number(row.required.toFixed(2)),
         ordered,
         remaining,
         status,

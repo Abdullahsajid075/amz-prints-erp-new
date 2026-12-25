@@ -92,6 +92,12 @@ export const productsAPI = {
   publishWebsite: () => gasRequest('POST', '/products/publish-website', withToken({ data: {} })),
 };
 
+/** Pack size and rates of the papers used in custom jobs, by product id. */
+export const jobMaterialsAPI = {
+  getAll: () => gasRequest('GET', '/job-materials', withToken()),
+  save: (id, data) => gasRequest('PUT', `/job-materials/${encodeURIComponent(id)}`, withToken({ data })),
+};
+
 export const designersAPI = {
   getAll: (params) => gasRequest('GET', '/designers', withToken({ params })),
   getById: (id) => gasRequest('GET', `/designers/${id}`, withToken()),

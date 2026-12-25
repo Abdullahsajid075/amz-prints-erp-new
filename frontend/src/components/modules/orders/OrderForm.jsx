@@ -1,7 +1,7 @@
 import { todayKey } from '@/utils/today';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { GuardedPage } from '@/components/ui/unsaved-guard';
 import { Button } from '@/components/ui/button';
@@ -9,11 +9,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ordersAPI, customersAPI, designersAPI, productsAPI } from '@/services/api';
+import { ordersAPI, customersAPI, designersAPI, productsAPI, vendorsAPI, jobMaterialsAPI } from '@/services/api';
 import { notifyOrderEvent } from '@/services/notifications';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import ProductPicker from '@/components/shared/ProductPicker';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
+import JobCostingEditor from '@/components/modules/orders/JobCostingEditor';
+import { emptyJob, isJobLine, jobForSave, jobFromSaved, jobProblem } from '@/utils/jobCosting';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { ORDER_STATUS, ORDER_STATUS_OPTIONS, isWebsiteOrder, isPendingStatus, normalizeOrderStatus } from '@/utils/constants';
 import { formatCurrency } from '@/utils/helpers';
@@ -23,7 +25,7 @@ import { productStock } from '@/utils/purchaseNeeds';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver } from '@/utils/deliveryRules';
 import { useBrand } from '@/context/BrandContext';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
-import { Plus, Trash2, Save, ArrowLeft, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
+import { Plus, ShoppingBag, Trash2, Save, ArrowLeft, Calculator, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import { emailNoticeText } from '@/utils/orderEmail';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
@@ -51,11 +53,44 @@ const isServiceLine = (line, catalog = []) => {
   return String(p?.productType || '').toLowerCase() === 'service';
 };
 
+function SaleTypeSwitch({ job, onChange, testId }) {
+  const option = (value, Icon, title, hint) => {
+    const active = job === value;
+    return (
+      <button
+        type="button"
+        aria-pressed={active}
+        onClick={() => { if (!active) onChange(value); }}
+        className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${active ? 'border-orange-500 bg-orange-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
+        data-testid={`${testId}-${value ? 'job' : 'direct'}`}
+      >
+        <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${active ? 'text-orange-700' : 'text-gray-400'}`} />
+        <span className="min-w-0">
+          <span className={`block text-sm font-semibold ${active ? 'text-orange-800' : 'text-gray-700'}`}>{title}</span>
+          <span className="block text-[11px] leading-snug text-gray-500">{hint}</span>
+        </span>
+      </button>
+    );
+  };
+  return (
+    <div role="group" aria-label="Is it a job?">
+      <p className="mb-1 text-xs font-medium text-gray-700">Is it a job?</p>
+      <div className="grid grid-cols-2 gap-2">
+        {option(false, ShoppingBag, 'No, direct sale', 'Product, full packet, print or service')}
+        {option(true, Calculator, 'Yes, it is a job', 'Paper and services with costing')}
+      </div>
+    </div>
+  );
+}
+
 const OrderForm = () => {
   const navigate = useNavigate();
   const unsaved = useRef(null);
+  // What was typed on the other side of the job question, kept in case of a wrong tap.
+  const otherSide = useRef({});
   const { orderId } = useParams();
   const [searchParams] = useSearchParams();
+  const calculatedJob = useLocation().state?.job;
   const isEdit = !!orderId;
   const { primary, company } = useBrand();
   const accent = primary || '#c84208';
@@ -71,8 +106,10 @@ const OrderForm = () => {
     remarks: '',
     advancePayment: 0,
     status: ORDER_STATUS.RECEIVED,
-    products: [emptyProduct()],
+    products: [!isEdit && isJobLine(calculatedJob) ? { ...calculatedJob, _key: 'calculated' } : emptyProduct()],
   });
+  const [vendors, setVendors] = useState([]);
+  const [materialSetup, setMaterialSetup] = useState({});
 
   const [customers, setCustomers] = useState([]);
   const [designers, setDesigners] = useState([]);
@@ -123,6 +160,12 @@ const OrderForm = () => {
     }
   }, []);
 
+  const fetchCostingLists = useCallback(async () => {
+    const [vendorRes, setupRes] = await Promise.allSettled([vendorsAPI.getAll(), jobMaterialsAPI.getAll()]);
+    if (vendorRes.status === 'fulfilled') setVendors(Array.isArray(vendorRes.value.data) ? vendorRes.value.data : []);
+    if (setupRes.status === 'fulfilled') setMaterialSetup(setupRes.value.data || {});
+  }, []);
+
   const fetchOrder = useCallback(async () => {
     setPageLoading(true);
     try {
@@ -140,12 +183,16 @@ const OrderForm = () => {
       };
       const products = Array.isArray(o.products) && o.products.length
         ? o.products.map((p, i) => {
+            if (isJobLine(p)) return { ...jobFromSaved(p), _key: `job_${i}_${Date.now()}` };
             const productType = p.productType || (String(p.name || '').toLowerCase().includes('service') ? 'Service' : 'Product');
             const service = String(productType).toLowerCase() === 'service';
             return {
               _key: p._key || p.id || `p_${i}_${Date.now()}`,
               name: p.name || '',
               productId: p.productId || '',
+              variationId: p.variationId || '',
+              variationName: p.variationName || '',
+              sku: p.sku || '',
               quantity: service ? 1 : (Number(p.quantity) || 1),
               rate: Number(p.rate) || 0,
               size: service ? '' : (p.size || ''),
@@ -194,8 +241,9 @@ const OrderForm = () => {
     fetchCustomers();
     fetchDesigners();
     fetchCatalog();
+    fetchCostingLists();
     if (isEdit) fetchOrder();
-  }, [isEdit, fetchCustomers, fetchDesigners, fetchCatalog, fetchOrder]);
+  }, [isEdit, fetchCustomers, fetchDesigners, fetchCatalog, fetchCostingLists, fetchOrder]);
 
   // Prefill from token / query — never overwrite an edit load
   useEffect(() => {
@@ -341,6 +389,21 @@ const OrderForm = () => {
     setFormData((prev) => ({ ...prev, products: [...prev.products, emptyProduct()] }));
   };
 
+  const setSaleType = (line, asJob) => {
+    const key = line._key;
+    const next = otherSide.current[key] || (asJob ? emptyJob() : emptyProduct());
+    otherSide.current[key] = line;
+    if (line.productId && line.name) unsaved.current?.mark();
+    setFormData((prev) => ({
+      ...prev,
+      products: prev.products.map((p) => (p._key === key ? { ...next, _key: key } : p)),
+    }));
+  };
+
+  const changeJob = (index, job) => {
+    setFormData((prev) => ({ ...prev, products: prev.products.map((p, i) => (i === index ? job : p)) }));
+  };
+
   const removeProduct = (index) => {
     setFormData((prev) => ({
       ...prev,
@@ -388,11 +451,17 @@ const OrderForm = () => {
     e.preventDefault();
     if (deleting || clearingPayment) return;
     if (!requireCustomer(formData)) return;
-    if (!catalog.length) {
+    const catalogLines = formData.products.filter((p) => !isJobLine(p));
+    if (catalogLines.length && !catalog.length) {
       toast.error('Add a product to the catalog first');
       return;
     }
-    if (!formData.products.every(lineHasCatalogProduct)) {
+    const problem = formData.products.filter(isJobLine).map(jobProblem).find(Boolean);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    if (!catalogLines.every(lineHasCatalogProduct)) {
       toast.error('Select a catalog product on every line (typed names are not allowed)');
       return;
     }
@@ -424,6 +493,7 @@ const OrderForm = () => {
       const designerName = designerRow?.name || formData.assignedDesigner || '';
 
       const cleanProducts = formData.products.map((p) => {
+        if (isJobLine(p)) return jobForSave(p);
         const service = isServiceLine(p, catalog);
         const product = catalog.find((x) => String(x.id) === String(p.productId || ''));
         const qty = service ? 1 : (Number(p.quantity) || 0);
@@ -501,6 +571,7 @@ const OrderForm = () => {
         const updated = await ordersAPI.update(orderId, orderData);
         unsaved.current?.clear();
         const server = updated.data || {};
+        if (server.jobNotice) toast.warning(server.jobNotice);
         toast.success('Order updated successfully', { description: emailNoticeText(server) || undefined });
         if (server._invoiceError) toast.error(server._invoiceError);
         else if (server.invoiceSync?.message) toast.message(server.invoiceSync.message);
@@ -552,6 +623,7 @@ const OrderForm = () => {
         playChime?.();
         toast.success('Order created successfully', { description: emailNoticeText(created.data) || undefined });
         const data = { ...orderData, ...(created.data || {}) };
+        if (data.jobNotice) toast.warning(data.jobNotice);
         if (created.data?._invoiceError) toast.error(created.data._invoiceError);
         else if (created.data?.invoiceNumber) toast.message(`Invoice ${created.data.invoiceNumber} linked for this payment`);
         setCreatedInfo({
@@ -799,6 +871,30 @@ const OrderForm = () => {
               </div>
             )}
             {formData.products.map((product, index) => {
+              if (isJobLine(product)) {
+                return (
+                  <div key={product._key} className="rounded-xl border border-orange-200 bg-white p-3 space-y-2 shadow-sm" data-testid={`product-${index}`}>
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Item {index + 1} · Custom job</p>
+                      {formData.products.length > 1 && (
+                        <Button type="button" variant="ghost" size="icon" aria-label="Remove item" onClick={() => removeProduct(index)}>
+                          <Trash2 className="h-4 w-4 text-red-600" />
+                        </Button>
+                      )}
+                    </div>
+                    <SaleTypeSwitch job onChange={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />
+                    <JobCostingEditor
+                      job={product}
+                      onChange={(job) => changeJob(index, job)}
+                      catalog={catalog}
+                      vendors={vendors}
+                      onVendorAdded={(vendor) => setVendors((prev) => [vendor, ...prev])}
+                      setup={materialSetup}
+                      testId={`job-${index}`}
+                    />
+                  </div>
+                );
+              }
               const service = isServiceLine(product, catalog);
               return (
               <div key={product._key} className="rounded-xl border border-gray-100 bg-white p-3 space-y-2 shadow-sm" data-testid={`product-${index}`}>
@@ -812,6 +908,7 @@ const OrderForm = () => {
                     </Button>
                   )}
                 </div>
+                <SaleTypeSwitch job={false} onChange={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />
                 {service ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="sm:col-span-2">
@@ -871,8 +968,8 @@ const OrderForm = () => {
                       onSelect={(p) => pickProduct(index, p)}
                       onAddNew={(name) => goAddProduct(index, name)}
                       allowCreate
-                      label="Product * (type to search)"
-                      placeholder="Type any word to find product…"
+                      label="Product or service * (type to search)"
+                      placeholder="Type any word to find it…"
                       testId={`product-select-${index}`}
                       required
                     />

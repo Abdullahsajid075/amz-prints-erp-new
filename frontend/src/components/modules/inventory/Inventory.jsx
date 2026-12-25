@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { productsAPI, purchasesAPI, ordersAPI, settingsAPI } from '@/services/api';
+import { productsAPI, purchasesAPI, ordersAPI, settingsAPI, jobMaterialsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { Warehouse, Search, Package, Settings, Save } from 'lucide-react';
 import { mergeInventorySettings } from '@/utils/moduleSettings';
@@ -34,6 +34,7 @@ const Inventory = () => {
   const [lowDefault, setLowDefault] = useState(5);
   const [draftStock, setDraftStock] = useState({});
   const [savingId, setSavingId] = useState('');
+  const [materials, setMaterials] = useState({});
   const { active: allowManualStock } = useInventoryMode();
 
   const load = useCallback(async () => {
@@ -57,6 +58,10 @@ const Inventory = () => {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    jobMaterialsAPI.getAll().then((res) => setMaterials(res.data || {})).catch(() => {});
+  }, []);
 
   useEffect(() => {
     settingsAPI.get().then((res) => {
@@ -260,7 +265,12 @@ const Inventory = () => {
                             </Button>
                           </div>
                         ) : (
-                          p.stock
+                          Number(p.stock.toFixed(2))
+                        )}
+                        {materials[p.id]?.sheetsPerPack > 1 && (
+                          <p className="text-xs font-normal text-gray-600" data-testid={`inventory-sheets-${p.id}`}>
+                            {Math.floor(p.stock * materials[p.id].sheetsPerPack + 1e-4)} sheets
+                          </p>
                         )}
                       </td>
                       <td className="py-3 px-3 text-right text-gray-600">{p.reserved}</td>
