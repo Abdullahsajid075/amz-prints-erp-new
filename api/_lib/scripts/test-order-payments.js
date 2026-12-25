@@ -146,6 +146,21 @@ const setStage = (order, status) => ok('PATCH', `/orders/${order.id}/status`, { 
 const settle = () => new Promise((resolve) => { setTimeout(resolve, 120); });
 const subjects = () => emails.splice(0).map((mail) => mail.subject.split(' - ')[0]);
 
+function jobShop() {
+  tables.products = [{ id: 'paper', name: 'Photo paper 200g', stock: 3, rate: 1200, product_type: 'Product', track_inventory: true, variations: [] }];
+}
+const job = ({ quantity = 5, sheetsPerPack = 100, sheetsPerPiece = 20, extraSheets = 10, basis = 'piece', outside = true, vendorId = 'v1', taken } = {}) => ({
+  productId: 'calc_1', name: 'Customized book printing', size: 'A4', notes: '20 pages', quantity, rate: 2000 / quantity,
+  costing: {
+    materials: [{ productId: 'paper', name: 'Photo paper 200g', sheetsPerPack, sheetsPerPiece, extraSheets, rate: 12, cost: 8, taken }],
+    services: [
+      { name: 'Printing', basis: 'sheet', rate: 5, outside: false },
+      { name: 'Binding', basis, rate: 100, outside, vendorId: outside ? vendorId : '', vendorName: 'Binder', vendorRate: 60 },
+    ],
+  },
+});
+const bookJob = () => ok('POST', '/orders', { ...customer, products: [job()], totalAmount: 2000, status: 'Order Received', docType: 'Order' });
+
 const tests = {
   async 'only a session signed by this server is accepted'() {
     const [text, signature] = tokenFor('boss').split('.');
@@ -642,6 +657,121 @@ const tests = {
     const { composeEmail } = require('../lib/orderEmail');
     const { html } = composeEmail({ id: 'o1', customer_name: '<img src=x onerror=alert(1)>' }, 'Delivered', {});
     assert.ok(!html.includes('<img'));
+  },
+  async 'a custom job cuts sheets, bills the vendor and hides its costing from the customer'() {
+    jobShop();
+    const order = await bookJob();
+    // 5 books of 20 sheets and 10 spare = 110 of 100 per pack.
+    assert.equal(row('products', 'paper').stock, 1.9);
+    const saved = row('orders', order.id).products[0];
+    assert.equal(saved.costing.materials[0].sheets, 110);
+    assert.equal(saved.costing.materials[0].taken, 110);
+    const [vendorBill] = tables.purchases;
+    assert.deepEqual([vendorBill.vendor_id, vendorBill.total, vendorBill.status, vendorBill.purchase_no], ['v1', 300, 'Received', `SRV-${order.orderId}`]);
+    await refused(409, 'PUT', `/purchases/${vendorBill.id}`, { total: 1 });
+    await refused(409, 'DELETE', `/purchases/${vendorBill.id}`);
+    assert.equal(row('products', 'paper').stock, 1.9);
+    // The first job fills in the pack size for the next one.
+    assert.deepEqual((await ok('GET', '/job-materials')).paper, { sheetsPerPack: 100, rate: 12, packCost: 800 });
+    await ok('POST', `/orders/${order.id}/invoice`);
+    assert.equal(tables.invoices[0].items[0].name, 'Customized book printing');
+    assert.ok(!JSON.stringify(tables.invoices).match(/costing|vendor|Photo paper/i));
+    const { issueCustomerToken } = require('../lib/helpers');
+    const portal = await call('POST', '/public/customer/me', { token: issueCustomerToken({ id: 'c1' }) }, '');
+    assert.equal(portal.orders[0].products[0].name, 'Customized book printing');
+    assert.ok(!JSON.stringify(portal).match(/costing|Photo paper|Binder/));
+  },
+  async 'editing, cancelling and deleting a custom job keep stock and vendor bill right'() {
+    jobShop();
+    const order = await bookJob();
+    const edit = (change) => call('PUT', `/orders/${order.id}`, { ...customer, products: [job(change)], totalAmount: 2000, docType: 'Order' });
+    // A browser cannot claim that sheets were or were not taken.
+    await edit({ quantity: 10, taken: 0 });
+    assert.equal(row('products', 'paper').stock, 0.9);
+    assert.equal(tables.purchases[0].total, 600);
+    await edit({ quantity: 10, taken: 9999 });
+    assert.equal(row('products', 'paper').stock, 0.9);
+    await edit({ quantity: 1, outside: false });
+    assert.equal(row('products', 'paper').stock, 2.7);
+    assert.equal(tables.purchases.length, 0);
+    await edit({ quantity: 5 });
+    await setStage(order, 'Cancelled');
+    assert.equal(row('products', 'paper').stock, 3);
+    assert.equal(tables.purchases[0].status, 'Cancelled');
+    await setStage(order, 'Order Received');
+    assert.equal(row('products', 'paper').stock, 1.9);
+    assert.equal(tables.purchases[0].status, 'Received');
+    // Printed paper does not come back, and the binder is still owed.
+    await setStage(order, 'Printing');
+    await setStage(order, 'Cancelled');
+    assert.equal(row('products', 'paper').stock, 1.9);
+    assert.equal(tables.purchases[0].status, 'Received');
+    await ok('DELETE', `/orders/${order.id}`);
+    assert.equal(row('products', 'paper').stock, 1.9);
+    // With its order gone, the bill can be handled in Purchases.
+    await ok('DELETE', `/purchases/${tables.purchases[0].id}`);
+    assert.equal(row('products', 'paper').stock, 1.9);
+    const other = await bookJob();
+    await ok('DELETE', `/orders/${other.id}`);
+    assert.equal(row('products', 'paper').stock, 1.9);
+    assert.ok(!tables.purchases.some((p) => p.linked_order_id === other.orderId));
+  },
+  async 'a paid vendor bill blocks removing the service'() {
+    jobShop();
+    const order = await bookJob();
+    tables.purchases[0].paid_amount = 100;
+    await refused(409, 'PUT', `/orders/${order.id}`, { ...customer, products: [job({ outside: false })], totalAmount: 2000, docType: 'Order' });
+    await refused(409, 'DELETE', `/orders/${order.id}`);
+    assert.equal(row('products', 'paper').stock, 1.9);
+    assert.match((await setStage(order, 'Cancelled')).jobNotice, /already paid/);
+    assert.equal(tables.purchases[0].status, 'Received');
+  },
+  async 'a job short on paper is booked, waits for stock, then takes the rest at delivery'() {
+    jobShop();
+    row('products', 'paper').stock = 0.5;
+    const order = await bookJob();
+    assert.equal(row('products', 'paper').stock, 0);
+    assert.equal(row('orders', order.id).products[0].costing.materials[0].taken, 50);
+    await ok('POST', `/orders/${order.id}/invoice`);
+    const deliver = () => call('PUT', `/orders/${order.id}`, { ...customer, products: [job()], totalAmount: 2000, status: 'Delivered', docType: 'Order' });
+    assert.equal((await deliver())._status, 400);
+    await refused(400, 'POST', `/orders/${order.id}/deliver`);
+    assert.equal(row('orders', order.id).products[0].costing.materials[0].taken, 50);
+    row('products', 'paper').stock = 1;
+    assert.equal((await deliver()).status, 'Delivered');
+    assert.equal(row('products', 'paper').stock, 0.4);
+    assert.equal(row('orders', order.id).products[0].costing.materials[0].taken, 110);
+    assert.equal(tables.purchases.length, 1);
+    assert.equal(tables.purchases[0].total, 300);
+  },
+  async 'a job that cannot be saved changes no stock'() {
+    jobShop();
+    failInsert = 'orders';
+    await refused(500, 'POST', '/orders', { ...customer, products: [job()], totalAmount: 2000, docType: 'Order' });
+    failInsert = null;
+    assert.equal(row('products', 'paper').stock, 3);
+    assert.equal(tables.purchases.length, 0);
+    await refused(400, 'POST', '/orders', { ...customer, products: [job({ sheetsPerPack: '' })], totalAmount: 2000, docType: 'Order' });
+    await refused(400, 'POST', '/orders', { ...customer, products: [job({ vendorId: '' })], totalAmount: 2000, docType: 'Order' });
+    assert.equal(row('products', 'paper').stock, 3);
+    const order = await bookJob();
+    const copy = await ok('POST', `/orders/${order.id}/duplicate`);
+    assert.equal(row('products', 'paper').stock, 0.8);
+    assert.equal(row('orders', copy.id).products[0].costing.materials[0].taken, 110);
+    assert.equal(tables.purchases.length, 2);
+  },
+  async 'the screen and the server work out the same sheets and vendor bill'() {
+    const { jobTotals, jobForSave } = await import('../../../frontend/src/utils/jobCosting.js');
+    const { prepareJobLines } = require('../lib/jobCosting');
+    for (const basis of ['job', 'piece', 'sheet']) {
+      for (const [quantity, perPiece, extra] of [[5, 20, 10], [100, 0.25, 0], [100, 1 / 3, 3], [7, 0.1, 0]]) {
+        const line = jobForSave(job({ quantity, basis, sheetsPerPiece: perPiece, extraSheets: extra }));
+        const [server] = prepareJobLines([line]);
+        const screen = jobTotals(line.costing, quantity);
+        assert.equal(server.costing.materials[0].sheets, screen.sheets);
+        assert.equal(server.costing.services[1].vendorTotal, screen.vendorCost);
+      }
+    }
   },
 };
 

@@ -24,10 +24,12 @@ import {
   todayKey,
 } from '@/utils/ackAlerts';
 import { formatCurrency, formatDate } from '@/utils/helpers';
+import { isOpenBookingOrder } from '@/utils/purchaseNeeds';
+import { outsideServices } from '@/utils/jobCosting';
 import { openUrduBalanceWhatsApp } from '@/utils/customerHelpers';
 import { openWhatsAppChat, openBlankWhatsAppTab } from '@/services/notifications/whatsappChannel';
 import { useBrand } from '@/context/BrandContext';
-import { ClipboardCheck, ShoppingBag, Package, RefreshCw, Clock, Truck, Receipt, Bell, CalendarClock, ChevronDown, AlertTriangle } from 'lucide-react';
+import { ClipboardCheck, ShoppingBag, Package, RefreshCw, Clock, Truck, Receipt, Bell, CalendarClock, ChevronDown, AlertTriangle, Handshake } from 'lucide-react';
 import { toast } from 'sonner';
 
 function vendorPhone(vendors, row) {
@@ -64,6 +66,7 @@ const Acknowledgments = () => {
   const [balances, setBalances] = useState([]);
   const [poReminders, setPoReminders] = useState([]);
   const [vendors, setVendors] = useState([]);
+  const [outsideRows, setOutsideRows] = useState([]);
   const [resolvedMap, setResolvedMap] = useState(() => loadResolvedAckKeys());
   const [schedule, setSchedule] = useState(() => loadAckSchedule());
   const [loading, setLoading] = useState(true);
@@ -89,6 +92,10 @@ const Acknowledgments = () => {
       const customers = Array.isArray(custRes.data) ? custRes.data : [];
       setVendors(Array.isArray(vendRes.data) ? vendRes.data : []);
       setPurchaseRows(buildPurchaseNeeds({ orders, products, purchases }));
+      setOutsideRows(outsideServices(orders, isOpenBookingOrder).map((row) => {
+        const vendorBill = purchases.find((p) => p.id === `jobbill_${row.id}_${row.vendorId}`);
+        return { ...row, due: vendorBill ? Math.max(0, Number(vendorBill.totalAmount) - Number(vendorBill.paidAmount)) : 0, billed: Boolean(vendorBill) };
+      }));
       setLowQuantityRows(buildLowQuantityAlerts({ products }));
       setLateOrders(buildLateOrders(orders));
       setBalances(buildCustomerBalanceReminders({ invoices, customers }));
@@ -215,9 +222,10 @@ const Acknowledgments = () => {
                     <div className="grid grid-cols-2 gap-x-2 gap-y-1 mt-2 text-xs">
                       <p>Required <strong>{row.required}</strong></p>
                       <p>Ordered <strong>{row.ordered}</strong></p>
-                      <p>On-hand <strong>{row.stock}</strong></p>
+                      <p>On-hand <strong>{Number(row.stock.toFixed(2))}</strong></p>
                       <p>Remaining <strong className="text-amber-800">{row.remaining}</strong></p>
                     </div>
+                    {row.sheets > 0 && <p className="mt-1 text-xs font-semibold text-amber-800">{row.sheets} sheets short for custom jobs. Numbers above are packs.</p>}
                     <p className="text-xs text-slate-500 mt-1">
                       Booked on {row.orders.map((o) => o.orderId).join(', ')}
                       {row.orders[0]?.customerName ? ` · ${row.orders[0].customerName}` : ''}
@@ -275,7 +283,7 @@ const Acknowledgments = () => {
                         <Badge className="bg-rose-100 text-rose-800 border-rose-200">Low quantity</Badge>
                       </div>
                       <div className="grid grid-cols-2 gap-x-2 gap-y-1 mt-2 text-xs">
-                        <p>On-hand <strong className="text-rose-700">{row.stock}</strong></p>
+                        <p>On-hand <strong className="text-rose-700">{Number(row.stock.toFixed(2))}</strong></p>
                         <p>Alert below <strong>{row.threshold}</strong></p>
                         {row.sku ? <p>SKU <strong>{row.sku}</strong></p> : null}
                       </div>
@@ -293,6 +301,30 @@ const Acknowledgments = () => {
               ))}
             </CollapsibleContent>
           </Collapsible>
+
+          <section className="min-w-0 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-2" data-testid="ack-outside-services">
+            <h2 className="flex items-center justify-between gap-2 rounded-lg bg-violet-100 px-3 py-2 text-xs font-bold text-violet-900"><span>Services from vendors</span><Badge variant="secondary">{outsideRows.length}</Badge></h2>
+            {!outsideRows.length ? (
+              <p className="erp-panel p-4 text-sm text-slate-500">No open order has a service done by an outside vendor.</p>
+            ) : outsideRows.map((row) => (
+              <article key={row.key} className="erp-panel min-w-0 p-3 flex flex-wrap items-start gap-2">
+                <Handshake className="h-5 w-5 text-violet-700 mt-0.5" />
+                <div className="min-w-0 flex-1 basis-[calc(100%_-_2.5rem)]">
+                  <p className="break-words text-sm font-semibold">{row.service} · {row.vendorName}</p>
+                  <p className="text-xs leading-relaxed text-slate-600">
+                    {row.orderId} · {row.jobName}{row.customerName ? ` · ${row.customerName}` : ''}{row.deliveryDate ? ` · due ${formatDate(row.deliveryDate)}` : ''}
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    Charges <strong>{formatCurrency(row.vendorTotal)}</strong>
+                    {row.billed && (row.due > 0
+                      ? <span className="font-semibold text-rose-700"> · {formatCurrency(row.due)} to pay on this order</span>
+                      : <span className="font-semibold text-emerald-700"> · paid</span>)}
+                  </p>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => navigate(row.due > 0 ? '/vendors' : '/orders')}>{row.due > 0 ? 'Open vendors' : 'Open orders'}</Button>
+              </article>
+            ))}
+          </section>
 
           <section className="min-w-0 space-y-2 rounded-xl border border-stone-200 bg-stone-50 p-2" data-testid="ack-late-orders">
             <h2 className="flex items-center justify-between gap-2 rounded-lg bg-rose-100 px-3 py-2 text-xs font-bold text-rose-900"><span>Late orders</span><Badge variant="secondary">{lateOrders.length}</Badge></h2>

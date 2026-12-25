@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import JobCostingSummary from '@/components/modules/orders/JobCostingSummary';
+import { isJobLine } from '@/utils/jobCosting';
 import { ordersAPI, settingsAPI, invoicesAPI, productsAPI } from '@/services/api';
 import { openInvoicesForCustomer } from '@/utils/invoiceOrders';
 import { formatCardCurrency, formatCurrency, formatDate, getStatusColor, invoiceBalanceDue } from '@/utils/helpers';
@@ -241,6 +243,7 @@ const OrdersList = () => {
           action: { label: 'Undo', onClick: () => changeOrderStatus({ ...order, status }, order.status, { isUndo: true }) },
         }),
       });
+      if (updated.jobNotice) toast.warning(updated.jobNotice, { duration: 12000 });
       if (isUndo) return;
       if (/cancel/i.test(String(status)) && updated.invoiceSync?.message) {
         toast.message(updated.invoiceSync.message);
@@ -990,7 +993,7 @@ const OrdersList = () => {
                   </h4>
                   <div className="space-y-3">
                     {viewOrder.products.map((product) => (
-                      <div key={product.id || `${product.name}-${product.quantity}-${product.rate}`} className="flex items-start justify-between p-3 bg-gray-50 rounded-lg">
+                      <div key={product.id || `${product.name}-${product.quantity}-${product.rate}`} className="flex flex-wrap items-start justify-between p-3 bg-gray-50 rounded-lg">
                         <div className="flex-1 min-w-0">
                           <p className="font-semibold truncate" style={{ color: '#1F2937' }}>{product.name}</p>
                           <div className="flex flex-wrap gap-4 mt-1 text-xs text-gray-600">
@@ -1008,6 +1011,7 @@ const OrdersList = () => {
                           <p className="text-sm text-gray-600">{product.quantity} × {formatCurrency(product.rate)}</p>
                           <p className="font-bold" style={{ color: '#c84208' }}>{formatCurrency(product.quantity * product.rate)}</p>
                         </div>
+                        {isJobLine(product) && <JobCostingSummary line={product} />}
                       </div>
                     ))}
                   </div>

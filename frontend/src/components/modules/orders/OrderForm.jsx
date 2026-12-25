@@ -1,7 +1,7 @@
 import { todayKey } from '@/utils/today';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { GuardedPage } from '@/components/ui/unsaved-guard';
 import { Button } from '@/components/ui/button';
@@ -9,11 +9,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ordersAPI, customersAPI, designersAPI, productsAPI } from '@/services/api';
+import { ordersAPI, customersAPI, designersAPI, productsAPI, vendorsAPI, jobMaterialsAPI } from '@/services/api';
 import { notifyOrderEvent } from '@/services/notifications';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import ProductPicker from '@/components/shared/ProductPicker';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
+import JobCostingEditor from '@/components/modules/orders/JobCostingEditor';
+import { emptyJob, isJobLine, jobForSave, jobFromSaved, jobProblem } from '@/utils/jobCosting';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { ORDER_STATUS, ORDER_STATUS_OPTIONS, isWebsiteOrder, isPendingStatus, normalizeOrderStatus } from '@/utils/constants';
 import { formatCurrency } from '@/utils/helpers';
@@ -23,7 +25,7 @@ import { productStock } from '@/utils/purchaseNeeds';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver } from '@/utils/deliveryRules';
 import { useBrand } from '@/context/BrandContext';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
-import { Plus, Trash2, Save, ArrowLeft, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
+import { Plus, Trash2, Save, ArrowLeft, Calculator, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import { emailNoticeText } from '@/utils/orderEmail';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
@@ -56,6 +58,7 @@ const OrderForm = () => {
   const unsaved = useRef(null);
   const { orderId } = useParams();
   const [searchParams] = useSearchParams();
+  const calculatedJob = useLocation().state?.job;
   const isEdit = !!orderId;
   const { primary, company } = useBrand();
   const accent = primary || '#c84208';
@@ -71,8 +74,10 @@ const OrderForm = () => {
     remarks: '',
     advancePayment: 0,
     status: ORDER_STATUS.RECEIVED,
-    products: [emptyProduct()],
+    products: [!isEdit && isJobLine(calculatedJob) ? { ...calculatedJob, _key: 'calculated' } : emptyProduct()],
   });
+  const [vendors, setVendors] = useState([]);
+  const [materialSetup, setMaterialSetup] = useState({});
 
   const [customers, setCustomers] = useState([]);
   const [designers, setDesigners] = useState([]);
@@ -123,6 +128,12 @@ const OrderForm = () => {
     }
   }, []);
 
+  const fetchCostingLists = useCallback(async () => {
+    const [vendorRes, setupRes] = await Promise.allSettled([vendorsAPI.getAll(), jobMaterialsAPI.getAll()]);
+    if (vendorRes.status === 'fulfilled') setVendors(Array.isArray(vendorRes.value.data) ? vendorRes.value.data : []);
+    if (setupRes.status === 'fulfilled') setMaterialSetup(setupRes.value.data || {});
+  }, []);
+
   const fetchOrder = useCallback(async () => {
     setPageLoading(true);
     try {
@@ -140,6 +151,7 @@ const OrderForm = () => {
       };
       const products = Array.isArray(o.products) && o.products.length
         ? o.products.map((p, i) => {
+            if (isJobLine(p)) return { ...jobFromSaved(p), _key: `job_${i}_${Date.now()}` };
             const productType = p.productType || (String(p.name || '').toLowerCase().includes('service') ? 'Service' : 'Product');
             const service = String(productType).toLowerCase() === 'service';
             return {
@@ -194,8 +206,9 @@ const OrderForm = () => {
     fetchCustomers();
     fetchDesigners();
     fetchCatalog();
+    fetchCostingLists();
     if (isEdit) fetchOrder();
-  }, [isEdit, fetchCustomers, fetchDesigners, fetchCatalog, fetchOrder]);
+  }, [isEdit, fetchCustomers, fetchDesigners, fetchCatalog, fetchCostingLists, fetchOrder]);
 
   // Prefill from token / query — never overwrite an edit load
   useEffect(() => {
@@ -341,6 +354,18 @@ const OrderForm = () => {
     setFormData((prev) => ({ ...prev, products: [...prev.products, emptyProduct()] }));
   };
 
+  const addJob = () => {
+    setFormData((prev) => {
+      // The blank first line gives way to the job.
+      const kept = prev.products.filter((p) => isJobLine(p) || p.productId || p.name);
+      return { ...prev, products: [...kept, { ...emptyJob(), _key: `job_${Date.now()}` }] };
+    });
+  };
+
+  const changeJob = (index, job) => {
+    setFormData((prev) => ({ ...prev, products: prev.products.map((p, i) => (i === index ? job : p)) }));
+  };
+
   const removeProduct = (index) => {
     setFormData((prev) => ({
       ...prev,
@@ -388,11 +413,17 @@ const OrderForm = () => {
     e.preventDefault();
     if (deleting || clearingPayment) return;
     if (!requireCustomer(formData)) return;
-    if (!catalog.length) {
+    const catalogLines = formData.products.filter((p) => !isJobLine(p));
+    if (catalogLines.length && !catalog.length) {
       toast.error('Add a product to the catalog first');
       return;
     }
-    if (!formData.products.every(lineHasCatalogProduct)) {
+    const problem = formData.products.filter(isJobLine).map(jobProblem).find(Boolean);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    if (!catalogLines.every(lineHasCatalogProduct)) {
       toast.error('Select a catalog product on every line (typed names are not allowed)');
       return;
     }
@@ -424,6 +455,7 @@ const OrderForm = () => {
       const designerName = designerRow?.name || formData.assignedDesigner || '';
 
       const cleanProducts = formData.products.map((p) => {
+        if (isJobLine(p)) return jobForSave(p);
         const service = isServiceLine(p, catalog);
         const product = catalog.find((x) => String(x.id) === String(p.productId || ''));
         const qty = service ? 1 : (Number(p.quantity) || 0);
@@ -501,6 +533,7 @@ const OrderForm = () => {
         const updated = await ordersAPI.update(orderId, orderData);
         unsaved.current?.clear();
         const server = updated.data || {};
+        if (server.jobNotice) toast.warning(server.jobNotice);
         toast.success('Order updated successfully', { description: emailNoticeText(server) || undefined });
         if (server._invoiceError) toast.error(server._invoiceError);
         else if (server.invoiceSync?.message) toast.message(server.invoiceSync.message);
@@ -552,6 +585,7 @@ const OrderForm = () => {
         playChime?.();
         toast.success('Order created successfully', { description: emailNoticeText(created.data) || undefined });
         const data = { ...orderData, ...(created.data || {}) };
+        if (data.jobNotice) toast.warning(data.jobNotice);
         if (created.data?._invoiceError) toast.error(created.data._invoiceError);
         else if (created.data?.invoiceNumber) toast.message(`Invoice ${created.data.invoiceNumber} linked for this payment`);
         setCreatedInfo({
@@ -799,6 +833,29 @@ const OrderForm = () => {
               </div>
             )}
             {formData.products.map((product, index) => {
+              if (isJobLine(product)) {
+                return (
+                  <div key={product._key} className="rounded-xl border border-orange-200 bg-white p-3 space-y-2 shadow-sm" data-testid={`product-${index}`}>
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Item {index + 1} · Custom job</p>
+                      {formData.products.length > 1 && (
+                        <Button type="button" variant="ghost" size="icon" aria-label="Remove item" onClick={() => removeProduct(index)}>
+                          <Trash2 className="h-4 w-4 text-red-600" />
+                        </Button>
+                      )}
+                    </div>
+                    <JobCostingEditor
+                      job={product}
+                      onChange={(job) => changeJob(index, job)}
+                      catalog={catalog}
+                      vendors={vendors}
+                      onVendorAdded={(vendor) => setVendors((prev) => [vendor, ...prev])}
+                      setup={materialSetup}
+                      testId={`job-${index}`}
+                    />
+                  </div>
+                );
+              }
               const service = isServiceLine(product, catalog);
               return (
               <div key={product._key} className="rounded-xl border border-gray-100 bg-white p-3 space-y-2 shadow-sm" data-testid={`product-${index}`}>
@@ -953,16 +1010,28 @@ const OrderForm = () => {
               );
             })}
 
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full border-dashed border-orange-300 text-orange-700 hover:bg-orange-50"
-              onClick={addProduct}
-              data-testid="add-product-button"
-            >
-              <Plus className="h-4 w-4 mr-2" />
-              Add more items
-            </Button>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full border-dashed border-orange-300 text-orange-700 hover:bg-orange-50"
+                onClick={addProduct}
+                data-testid="add-product-button"
+              >
+                <Plus className="h-4 w-4 mr-2" />
+                Add more items
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full border-dashed border-orange-300 text-orange-700 hover:bg-orange-50"
+                onClick={addJob}
+                data-testid="add-job-button"
+              >
+                <Calculator className="h-4 w-4 mr-2" />
+                Add custom job with costing
+              </Button>
+            </div>
           </CardContent>
         </Card>
 

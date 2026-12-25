@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useBrand } from '@/context/BrandContext';
+import { JobCalculator, MaterialSetup, useCostingLists } from '@/components/modules/calculator/JobCalculator';
 import { formatCurrency } from '@/utils/helpers';
 import { openPrintWindow, moneyPKR, printOnLoadScript } from '@/utils/printHelpers';
 import {
@@ -137,7 +138,8 @@ function buildCostingPrintHtml({ title, company, form, result, mode }) {
 const PrintingCostCalculator = () => {
   const { company, primary } = useBrand();
   const accent = primary || '#c84208';
-  const [tab, setTab] = useState('full');
+  const [tab, setTab] = useState('job');
+  const costingLists = useCostingLists();
   const [rates, setRates] = useState(() => loadReamRates());
   const [plateCosts, setPlateCosts] = useState(() => loadColourPlateCosts());
   const [full, setFull] = useState(() => defaultFullForm(loadReamRates(), loadColourPlateCosts()));
@@ -319,21 +321,27 @@ const PrintingCostCalculator = () => {
             <div>
               <h1 className="text-2xl font-bold" style={{ color: '#24211e' }}>Printing Cost Calculator</h1>
               <p className="text-sm text-gray-600">
-                Paper = sheets÷500 × ream rate · Plates/tracing fixed by colour · extras manual
+                Custom jobs from your own stock and services, and offset printing by ream rate
               </p>
             </div>
           </div>
-          <Badge variant="outline" className="w-fit">Live calc · auto ream price</Badge>
+          <Badge variant="outline" className="w-fit">Live prices</Badge>
         </div>
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 max-w-3xl">
-          <TabsTrigger value="full">Costing</TabsTrigger>
+        <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 max-w-5xl">
+          <TabsTrigger value="job">Custom job</TabsTrigger>
+          <TabsTrigger value="materials">Material stock</TabsTrigger>
+          <TabsTrigger value="full">Offset costing</TabsTrigger>
           <TabsTrigger value="rates">Paper Rates</TabsTrigger>
           <TabsTrigger value="composing">Composing Sizes</TabsTrigger>
           <TabsTrigger value="saved">Saved ({saved.length})</TabsTrigger>
         </TabsList>
+
+        {/* Kept mounted, so looking at another tab does not empty the job. */}
+        <TabsContent value="job" forceMount className="mt-4 data-[state=inactive]:hidden"><JobCalculator lists={costingLists} /></TabsContent>
+        <TabsContent value="materials" className="mt-4"><MaterialSetup lists={costingLists} /></TabsContent>
 
         {/* ================= FULL ================= */}
         <TabsContent value="full" className="space-y-4 mt-4">

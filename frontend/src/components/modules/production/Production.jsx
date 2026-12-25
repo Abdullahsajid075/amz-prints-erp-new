@@ -50,6 +50,7 @@ const Production = () => {
       const res = await ordersAPI.update(order.id, { status: newStatus });
       toast.success(`${order.orderId} → ${newStatus}`);
       if (res.data?.invoiceSync?.message) toast.message(res.data.invoiceSync.message);
+      if (res.data?.jobNotice) toast.warning(res.data.jobNotice);
       fetchOrders();
     } catch (err) { console.error(err); toast.error('Failed to update status'); }
   };
