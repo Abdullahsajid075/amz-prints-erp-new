@@ -77,6 +77,8 @@ async function main() {
     // The ERP API reads these when it is loaded, so they are set first.
     process.env.SUPABASE_URL = `http://127.0.0.1:${bridgePort}`;
     process.env.SUPABASE_API_KEY = rest.key;
+    // Order numbers made here end in DEX, online ones in ONL, so the two never meet.
+    process.env.ERP_LOCAL_POSTGREST = '1';
     // Without this the API would accept its published first password.
     process.env.DEFAULT_ADMIN_PASSWORD = config.recoveryPassword;
     // Photos come from this computer's own database; no need for a second copy of them.

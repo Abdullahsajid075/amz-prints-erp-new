@@ -45,7 +45,42 @@
     </details>
   </section>
 
-  <section>
+  <section id="onlineBox" hidden>
+    <h2>Online ERP aur website</h2>
+    <p id="onlineState"></p>
+    <p id="conflicts" class="soft" hidden></p>
+    <button id="onlineNow" class="plain">Abhi milayein</button>
+    <details id="linkBox"><summary>Online wala Supabase jorein</summary>
+      <form data-action="linkOnline">
+        <p class="soft">Is computer ka data wahan jata hai, aur website ke orders wahan se yahan aate hain. Khali project mein pehle saara data shift hota hai. Purane Supabase mein kuch nahi badalta.</p>
+        <div class="slot"></div>
+        <button>Jorein</button>
+      </form>
+    </details>
+    <details id="hostinger"><summary>Hostinger mein kya likhna hai</summary>
+      <ol>
+        <li>Hostinger mein <b>api.amzprints.com</b> ki Node.js app kholein, phir <b>Environment variables</b>.</li>
+        <li><b>SUPABASE_URL</b> ki value yeh kar dein: <code id="newUrl"></code></li>
+        <li><b>SUPABASE_API_KEY</b> mein usi project ki <b>secret</b> (service_role) key dalein. Woh <a id="newKey" target="_blank" rel="noopener">yahan</a> milti hai. Yeh key kisi ko na bhejein.</li>
+        <li>Save karein aur app restart karein. Baqi values waisi hi rehne dein.</li>
+      </ol>
+    </details>
+  </section>
+
+  <section id="spareBox" hidden>
+    <h2>Spare Supabase</h2>
+    <p id="spareState"></p>
+    <button id="useSpare">Online ERP ko spare par le jayein</button>
+    <details id="spareForm"><summary>Spare Supabase jorein</summary>
+      <form data-action="setSpare">
+        <p class="soft">Doosra project jis mein is computer ki copy har 15 minute baad jati hai, taake asal online project band ho to website wahan se chal sake. Khali project, ya purana ERP wala.</p>
+        <div class="slot"></div>
+        <button>Spare jorein</button>
+      </form>
+    </details>
+  </section>
+
+  <section id="dataBox">
     <h2 id="dataTitle">ERP ka data kahan se lana hai?</h2>
     <p class="soft" id="dataNote"></p>
     <details id="importBox"><summary>Online ERP wale Supabase se</summary>
@@ -75,26 +110,6 @@
         <button>Khali ERP shuru karein</button>
       </form>
     </details>
-  </section>
-
-  <section id="shiftBox" hidden>
-    <h2>Online ERP aur website ko naye Supabase par shift karna</h2>
-    <p class="soft">Is computer ka saara ERP data naye Supabase project mein jata hai, aur online ERP phir wahan se chalta hai. Project khali hona chahiye. Purane Supabase mein kuch nahi badalta.</p>
-    <details><summary>Naye Supabase par shift karein</summary>
-      <form data-action="shiftOnline">
-        <div class="slot"></div>
-        <button>Data shift karein</button>
-      </form>
-    </details>
-    <div id="shiftDone" hidden>
-      <p><b>Data shift ho gaya. Ab online ERP ko naye project se jorein:</b></p>
-      <ol>
-        <li>Hostinger mein <b>api.amzprints.com</b> ki Node.js app kholein, phir <b>Environment variables</b>.</li>
-        <li><b>SUPABASE_URL</b> ki value yeh kar dein: <code id="newUrl"></code></li>
-        <li><b>SUPABASE_API_KEY</b> mein naye project ki <b>secret</b> (service_role) key dalein. Woh <a id="newKey" target="_blank" rel="noopener">yahan</a> milti hai. Yeh key kisi ko na bhejein.</li>
-        <li>Save karein aur app restart karein. Baqi values waisi hi rehne dein.</li>
-      </ol>
-    </div>
   </section>
 
   <section id="lanBox" hidden>
@@ -147,7 +162,25 @@ async function refresh() {
   $('backupBox').hidden = !ready;
   if (ready && !$('emptyBox').hidden) $('importBox').open = false;
   $('emptyBox').hidden = ready;
-  $('shiftBox').hidden = !ready;
+  const { online, spare } = state;
+  $('onlineBox').hidden = !ready;
+  $('spareBox').hidden = !ready || !online.connected;
+  $('onlineNow').hidden = $('hostinger').hidden = !online.connected;
+  $('linkBox').querySelector('summary').textContent = online.connected ? 'Online wala Supabase badlein' : 'Online wala Supabase jorein';
+  $('onlineState').className = !online.connected ? '' : online.late || online.last?.ok === false ? 'bad' : 'good';
+  $('onlineState').textContent = !online.connected ? 'Abhi yeh computer online ERP se jura hua nahi. Yahan ki entries website tak nahi jatin.'
+    : online.last?.ok === false ? `Online se rabta nahi ho saka: ${online.last.error} Yahan kaam chalta rahega, baad mein khud mil jayega. Aakhri dafa: ${online.lastAt ? when(online.lastAt) : 'abhi nahi'}.`
+      : `Jura hua hai (${online.host}). Har 2 minute baad khud milta hai. Aakhri dafa: ${online.lastAt ? when(online.lastAt) : 'abhi nahi'}.`;
+  $('conflicts').hidden = !online.conflicts.length;
+  $('conflicts').textContent = online.conflicts.length ? `Yeh records dono jagah ek sath badle the, is computer wali baat rakhi gayi: ${online.conflicts.slice(0, 5).map((c) => `${c.table} ${c.id} (${c.columns.join(', ')})`).join('; ')}.` : '';
+  $('newUrl').textContent = `https://${online.host}.supabase.co`;
+  $('newKey').href = `https://supabase.com/dashboard/project/${encodeURIComponent(online.host)}/settings/api-keys`;
+  $('spareState').className = spare.last?.ok === false ? 'bad' : spare.connected ? 'good' : '';
+  $('spareState').textContent = !spare.connected ? 'Abhi koi spare jura hua nahi.'
+    : spare.last?.ok === false ? `Spare (${spare.host}) par copy nahi ja saki: ${spare.last.error}`
+      : `Spare: ${spare.host}. Aakhri copy: ${spare.lastAt ? when(spare.lastAt) : 'abhi nahi hui'}.`;
+  $('useSpare').hidden = !spare.connected;
+  $('spareForm').querySelector('summary').textContent = spare.connected ? 'Spare badlein ya dobara jorein' : 'Spare Supabase jorein';
   $('fileBox').hidden = !files.length;
   $('dataTitle').textContent = ready ? 'Data dobara lana ya backup wapas lana' : 'ERP ka data kahan se lana hai?';
   $('dataNote').textContent = ready ? 'Is se is computer ka mojooda data badal jata hai. Pehle us ki ek file khud ban jati hai.' : 'Ek tareeqa chunein.';
@@ -180,16 +213,20 @@ document.querySelectorAll('form').forEach((form) => form.addEventListener('submi
   try {
     let answer;
     try { answer = await call(action, body); } catch (error) {
-      if (error.code !== 'OTHER_BACKUP' || !confirm(`Is Supabase mein "${error.owner.computer}" ka backup hai (${when(error.owner.last_backup_at)}). Usay is computer ke data se badal dein?`)) throw error;
-      answer = await call(action, { ...body, takeOver: true });
+      if (error.code === 'ERP_FOUND') {
+        const question = action === 'setSpare'
+          ? `Is Supabase mein pehle se ERP ka data hai (${error.owner.orders} orders). Us ki file is computer par rakh kar usay is computer ki copy se badal dein?`
+          : `Is Supabase mein pehle se ERP ka data hai (${error.owner.orders} orders). Dono jagah ke records mila dein? Jahan farq ho, is computer wala rakha jayega. Pehle dono ki file yahan ban jayegi.`;
+        if (!confirm(question)) throw error;
+        answer = await call(action, { ...body, join: true });
+      } else if (error.code !== 'OTHER_BACKUP' || !confirm(`Is Supabase mein "${error.owner.computer}" ka backup hai (${when(error.owner.last_backup_at)}). Usay is computer ke data se badal dein?`)) throw error;
+      else answer = await call(action, { ...body, takeOver: true });
     }
     form.reset();
     if (answer.counts) {
-      show(action === 'shiftOnline' ? 'Data naye Supabase mein pohanch gaya. Ginti yeh hai:' : 'Data aa gaya. Ginti yeh hai:', true);
-      if (action === 'shiftOnline') {
-        $('newUrl').textContent = `https://${answer.project}.supabase.co`;
-        $('newKey').href = `https://supabase.com/dashboard/project/${encodeURIComponent(answer.project)}/settings/api-keys`;
-        $('shiftDone').hidden = false;
+      show(action === 'linkOnline' ? 'Data naye Supabase mein pohanch gaya. Ab neeche wali do values Hostinger mein badlein. Ginti yeh hai:' : 'Data aa gaya. Ginti yeh hai:', true);
+      if (action === 'linkOnline') {
+        $('hostinger').open = true;
       }
       const table = document.createElement('table');
       Object.entries(answer.counts).filter(([, n]) => n).forEach(([name, n]) => { const row = table.insertRow(); row.insertCell().textContent = name; row.insertCell().textContent = n; });
@@ -201,6 +238,26 @@ document.querySelectorAll('form').forEach((form) => form.addEventListener('submi
   } catch (error) { show(error.message); $('result').scrollIntoView({ block: 'center' }); }
 }));
 $('backupNow').onclick = () => call('backupNow').then((a) => show(`Backup ho gaya. ${a.sent} badle hue records bheje.`, true), (e) => show(e.message));
+const press = (id, question, done, action = id) => {
+  $(id).onclick = async () => {
+    if (question && !confirm(question)) return;
+    try { show(done(await call(action)), true); } catch (error) { show(error.message); }
+  };
+};
+press('useSpare', 'Spare ab website aur online ERP ka database banega. Phir Hostinger mein do values badalni hongi. Theek hai?', (a) => {
+  $('hostinger').open = true;
+  return `Spare tayyar hai. Ab "Hostinger mein kya likhna hai" wali do values badlein.${a.complete ? '' : ' Dhyan dein: purana online project nahi khula, is liye website ke bilkul aakhri orders shayad yahan na hon.'}`;
+});
+$('onlineNow').onclick = async () => {
+  try {
+    let a;
+    try { a = await call('onlineNow'); } catch (error) {
+      if (error.code !== 'MANY_DELETED' || !confirm(`${error.message}\n\nKya yeh records waqai mitane hain?`)) throw error;
+      a = await call('onlineNow', { allowDeletes: true });
+    }
+    show(`Mil gaya. ${a.toOnline} records online gaye, ${a.toOffice} yahan aaye.`, true);
+  } catch (error) { show(error.message); }
+};
 $('lanButton').onclick = () => call('setLan', { on: !state.lan.on }).then(() => { show('Ho gaya. Windows poochay to "Private networks" par Allow dabayein.', true); setTimeout(refresh, 1500); }, (e) => show(e.message));
 refresh();
 </script>
