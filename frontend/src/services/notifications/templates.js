@@ -1,262 +1,253 @@
 /** Default WhatsApp / email templates — Amazon Printing Services. */
+import { formatDate } from '../../utils/helpers.js';
+import { addBeforeSignature, rupees, signature } from '../../utils/whatsappMessages.js';
 
-const FOOTER = `*Amazon Printing Services*
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`;
+const REGARDS = signature();
 
+const orderReceived = `Dear *{CustomerName}*,
+
+Thank you for choosing *Amazon Printing Services*. We have received your order.
+
+Order No: *{OrderNo}*
+Track your order: {TrackUrl}
+
+We will update you at each stage until your order is complete.
+
+${REGARDS}`;
+
+const invoiceReady = `Dear *{CustomerName}*,
+
+Your invoice is ready.
+
+Invoice No: *{invoice_number}*
+Date: {invoice_date}
+View or download: {invoice_url}
+
+*Payment summary*
+Invoice total: {Amount}
+Previous balance: {previous_balance}
+Paid: {payment_amount}
+Balance due: *{balance_due}*
+
+{balance_note}
+
+${REGARDS}`;
+
+/** A line whose placeholders are all empty is left out of the message. */
 export const DEFAULT_WHATSAPP_TEMPLATES = {
-  payment_details: 'Bank and wallet details for manual transfer: {payment_details_url}\nPlease send your payment receipt after transfer.',
+  payment_details: `*How to pay*
+Balance due: *{unshown_balance}*
+Bank and wallet details: {payment_details_url}
+Please share the payment receipt after the transfer.`,
+
   quotation: `Dear *{CustomerName}*,
 
-Thank you for considering *Amazon Printing Services*.
+Thank you for your enquiry. Your quotation is ready.
 
-Your quotation *#{OrderNo}* is ready.
+Quotation No: *{OrderNo}*
 Total: *{Amount}*
 
-We look forward to your confirmation.
+Please confirm if you would like to proceed, or let us know if you need any changes.
 
-${FOOTER}`,
+${REGARDS}`,
 
-  created: `Dear *{CustomerName}*,
-
-Thank you for choosing *Amazon Printing Services*.
-
-Your order *#{OrderNo}* has been successfully received and is now being processed. We will keep you updated at every stage until completion.
-
-Thank you for your trust!
-
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
+  created: orderReceived,
 
   website_confirmed: `Dear *{CustomerName}*,
 
-Thank you for ordering from *amzprints.com*.
+Thank you for ordering from amzprints.com. Your order is confirmed.
 
-Your website order *#{OrderNo}* has been *confirmed*.
+Order No: *{OrderNo}*
+Tracking No: {Tracking Number}
+Track your order: {TrackUrl}
 
-Tracking No: *{Tracking Number}*
-Track your order : {TrackUrl}
+We will update you at each stage until your order is complete.
 
-We will keep you updated at every stage until completion.
+${REGARDS}`,
 
-Thank you for your trust!
-
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
-
-  'Order Received': `Dear *{CustomerName}*,
-
-Thank you for choosing *Amazon Printing Services*.
-
-Your order *#{OrderNo}* has been successfully received and is now being processed. We will keep you updated at every stage until completion.
-
-Thank you for your trust!
-
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
+  'Order Received': orderReceived,
 
   Designing: `Dear *{CustomerName}*,
 
-Your order *#{OrderNo}* is now in the *Designing* stage.
+Our design team has started working on your order.
 
-Our creative team is preparing your artwork with great care. We'll notify you once the design is ready for your review.
+Order No: *{OrderNo}*
+Status: *Designing*
+Track your order: {TrackUrl}
 
-Thank you for your patience.
+We will share the design proof with you for approval as soon as it is ready.
 
-${FOOTER}`,
+${REGARDS}`,
 
   'Proof Approval': `Dear *{CustomerName}*,
 
-The design proof for your order *#{OrderNo}* is now ready.
+The design proof for your order is ready for your approval.
 
-Please review and approve the artwork so we can begin printing. Production will start after your confirmation.
+Order No: *{OrderNo}*
+Status: *Proof Approval*
+Track your order: {TrackUrl}
 
-Thank you!
+Please check the spelling, contact details, size and colours carefully. Reply *Approved* to start printing, or send us your changes.
 
-${FOOTER}`,
+${REGARDS}`,
 
   Printing: `Dear *{CustomerName}*,
 
-Great news!
+Your order is now in printing.
 
-Your order *#{OrderNo}* has been approved and is now in the *Printing* stage.
+Order No: *{OrderNo}*
+Status: *Printing*
+Track your order: {TrackUrl}
 
-We're producing your order with the highest quality standards.
+We will inform you as soon as it is ready.
 
-Thank you for your patience.
-
-${FOOTER}`,
+${REGARDS}`,
 
   Finishing: `Dear *{CustomerName}*,
 
-Your order *#{OrderNo}* has been successfully printed and is now in the *Finishing* stage.
+Your order has been printed and is now in finishing and quality check.
 
-Our team is completing the final touches and quality inspection to ensure the best results.
+Order No: *{OrderNo}*
+Status: *Finishing*
+Track your order: {TrackUrl}
 
-We'll update you again soon.
+We will inform you as soon as it is ready.
 
-${FOOTER}`,
+${REGARDS}`,
 
   Packing: `Dear *{CustomerName}*,
 
-Your order *#{OrderNo}* has been completed and is now being carefully packed.
+Your order is complete and is now being packed.
 
-It will soon be ready for pickup or delivery.
+Order No: *{OrderNo}*
+Status: *Packing*
+Track your order: {TrackUrl}
 
-Thank you for choosing us!
+We will inform you as soon as it is ready.
 
-${FOOTER}`,
+${REGARDS}`,
 
-  Ready: `Dear {CustomerName},
+  Ready: `Dear *{CustomerName}*,
 
-Your order #{OrderNo} status is now: Ready for Delivery.
+Your order is ready for delivery.
+
+Order No: *{OrderNo}*
 Tracking No: {Tracking Number}
 
-Your Payment:
-Total: {order_total}
+*Payment summary*
+Order total: {order_total}
 Paid: {order_paid}
-Pending balance: {order_pending}
+Balance due: *{order_pending}*
 
-Amazon Printing Services
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
+${REGARDS}`,
 
   Delivered: `Dear *{CustomerName}*,
 
-Your order *#{OrderNo}* has been *successfully delivered*.
+Your order has been delivered.
 
-Thank you for trusting *Amazon Printing Services*. We hope you're delighted with your order.
+Order No: *{OrderNo}*
 
-We look forward to serving you again!
+Thank you for choosing *Amazon Printing Services*. If anything needs our attention, please reply to this message. We look forward to serving you again.
 
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
+${REGARDS}`,
 
   Cancelled: `Dear *{CustomerName}*,
 
-Your order *#{OrderNo}* has been *cancelled*.
+Your order has been cancelled.
 
-If you believe this was a mistake or need further assistance, please don't hesitate to contact us.
+Order No: *{OrderNo}*
 
-Thank you for considering *Amazon Printing Services*.
+If you did not request this or would like to place the order again, please reply to this message.
 
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
+${REGARDS}`,
 
   status: `Dear *{CustomerName}*,
 
-Your order *#{OrderNo}* status is now: *{Status}*.
+Here is the latest update on your order.
 
-Tracking No: {Tracking Number}
+Order No: *{OrderNo}*
+Status: *{Status}*
+Track your order: {TrackUrl}
 
-${FOOTER}`,
+${REGARDS}`,
 
-  invoice: `Dear *{CustomerName}*,
+  invoice: invoiceReady,
 
-Your invoice *{invoice_number}* dated {invoice_date} is ready.
-
-📄 *Invoice link (open / save PDF):*
-{invoice_url}
-
-*Payment summary*
-Total: *{Amount}*
-Paid: *{payment_amount}*
-*Pending / Balance due: {balance_due}*
-
-Please clear the pending amount at your earliest. Thank you for choosing *Amazon Printing Services*.
-
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
-
-  invoice_generated: `Dear *{CustomerName}*,
-
-Your invoice *{invoice_number}* dated {invoice_date} is ready.
-
-📄 *Invoice link (open / save PDF):*
-{invoice_url}
-
-*Payment summary*
-Total: *{Amount}*
-Paid: *{payment_amount}*
-*Pending / Balance due: {balance_due}*
-
-Please clear the pending amount at your earliest. Thank you for choosing *Amazon Printing Services*.
-
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
+  invoice_generated: invoiceReady,
 
   payment_reminder: `Dear *{CustomerName}*,
 
-*Payment reminder* for invoice *{invoice_number}*.
+This is a reminder that payment is pending on your invoice.
 
-📄 Invoice: {invoice_url}
+Invoice No: *{invoice_number}*
+View invoice: {invoice_url}
 
-Total: *{Amount}*
-Paid: *{payment_amount}*
-*Pending balance: {balance_due}*
+Invoice total: {Amount}
+Previous balance: {previous_balance}
+Paid: {payment_amount}
+Balance due: *{balance_due}*
 
-Kindly arrange payment soon. Thank you — *Amazon Printing Services*.
+Kindly arrange payment at your earliest convenience. If you have already paid, please share the payment receipt with us.
 
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
+${REGARDS}`,
 
   balance_reminder: `Dear *{CustomerName}*,
 
-This is a friendly reminder regarding your outstanding balance with *Amazon Printing Services*.
+This is a reminder that a balance is outstanding on your account.
 
-*Total outstanding: {balance_due}*
+Balance due: *{balance_due}*
 
-Please arrange payment at your earliest convenience. If you have already paid, kindly share the payment reference.
+Kindly arrange payment at your earliest convenience. If you have already paid, please share the payment receipt with us.
 
-Thank you.
-
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
+${REGARDS}`,
 
   payment_received: `Dear *{CustomerName}*,
 
-We have received your payment of *{payment_amount}*.
+We have received your payment. Thank you.
 
-Total: *{Amount}*
-Received: *{payment_amount}*
-Balance due: *{balance_due}*
-Method: {payment_method}
-Ref: {transaction_number}
+Amount received: *{payment_amount}*
+Payment method: {payment_method}
+Order No: {OrderNo}
+Reference: {payment_reference}
 
-Thank you for your prompt payment.
+Bill total: {bill_total}
+Balance due: *{bill_balance}*
 
-*Amazon Printing Services*
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
+{payment_note}
+
+${REGARDS}`,
 
   payment_sent: `Dear *{CustomerName}*,
 
-Payment transfer of *{payment_amount}* has been sent to you.
+We have sent you a payment. The details are below.
 
-Method: {payment_method}
-Reference: {transaction_number}
-{payment_type}
+Amount: *{payment_amount}*
+Payment method: {payment_method}
+Reference: {payment_reference}
 
-Thank you for your partnership with *Amazon Printing Services*.
+Kindly confirm once you have received it.
 
-📍 King Road, Mandi Bahauddin
-🌐 amzprints.com`,
+${REGARDS}`,
 
   token_booked: `Dear *{CustomerName}*,
 
-Your token *{OrderNo}* has been booked at Amazon Printing Services.
+Your token has been booked.
 
-Please wait for your token to be called.
+Token No: *{OrderNo}*
 
-${FOOTER}`,
+Please wait until your token is called.
+
+${REGARDS}`,
 
   token_called: `Dear *{CustomerName}*,
 
-Your token *{OrderNo}* is now being called.
+It is your turn now.
 
-Please proceed to the counter.
+Token No: *{OrderNo}*
 
-${FOOTER}`,
+Please come to the counter.
+
+${REGARDS}`,
 };
 
 export const DEFAULT_EMAIL_SUBJECTS = {
@@ -278,19 +269,47 @@ export const DEFAULT_EMAIL_SUBJECTS = {
 };
 
 export function fillTemplate(template, vars = {}) {
-  let out = String(template || '');
+  const values = new Map();
   Object.entries(vars).forEach(([key, value]) => {
-    const re = new RegExp(`\\{${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\}`, 'gi');
-    out = out.replace(re, value == null ? '' : String(value));
+    // "Amount" (formatted) comes before the raw "amount", and the first one counts.
+    const name = key.toLowerCase();
+    if (!values.has(name)) values.set(name, value == null ? '' : String(value));
   });
-  return out.trim();
+  const lines = String(template || '').split('\n');
+  const filled = [];
+  lines.forEach((line) => {
+    let known = 0;
+    let withValue = 0;
+    const text = line.replace(/\{([^{}]+)\}/g, (whole, name) => {
+      const value = values.get(name.toLowerCase());
+      if (value === undefined) return whole;
+      known += 1;
+      if (value.trim()) withValue += 1;
+      return value;
+    });
+    // "Reference:" with nothing after it looks unfinished.
+    if (lines.length > 1 && known && !withValue) return;
+    filled.push(text);
+  });
+  return filled.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Adds the bank and wallet details link when the message does not have it yet. */
+export function addPaymentDetails(text, templates, vars = {}) {
+  const url = vars.payment_details_url;
+  if (!text || !url || text.includes(url)) return text;
+  const custom = String(templates?.payment_details || '').trim();
+  const details = fillTemplate(custom || DEFAULT_WHATSAPP_TEMPLATES.payment_details, {
+    ...vars,
+    // Order updates do not mention the amount, so it is given here.
+    unshown_balance: text.includes(vars.balance_due) ? '' : vars.balance_due,
+  });
+  return addBeforeSignature(text, details.includes(url) ? details : `${details}\n${url}`);
 }
 
 function money(v) {
   if (v == null || v === '') return '';
-  const n = Number(v);
-  if (Number.isNaN(n)) return String(v);
-  return `Rs ${n.toLocaleString('en-PK', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  return Number.isNaN(Number(v)) ? String(v) : rupees(v);
 }
 
 export function buildTemplateVars(order = {}, company = {}, extras = {}) {
@@ -300,7 +319,8 @@ export function buildTemplateVars(order = {}, company = {}, extras = {}) {
   const companyAddress = company.address || 'King Road, Mandi Bahauddin';
   const companyWebsite = company.website || 'amzprints.com';
   const invoiceNumber = extras.invoice_number || extras.invoiceNumber || extras['Invoice Number'] || '';
-  const invoiceDate = extras.invoice_date || extras.invoiceDate || '';
+  const rawInvoiceDate = extras.invoice_date || extras.invoiceDate || '';
+  const invoiceDate = formatDate(rawInvoiceDate) || rawInvoiceDate;
   const invoiceUrl = extras.invoice_url || extras.invoiceUrl || extras['Invoice Link'] || '';
   const trackingNumber = order.trackingNumber || extras.trackingNumber || '';
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://erp.amzprints.com';
@@ -317,6 +337,12 @@ export function buildTemplateVars(order = {}, company = {}, extras = {}) {
   const amountStr = money(extras.amount != null ? extras.amount : (order.totalAmount ?? paymentAmount));
   const paymentAmountStr = money(paymentAmount);
   const balanceDueStr = money(balanceDue);
+  let balanceNote = '';
+  if (balanceDueStr) {
+    balanceNote = Number(balanceDue) > 0
+      ? 'Kindly arrange payment of the balance at your earliest convenience.'
+      : 'This invoice is fully paid. Thank you.';
+  }
   const orderTotal = Number(order.totalAmount) || 0;
   const orderPending = Math.max(0, Number(order.balanceAmount ?? (orderTotal - (Number(order.advancePayment) || 0))) || 0);
   const orderPaid = Math.max(0, orderTotal - orderPending);
@@ -345,6 +371,12 @@ export function buildTemplateVars(order = {}, company = {}, extras = {}) {
     payment_method: extras.payment_method || extras.paymentMethod || '',
     payment_type: extras.payment_type || extras.paymentType || '',
     balance_due: balanceDueStr,
+    // Filled by the caller only when they apply; empty ones drop their line.
+    previous_balance: '',
+    payment_reference: '',
+    bill_total: '',
+    bill_balance: '',
+    payment_note: '',
     transaction_number: extras.transaction_number || extras.transactionNumber || extras.reference || '',
     ...extras,
     order_total: money(orderTotal),
@@ -354,6 +386,8 @@ export function buildTemplateVars(order = {}, company = {}, extras = {}) {
     Amount: amountStr,
     payment_amount: paymentAmountStr,
     balance_due: balanceDueStr,
+    balance_note: balanceNote,
+    invoice_date: invoiceDate,
     invoice_url: invoiceUrl || extras.invoice_url || '',
     'Invoice Link': invoiceUrl || extras.invoice_url || '',
     'Customer Name': customerName,
@@ -393,10 +427,11 @@ export function resolveWhatsAppTemplate(templates, event, status) {
   else if (event === 'token_called') found = pick('token_called');
   else if (status) found = pick(status);
   if (!found && event) found = pick(event);
-  if (!found) found = pick('status');
-  const fallback = DEFAULT_WHATSAPP_TEMPLATES[event]
+  // The saved general update is for order stages only, not for invoices or payments.
+  if (!found && event === 'status') found = pick('status');
+  const fallback = (event === 'status' ? DEFAULT_WHATSAPP_TEMPLATES[status] : '')
+    || DEFAULT_WHATSAPP_TEMPLATES[event]
     || DEFAULT_WHATSAPP_TEMPLATES[status]
-    || (event === 'invoice' || event === 'invoice_generated' ? DEFAULT_WHATSAPP_TEMPLATES.invoice_generated : '')
     || '';
   return found || fallback;
 }

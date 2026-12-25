@@ -20,7 +20,8 @@ import { findProductByBarcode, productMatchesQuery } from '@/utils/productSearch
 import { productImageSrc, catalogFieldsForOrderLine } from '@/utils/productImage';
 import { tracksInventory } from '@/utils/inventoryTrack';
 import { mergePosSettings, mergeInventorySettings } from '@/utils/moduleSettings';
-import { printPosSlip, printRegisterSlip, buildPosWhatsAppReceipt } from '@/utils/posSlip';
+import { printPosSlip, printRegisterSlip } from '@/utils/posSlip';
+import { posReceiptMessage } from '@/utils/whatsappMessages';
 import { printStampedReceipt, receiptAcceptAttr, isReceiptUploadFile } from '@/utils/posStampedReceipt';
 import { buildRegisterClosingStatement } from '@/utils/registerClosingStatement';
 import { downloadFile } from '@/utils/documentFilename';
@@ -339,7 +340,7 @@ const POS = () => {
       toast.error('This sale has no phone number.');
       return;
     }
-    if (!openWhatsAppChat(sale.customerPhone, buildPosWhatsAppReceipt(sale, company)).ok) toast.error('Could not open WhatsApp.');
+    if (!openWhatsAppChat(sale.customerPhone, posReceiptMessage(sale, company?.name)).ok) toast.error('Could not open WhatsApp.');
   };
   const makeInvoice = async () => {
     setBusy(true);

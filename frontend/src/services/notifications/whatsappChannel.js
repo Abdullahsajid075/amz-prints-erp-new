@@ -11,6 +11,7 @@ import { openAppLink } from '@/utils/unsaved';
 import { toast } from 'sonner';
 import { registerChannel } from './channels';
 import { MAX_APP_URL, isPhoneOrTablet, readWhatsAppChoice, saveWhatsAppChoice } from '@/utils/whatsappLaunch';
+import { MAX_MESSAGE } from '@/utils/whatsappMessages';
 
 const TOAST_ID = 'whatsapp-open';
 const APP_WAIT_MS = 2500;
@@ -40,8 +41,8 @@ export function normalizeWhatsAppPhone(phone) {
 
 function clipWhatsAppText(text) {
   const raw = String(text || '');
-  if (raw.length <= 1800) return raw;
-  return `${raw.slice(0, 1750)}\n\n…(see the remaining ledger in the ERP)`;
+  if (raw.length <= MAX_MESSAGE + 50) return raw;
+  return `${raw.slice(0, MAX_MESSAGE)}…\n\nPlease contact us for full details.`;
 }
 
 /** Prefer native app; never send users to web.whatsapp.com */

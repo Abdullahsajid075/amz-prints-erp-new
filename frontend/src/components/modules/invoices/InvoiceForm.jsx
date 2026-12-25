@@ -16,7 +16,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { invoicesAPI, customersAPI, productsAPI, settingsAPI, ordersAPI } from '@/services/api';
-import { notifyOrderEvent, printPaymentSlip, openWhatsAppChat, buildWhatsAppAppUrl, fillTemplate, resolveWhatsAppTemplate, buildTemplateVars, DEFAULT_WHATSAPP_TEMPLATES, openBlankWhatsAppTab } from '@/services/notifications';
+import { addBeforeSignature, rupees } from '@/utils/whatsappMessages';
+import { notifyOrderEvent, printPaymentSlip, openWhatsAppChat, buildWhatsAppAppUrl, fillTemplate, resolveWhatsAppTemplate, addPaymentDetails, buildTemplateVars, DEFAULT_WHATSAPP_TEMPLATES, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import { formatCurrency, formatDate, invoiceBalanceDue } from '@/utils/helpers';
@@ -519,9 +520,14 @@ const InvoiceForm = () => {
       || DEFAULT_WHATSAPP_TEMPLATES.invoice_generated;
     let text = fillTemplate(template, vars);
     if (!text) text = fillTemplate(DEFAULT_WHATSAPP_TEMPLATES.invoice_generated, vars);
-    if (otherDue > 0.009) text = `${text}\n\nBalance on older bills: ${formatCurrency(otherDue)}`;
+    if (otherDue > 0.009) text = addBeforeSignature(text, `Balance on older bills: *${rupees(otherDue)}*`);
     if (invoiceUrl && !text.includes(invoiceUrl)) {
-      text = `${text}\n\nInvoice link: ${invoiceUrl}`;
+      text = addBeforeSignature(text, `View invoice: ${invoiceUrl}`);
+    }
+    if (bal > 0) {
+      text = addPaymentDetails(text, templates, {
+        ...vars, payment_details_url: `${window.location.origin}/payment-details`,
+      });
     }
     const result = openWhatsAppChat(phone, text, { pendingWindow });
     if (!result?.ok) {

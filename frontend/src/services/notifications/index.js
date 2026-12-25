@@ -12,7 +12,9 @@ import {
   fillTemplate,
   buildTemplateVars,
   resolveWhatsAppTemplate,
+  addPaymentDetails,
 } from './templates';
+import { addBeforeSignature, rupees } from '@/utils/whatsappMessages';
 import { openWhatsAppChat } from './whatsappChannel';
 import { settingsAPI } from '../api';
 import { firstPhone } from '@/utils/notifyPhone';
@@ -22,6 +24,7 @@ export {
   fillTemplate,
   buildTemplateVars,
   resolveWhatsAppTemplate,
+  addPaymentDetails,
   DEFAULT_WHATSAPP_TEMPLATES,
   DEFAULT_EMAIL_SUBJECTS,
 };
@@ -79,7 +82,7 @@ async function loadNotificationSettings() {
     };
   } catch {
     return {
-      company: { name: 'AMZ Prints' },
+      company: {},
       notifications: mergeNotificationSettings({}),
     };
   }
@@ -111,6 +114,25 @@ function shouldSendEmail(notifications, event, status) {
     return notifications.emailOrderStatus;
   }
   return notifications.emailOrderStatus;
+}
+
+/** Reference, bill and balance lines of a payment message. Empty ones are left out. */
+function paymentLines(payment, order, balance) {
+  const isCredit = payment.category === 'Customer Credit';
+  const reference = String(payment.reference || '');
+  const sameAsOrder = reference === String(order?.orderId || order?.id || '');
+  const total = Number(payment.billTotal ?? order?.totalAmount) || 0;
+  const hasBill = !isCredit && (total > 0 || Number(balance) > 0);
+  let note = '';
+  if (isCredit) note = 'This amount is held as advance credit in your account.';
+  else if (hasBill && !(Number(balance) > 0)) note = 'This bill is fully paid.';
+  return {
+    // An advance is saved against the customer's internal id, which means nothing to them.
+    payment_reference: isCredit || sameAsOrder ? '' : reference,
+    bill_total: hasBill && total > 0 ? rupees(total) : '',
+    bill_balance: hasBill ? rupees(balance) : '',
+    payment_note: note,
+  };
 }
 
 /**
@@ -204,6 +226,13 @@ export async function notifyOrderEvent({
     : '';
   vars.payment_details_url = pendingPaymentUrl;
 
+  const previousBalance = Number(invoice?.previousBalance) || 0;
+  const invoiceSum = Number(invoice?.totalAmount || 0) + previousBalance - Number(invoice?.paidAmount || 0);
+  // Shown only when it is part of the balance above, so the lines add up.
+  vars.previous_balance = previousBalance > 0 && Math.abs(invoiceSum - Number(pendingBalance)) < 1
+    ? rupees(previousBalance) : '';
+  if (payment) Object.assign(vars, paymentLines(payment, order, pendingBalance));
+
   const channelIds = [];
   const payloadBase = { event, order, invoice, payment, company, customer, vars };
 
@@ -224,14 +253,9 @@ export async function notifyOrderEvent({
       text = fillTemplate(fallback, vars);
     }
     if (vars.invoice_url && text && !text.includes(String(vars.invoice_url))) {
-      text = `${text}\n\nInvoice link: ${vars.invoice_url}`;
+      text = addBeforeSignature(text, `View invoice: ${vars.invoice_url}`);
     }
-    if (text && pendingPaymentUrl && !text.includes(pendingPaymentUrl)) {
-      const footer = notifications.whatsappTemplates?.payment_details?.trim() || DEFAULT_WHATSAPP_TEMPLATES.payment_details;
-      const rendered = fillTemplate(footer, vars);
-      text += '\n\n' + rendered;
-      if (!rendered.includes(pendingPaymentUrl)) text += '\n' + pendingPaymentUrl;
-    }
+    text = addPaymentDetails(text, notifications.whatsappTemplates, vars);
     if (text) {
       whatsappResult = openWhatsAppChat(phone, text, { pendingWindow });
       channelIds.push('whatsapp');
@@ -354,9 +378,10 @@ export async function notifyPaymentEvent(payment, options = {}) {
     : 'payment_received';
   const total = Number(payment?.totalAmount || payment?.total || 0);
   const received = Number(payment?.amount || 0);
-  const balance = payment?.balanceDue != null
-    ? Number(payment.balanceDue)
-    : (total > 0 ? Math.max(0, total - received) : 0);
+  let balance = total > 0 ? Math.max(0, total - received) : 0;
+  if (payment?.balanceDue != null) balance = Number(payment.balanceDue);
+  // On an advance this field holds the unused credit, not money the customer owes.
+  if (payment?.category === 'Customer Credit') balance = 0;
 
   return notifyOrderEvent({
     event,
@@ -364,6 +389,7 @@ export async function notifyPaymentEvent(payment, options = {}) {
       ...payment,
       amount: received,
       balanceDue: balance,
+      billTotal: total,
     },
     order: {
       customerName: payment?.party || payment?.customerName,

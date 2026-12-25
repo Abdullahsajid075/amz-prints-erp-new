@@ -12,6 +12,7 @@ import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { openWhatsAppChat } from '@/services/notifications';
+import { quotationFollowUpMessage } from '@/utils/whatsappMessages';
 import { useBrand } from '@/context/BrandContext';
 import { Plus, Search, Eye, Edit, Trash2, Printer, FileText } from 'lucide-react';
 import { toast } from 'sonner';
@@ -81,20 +82,12 @@ const Quotations = () => {
         toast.error('Customer phone missing — add phone to follow up');
         return;
       }
-      const name = full.customerName || 'Customer';
-      const quoteNo = full.orderId || full.quotationId || full.id || '';
-      const amount = formatCurrency(full.totalAmount || 0);
-      const companyName = company?.name || 'Amazon Printing Services';
-      const msg = (
-        `Dear ${name},\n\n`
-        + `*Soft follow-up — Quotation*\n\n`
-        + `Just checking in regarding quotation *${quoteNo}*`
-        + (Number(full.totalAmount) > 0 ? ` (Total: ${amount})` : '')
-        + `.\n\n`
-        + `Please let us know if you would like to proceed, need any changes, or have questions.\n\n`
-        + `We are ready to start as soon as you confirm.\n\n`
-        + `Thank you.\n${companyName}`
-      );
+      const msg = quotationFollowUpMessage({
+        name: full.customerName,
+        quoteNo: full.orderId || full.quotationId || full.id,
+        total: full.totalAmount,
+        companyName: company?.name,
+      });
       const result = openWhatsAppChat(phone, msg);
       if (!result.ok) toast.error('Could not open WhatsApp');
       else toast.message('Follow-up opened — tap Send');

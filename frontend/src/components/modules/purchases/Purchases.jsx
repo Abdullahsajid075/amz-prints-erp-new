@@ -22,6 +22,7 @@ import PageHeader from '@/components/shared/PageHeader';
 import PurchaseSectionNav from './PurchaseSectionNav';
 import purchaseDeadline from '@/utils/purchaseDeadline';
 import { openWhatsAppChat } from '@/services/notifications';
+import { purchaseOrderMessage } from '@/utils/whatsappMessages';
 import { finishPaymentRecording } from '@/utils/paymentActions';
 import { showVendorPaymentNotification } from '@/utils/vendorPaymentMessage';
 import { useBrand } from '@/context/BrandContext';
@@ -327,54 +328,18 @@ const Purchases = () => {
     return '';
   }, [vendors]);
 
-  const buildPoMessage = (purchase, type) => {
-    const companyName = company?.name || 'Amazon Printing Services';
-    const vendorName = purchase.vendorName || 'Vendor';
-    const po = purchase.poNumber || purchase.purchaseNo || purchase.id || '';
-    const date = purchase.purchaseDate || purchase.date || '';
-    const delivery = purchase.expectedDeliveryDate || '';
-    const total = formatCurrency(purchase.totalAmount || purchase.total || 0);
-    const items = (purchase.items || [])
-      .slice(0, 8)
-      .map((it, i) => `${i + 1}. ${it.name || 'Item'} × ${it.quantity || 0}`)
-      .join('\n');
-    const more = (purchase.items || []).length > 8
-      ? `\n… +${(purchase.items || []).length - 8} more`
-      : '';
-
-    if (type === 'delivery') {
-      return (
-        `Dear ${vendorName},\n\n`
-        + `*Reminder — Delivery*\n\n`
-        + `Please deliver PO *${po}* as per schedule.`
-        + (delivery ? `\nExpected delivery: *${formatDate(delivery)}*` : '')
-        + `\n\nPO total: ${total}`
-        + (items ? `\n\nItems:\n${items}${more}` : '')
-        + `\n\nKindly confirm delivery status.\n\nThank you.\n${companyName}`
-      );
-    }
-
-    // Default: PO created / order placed with vendor
-    return (
-      `Dear ${vendorName},\n\n`
-      + `*Purchase Order*\n\n`
-      + `Please find our purchase order *${po}*.`
-      + (date ? `\nPO date: ${formatDate(date)}` : '')
-      + (delivery ? `\nExpected delivery: *${formatDate(delivery)}*` : '')
-      + `\n\nTotal amount: ${total}`
-      + (items ? `\n\nItems:\n${items}${more}` : '')
-      + (purchase.notes ? `\n\nNotes: ${purchase.notes}` : '')
-      + `\n\nPlease confirm availability and delivery.\n\nThank you.\n${companyName}`
-    );
-  };
-
   const sendVendorWhatsApp = (purchase, type = 'po') => {
     const phone = vendorPhoneFor(purchase, purchase.vendorName);
     if (!phone) {
       toast.error('Vendor WhatsApp phone missing — add phone in Vendors');
       return;
     }
-    const msg = buildPoMessage(purchase, type);
+    const msg = purchaseOrderMessage({
+      ...purchase,
+      poNumber: purchase.poNumber || purchase.purchaseNo || purchase.id,
+      date: purchase.purchaseDate || purchase.date,
+      totalAmount: purchase.totalAmount || purchase.total,
+    }, { reminder: type === 'delivery', companyName: company?.name });
     const result = openWhatsAppChat(phone, msg);
     if (!result.ok) toast.error('Could not open WhatsApp');
     else if (type === 'delivery') toast.message('Delivery reminder opened — tap Send');

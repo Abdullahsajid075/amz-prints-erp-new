@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { quotationsAPI, productsAPI, ordersAPI, customersAPI } from '@/services/api';
 import { applyServerNotificationHint, notifyOrderEvent, openWhatsAppChat } from '@/services/notifications';
+import { quotationFollowUpMessage } from '@/utils/whatsappMessages';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { formatCurrency } from '@/utils/helpers';
@@ -228,19 +229,9 @@ const QuotationForm = ({ printMode = false }) => {
       toast.error('Customer phone missing — add phone to follow up');
       return;
     }
-    const name = form.customerName || 'Customer';
-    const quoteNo = form.orderId || quotationId || '';
-    const companyName = company?.name || 'Amazon Printing Services';
-    const msg = (
-      `Dear ${name},\n\n`
-      + `*Soft follow-up — Quotation*\n\n`
-      + `Just checking in regarding quotation *${quoteNo}*`
-      + (total > 0 ? ` (Total: ${formatCurrency(total)})` : '')
-      + `.\n\n`
-      + `Please let us know if you would like to proceed, need any changes, or have questions.\n\n`
-      + `We are ready to start as soon as you confirm.\n\n`
-      + `Thank you.\n${companyName}`
-    );
+    const msg = quotationFollowUpMessage({
+      name: form.customerName, quoteNo: form.orderId || quotationId, total, companyName: company?.name,
+    });
     const result = openWhatsAppChat(phone, msg);
     if (!result.ok) toast.error('Could not open WhatsApp');
     else toast.message('Follow-up opened — tap Send');
