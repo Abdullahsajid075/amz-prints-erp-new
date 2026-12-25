@@ -1,5 +1,7 @@
 /** Local: npm start → node _lib/local-server.js */
 const app = require('./app');
+const { supabase } = require('./db');
+const { addVisitingCardsAtStart } = require('./lib/visitingCards');
 const PORT = Number(process.env.PORT || 3000);
 
 // This process stays up for every request until Hostinger restarts it, so a
@@ -21,4 +23,5 @@ process.on('uncaughtException', (err) => {
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`AMZ ERP API listening on 0.0.0.0:${PORT}`);
   console.log('Point Vercel REACT_APP_GAS_API_URL to this Hostinger URL');
+  addVisitingCardsAtStart(supabase);
 });
