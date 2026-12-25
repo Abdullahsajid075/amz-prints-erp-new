@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DialogClose, DialogFooter } from '@/components/ui/dialog';
+import { FormSection } from '@/components/ui/form-section';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -18,23 +19,13 @@ import VariationsEditor from './VariationsEditor';
 
 const UNITS = [['per piece', 'Per piece'], ['per sq ft', 'Per sq ft'], ['per sq meter', 'Per sq meter'], ['per 100', 'Per 100'], ['per 1000', 'Per 1000']];
 
-function Section({ title, hint, children, testId }) {
-  return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-4" data-testid={testId}>
-      <h3 className="font-display text-base font-bold text-ink">{title}</h3>
-      {hint && <p className="mt-0.5 text-xs text-gray-600">{hint}</p>}
-      <div className="mt-3">{children}</div>
-    </section>
-  );
-}
-
 function Money({ id, label, hint, ...props }) {
   return (
     <div>
       <Label htmlFor={id}>{label}</Label>
-      <div className="relative mt-1">
+      <div className="relative">
         <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">Rs</span>
-        <Input id={id} type="number" min="0" step="0.01" className="h-11 pl-9 text-base font-semibold tabular-nums md:text-base" {...props} />
+        <Input id={id} type="number" min="0" step="0.01" className="pl-9 text-base font-semibold tabular-nums md:text-base" {...props} />
       </div>
       {hint && <p className="mt-1 text-xs text-gray-600">{hint}</p>}
     </div>
@@ -64,7 +55,7 @@ function Preview({ form }) {
   ])];
   if (!groups.length) return null;
   return (
-    <div className="mt-3 rounded-xl border border-orange-200 bg-[#fff8f2] p-3" data-testid="variation-preview">
+    <div className="mt-1 rounded-xl border border-orange-200 bg-[#fff8f2] p-3" data-testid="variation-preview">
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <p className="text-sm font-semibold text-gray-700">Try it: this is how a customer chooses</p>
         <p className="font-display text-xl font-extrabold tabular-nums text-[#a73206]" data-testid="preview-price">{formatCurrency(priceChoices(basePrice(form), groups, ids))}</p>
@@ -101,9 +92,9 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
   };
 
   return (
-    <form onSubmit={onSubmit} className="mt-1 space-y-3">
-      <Section title="Basic details">
-        <div role="group" aria-label="Type" className="mb-3 flex w-fit rounded-lg bg-stone-100 p-0.5">
+    <form onSubmit={onSubmit} className="space-y-3">
+      <FormSection title="Basic details">
+        <div role="group" aria-label="Type" className="flex w-fit rounded-lg bg-stone-100 p-0.5">
           {['Product', 'Service'].map((type) => (
             <button key={type} type="button" aria-pressed={isService === (type === 'Service')} onClick={() => setType(type)} data-testid={`product-type-${type.toLowerCase()}`}
               className={`rounded-md px-4 py-1.5 text-sm font-semibold ${isService === (type === 'Service') ? 'bg-white text-[#a73206] shadow-sm' : 'text-gray-600 hover:text-gray-900'}`}>
@@ -112,9 +103,9 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
           ))}
         </div>
         <Label htmlFor="name">{isService ? 'Service name *' : 'Product name *'}</Label>
-        <Input id="name" className="mt-1 h-11 text-lg font-semibold md:text-lg" value={form.name} onChange={set('name')} required data-testid="product-name-input" />
+        <Input id="name" className="text-base font-semibold md:text-base" value={form.name} onChange={set('name')} required data-testid="product-name-input" />
         {!isService && (
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="mt-1 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="col-span-2 sm:col-span-1">
               <Label>Category</Label>
               <Select value={form.category || undefined} onValueChange={(category) => onChange({ category })}>
@@ -135,9 +126,9 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
             </div>
           </div>
         )}
-      </Section>
+      </FormSection>
 
-      <Section title="Price" testId="price-section">
+      <FormSection title="Price" data-testid="price-section">
         <div className="grid gap-3 sm:grid-cols-3">
           <Money id="costPrice" label="Purchase price" hint="Your cost. Customers never see it." value={form.costPrice} onChange={set('costPrice')} data-testid="product-cost-input" />
           <Money id="basePrice" label="Sale price *" hint="The normal price." value={form.basePrice} onChange={(event) => onChange({ basePrice: parseFloat(event.target.value) || 0 })} required data-testid="product-price-input" />
@@ -145,7 +136,7 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
             hint={discount > 0 && discount >= sale ? 'This is not less than the sale price.' : 'Leave blank for no discount.'} data-testid="product-sale-price-input" />
         </div>
         {!isService && (
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="mt-1 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div>
               <Label>Price is for</Label>
               <Select value={form.unit || 'per piece'} onValueChange={(value) => onChange({ unit: value })}>
@@ -160,24 +151,24 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
           </div>
         )}
         {starting > 0 && (
-          <p className="mt-3 rounded-lg bg-stone-50 px-3 py-2 text-sm text-gray-700" data-testid="price-summary">
+          <p className="mt-1 rounded-lg bg-stone-50 px-3 py-2 text-sm text-gray-700" data-testid="price-summary">
             Customer pays <b className="tabular-nums">{formatCurrency(starting)}</b>{unit}{groups.length ? ' with the first variation' : ''}.
             {cost > 0 && <> Your profit is <b className={`tabular-nums ${profit < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{formatCurrency(profit)}</b>.</>}
           </p>
         )}
-      </Section>
+      </FormSection>
 
-      <Section title="Variations" testId="variations-section"
+      <FormSection title="Variations" data-testid="variations-section"
         hint={groups.length ? 'The first choice of each required variation is selected at the start, and its price shows.' : 'Leave this empty to sell at the price above.'}>
         <VariationsEditor groups={groups} onChange={(optionGroups) => onChange({ optionGroups })} tracked={tracked} manualStock={allowManualStock} />
         <Preview form={form} />
         {form.offsetPricing && !isService && (
-          <div className="mt-3"><OffsetPricingEditor value={form.offsetPricing} onChange={(offsetPricing) => onChange({ offsetPricing })} /></div>
+          <div className="mt-1"><OffsetPricingEditor value={form.offsetPricing} onChange={(offsetPricing) => onChange({ offsetPricing })} /></div>
         )}
-      </Section>
+      </FormSection>
 
       {!isService && (
-        <Section title="Stock">
+        <FormSection title="Stock">
           <Toggle id="track-inventory" label="Track inventory" hint="Off means it sells without counting stock." checked={form.trackInventory !== false} onCheckedChange={(on) => onChange({ trackInventory: !!on })} data-testid="product-track-inventory-switch" />
           {tracked && (
             <div className="mt-1 max-w-xs">
@@ -186,10 +177,10 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
               <p className="mt-1 text-xs text-gray-600">{allowManualStock ? 'Inventory Mode is on. Enter the correct quantity.' : 'Goes up when a purchase is received. To correct it, turn on Inventory Mode.'}</p>
             </div>
           )}
-        </Section>
+        </FormSection>
       )}
 
-      <Section title="Photos and description">
+      <FormSection title="Photos and description">
         <Label>Photo or video links</Label>
         <p className="text-xs text-gray-600">Up to {MAX_PRODUCT_IMAGES}. Saving a link replaces photos uploaded earlier.</p>
         <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
@@ -202,7 +193,7 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
               }} />
           ))}
         </div>
-        {links < MAX_PRODUCT_IMAGES && <Button type="button" variant="ghost" size="sm" className="mt-1 text-[#a73206] hover:bg-orange-50 hover:text-[#a73206]" onClick={() => setLinks(links + 1)}><Plus className="mr-1 h-4 w-4" />Add link</Button>}
+        {links < MAX_PRODUCT_IMAGES && <Button type="button" variant="ghost" size="sm" className="mt-1 w-fit text-[#a73206] hover:bg-orange-50 hover:text-[#a73206]" onClick={() => setLinks(links + 1)}><Plus className="mr-1 h-4 w-4" />Add link</Button>}
         <div className="mt-2 flex flex-wrap gap-2">
           {productImagesList(editing).map((src, index) => (
             productMediaKind(src) === 'video' ? <video key={src} controls preload="none" src={src} className="max-h-40" />
@@ -210,13 +201,13 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
                 : <img key={src} src={src} alt={`Product media ${index + 1}`} className="h-20 w-20 rounded-lg border object-cover" referrerPolicy="no-referrer" />
           ))}
         </div>
-        <Label htmlFor="description" className="mt-3 block">Short description{isService ? ' *' : ''}</Label>
+        <Label htmlFor="description" className="mt-1 block">Short description{isService ? ' *' : ''}</Label>
         <Textarea id="description" className="mt-1" rows={2} value={form.description} onChange={set('description')} required={isService} placeholder={isService ? 'What this service includes' : 'Shown on product cards'} data-testid="product-description-input" />
-        <Label htmlFor="fullDescription" className="mt-3 block">Full description</Label>
+        <Label htmlFor="fullDescription" className="mt-1 block">Full description</Label>
         <Textarea id="fullDescription" className="mt-1" rows={4} value={form.fullDescription} onChange={set('fullDescription')} placeholder="Details for the website product page" data-testid="product-full-description-input" />
-      </Section>
+      </FormSection>
 
-      <Section title="Website">
+      <FormSection title="Website">
         <div className="divide-y divide-gray-100">
           <Toggle id="show-on-website" label="Show on website" hint="Needs a photo and a description." checked={ready && form.showOnWebsite !== false} data-testid="product-show-website-switch"
             onCheckedChange={(on) => {
@@ -229,9 +220,9 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
             }} />
           <Toggle id="show-on-top" label="Show at the top of the shop" hint="Pinned above the other products." checked={!!form.showOnTop} onCheckedChange={(on) => onChange({ showOnTop: !!on })} data-testid="product-show-top-switch" />
         </div>
-      </Section>
+      </FormSection>
 
-      <DialogFooter className="sticky bottom-[calc(-1.25rem-var(--erp-safe-bottom,0px))] z-10 -mx-4 mb-[calc(-1.25rem-var(--erp-safe-bottom,0px))] flex-row items-center justify-end gap-2 border-t border-gray-200 bg-white px-4 pb-[calc(0.75rem+var(--erp-safe-bottom,0px))] pt-3 md:-bottom-6 md:-mx-6 md:-mb-6 md:px-6 md:pb-3">
+      <DialogFooter>
         <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
         <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving} data-testid="save-product">
           <Save className="mr-1 h-4 w-4" />{saving ? 'Saving…' : `Save ${isService ? 'service' : 'product'}`}
