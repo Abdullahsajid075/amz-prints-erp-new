@@ -14,24 +14,19 @@ import { tokenStorage } from '@/services/tokenStorage';
 import { financeDateRanges } from '@/utils/financeSummary';
 import { hasFullAccess } from '@/utils/permissions';
 import FinanceSummary from '@/components/shared/FinanceSummary';
+import OrderStageBars from '@/components/modules/dashboard/OrderStageBars';
 import InventoryModeTag from '@/components/modules/dashboard/InventoryModeTag';
+import { orderStageBars } from '@/utils/orderStageBars';
 import { formatCurrency, formatDate, getStatusColor } from '@/utils/helpers';
 import {
-  ShoppingCart, CheckCircle, Users, Activity, FileText, FileSpreadsheet,
+  ShoppingCart, Users, Activity, FileText, FileSpreadsheet,
   ArrowRight, Plus, Store, AlertTriangle, Search,
-  Palette, Printer, PackageCheck, Sparkles, Calculator, ListTodo, Megaphone
+  Sparkles, Calculator, ListTodo, Megaphone
 } from 'lucide-react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar
 } from 'recharts';
-
-const PIPELINE = [
-  { key: 'designingOrders', label: 'Design / Proof', icon: Palette, tint: '#8B5CF6', match: (s) => /design|proof/i.test(s) },
-  { key: 'printingOrders', label: 'Production', icon: Printer, tint: '#F59E0B', match: (s) => /print|finish|pack/i.test(s) },
-  { key: 'readyOrders', label: 'Ready', icon: PackageCheck, tint: '#0EA5E9', match: (s) => /^ready/i.test(s) },
-  { key: 'completedOrders', label: 'Delivered', icon: CheckCircle, tint: '#10B981', match: (s) => /^delivered/i.test(s) },
-];
 
 const QUICK_ACTIONS = [
   { label: 'New Order', path: '/orders/new', module: 'orders', icon: Plus, tint: '#c84208' },
@@ -245,31 +240,7 @@ const Overview = () => {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   });
 
-  const pipelineCounts = useMemo(() => {
-    const fromStats = {
-      designingOrders: Number(stats.designingOrders || 0),
-      printingOrders: Number(stats.printingOrders || 0),
-      readyOrders: Number(stats.readyOrders || 0),
-      completedOrders: Number(stats.completedOrders || 0),
-    };
-    // Fallback from status chart if bootstrap older
-    if (!fromStats.designingOrders && !fromStats.printingOrders && !fromStats.readyOrders) {
-      (chartData.orderStatus || []).forEach((row) => {
-        PIPELINE.forEach((p) => {
-          if (p.match(row.name)) fromStats[p.key] += Number(row.value || 0);
-        });
-      });
-    }
-    return fromStats;
-  }, [stats, chartData.orderStatus]);
-
-  const pipelineTotal = Math.max(
-    1,
-    pipelineCounts.designingOrders
-      + pipelineCounts.printingOrders
-      + pipelineCounts.readyOrders
-      + pipelineCounts.completedOrders
-  );
+  const stageBars = useMemo(() => orderStageBars(chartData.orderStatus), [chartData.orderStatus]);
 
   const handleJump = (e) => {
     e.preventDefault();
@@ -437,57 +408,20 @@ const Overview = () => {
           <Panel
             className="lg:col-span-3"
             testId="pipeline-panel"
-            title="Order pipeline"
-            subtitle={monthly ? 'Orders placed this month' : 'Where work sits right now'}
+            title="Orders by stage"
+            subtitle={monthly ? 'Orders placed this month' : 'All open orders, any date'}
             action={
               <Badge className="bg-orange-50 text-orange-600 border border-orange-100 hover:bg-orange-50">
                 <Activity className="h-3 w-3 mr-1" />Live
               </Badge>
             }
           >
-            <div className="space-y-4">
-              {PIPELINE.map((stage) => {
-                const Icon = stage.icon;
-                const count = pipelineCounts[stage.key] || 0;
-                const pct = Math.round((count / pipelineTotal) * 100);
-                return (
-                  <button
-                    key={stage.key}
-                    type="button"
-                    onClick={() => navigate('/orders')}
-                    className="w-full text-left"
-                  >
-                    <div className="flex items-center justify-between mb-1.5">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="w-7 h-7 rounded-lg flex items-center justify-center"
-                          style={{ backgroundColor: `${stage.tint}22`, color: stage.tint }}
-                        >
-                          <Icon className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="text-sm font-medium text-gray-800">{stage.label}</span>
-                      </div>
-                      <span className="text-sm font-bold text-gray-900">{count}</span>
-                    </div>
-                    <div className="h-2.5 rounded-full bg-gray-100 overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{ width: `${pct}%`, backgroundColor: stage.tint }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            <OrderStageBars bars={stageBars} onSelect={() => navigate('/orders')} />
 
-            <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="mt-5 grid grid-cols-3 gap-2 sm:gap-3">
               <div className="rounded-xl bg-amber-50 p-3">
-                <p className="text-[10px] uppercase text-amber-700 font-semibold">Pending</p>
+                <p className="text-[10px] uppercase text-amber-700 font-semibold">Not delivered</p>
                 <p className="text-lg font-bold text-amber-800" data-testid="stat-pending">{stats.pendingOrders || 0}</p>
-              </div>
-              <div className="rounded-xl bg-sky-50 p-3">
-                <p className="text-[10px] uppercase text-sky-700 font-semibold">Ready</p>
-                <p className="text-lg font-bold text-sky-800">{stats.readyOrders || 0}</p>
               </div>
               <div className="rounded-xl bg-emerald-50 p-3">
                 <p className="text-[10px] uppercase text-emerald-700 font-semibold">Delivered</p>
