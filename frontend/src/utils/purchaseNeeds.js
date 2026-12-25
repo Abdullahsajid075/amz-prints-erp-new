@@ -73,7 +73,7 @@ export function buildPurchaseNeeds({ orders = [], products = [], purchases = [] 
       variationId: m.variationId,
       name: m.name,
       quantity: m.missing / (Number(m.sheetsPerPack) || 1),
-      sheets: m.missing,
+      sheets: m.unit === 'own' ? 0 : m.missing,
     }));
     const lines = (Array.isArray(order.products) ? order.products : [])
       .filter((line) => !String(line.productId || '').startsWith('calc_'));

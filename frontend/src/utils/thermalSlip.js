@@ -39,6 +39,9 @@ export function slipItems(products = [], { showPrices = true } = {}) {
       .filter((detail) => !String(p.name || '').includes(detail)).join(' · ');
     const quantity = Number(p.quantity) || 0;
     const rate = Number(p.rate) || 0;
+    // A print job is one note line for the customer, so "1 pcs" under it says nothing.
+    const oneJob = quantity === 1 && String(p.productId || '').startsWith('calc_');
+    if (oneJob && !showPrices) return `<div class="item"><b>${escapeHtml(p.name)}</b></div>`;
     return `<div class="item"><b>${escapeHtml(p.name)}</b>${details ? `<small>${escapeHtml(details)}</small>` : ''}
       <div class="row"><span>${quantity.toLocaleString('en-US')}${showPrices ? ` × ${slipMoney(rate)}` : ' pcs'}</span>${
         showPrices ? `<strong>${slipMoney(quantity * rate)}</strong>` : ''}</div></div>`;

@@ -31,7 +31,27 @@ eq(/note/.test(jobProblem({ ...job, name: ' ' })), true, 'note asked');
 
 const saved = jobForSave(job);
 eq([saved.costing.services.length, saved.material, '_key' in saved.costing.materials[0]], [3, '', false], 'saved line');
-eq(jobForSave(jobFromSaved(saved)), saved, 'edit and save again');
+const reopened = jobFromSaved({ ...saved, size: 'A4', notes: '20 pages' });
+eq([reopened.name, reopened.size, reopened.notes], ['Customized book printing, A4, 20 pages', '', ''], 'one note line');
+eq([jobTotals(reopened.costing, 5).price, priceJob(reopened).rate], [2870, 574], 'older job keeps its price');
+eq(jobTotals(reopened.costing, 5).vendorCost, 300, 'older job keeps its vendor bill');
+
+const own = {
+  ...emptyJob(),
+  name: 'Panaflex, 2 designs',
+  costing: {
+    version: 2,
+    materials: [{ _key: 'm', productId: 'flex', name: 'Panaflex', unit: 'own', unitLabel: 'sq ft', sheetsPerPack: 1, sheetsPerPiece: '12.5', rate: 60 }],
+    services: [{ _key: 'a', productId: 's1', name: 'Designing', basis: 'job', quantity: '2', rate: 800, outside: true, vendorId: 'v1', vendorName: 'Studio', vendorRate: 300 }],
+    finalPrice: null,
+  },
+};
+const ownTotals = jobTotals(own.costing, 1);
+eq([ownTotals.materialAmount, ownTotals.serviceAmount, ownTotals.price, ownTotals.vendorCost], [750, 1600, 2350, 600], 'products and services at their own quantity');
+eq(jobProblem(own), '', 'complete print job');
+eq(/quantity of Panaflex/.test(jobProblem({ ...own, costing: { ...own.costing, materials: [{ ...own.costing.materials[0], sheetsPerPiece: '' }] } })), true, 'quantity asked');
+const ownSaved = jobForSave(own);
+eq(jobForSave(jobFromSaved(ownSaved)).rate, 2350, 'edit and save again');
 
 const order = { id: 'o1', orderId: 'ORD-1', products: [{ ...saved, costing: { ...saved.costing, materials: [{ ...saved.costing.materials[0], sheets: 110, taken: 60 }] } }] };
 eq(openJobMaterials(order).map((m) => m.missing), [50], 'sheets still needed');

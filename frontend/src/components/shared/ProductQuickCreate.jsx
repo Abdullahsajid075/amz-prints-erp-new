@@ -25,6 +25,7 @@ export default function ProductQuickCreate({
   onCreated,
   accent = '#c84208',
   initialName = '',
+  initialType = 'Product',
 }) {
   const [form, setForm] = useState(empty);
   const [saving, setSaving] = useState(false);
@@ -32,7 +33,7 @@ export default function ProductQuickCreate({
 
   useEffect(() => {
     if (!open) return;
-    setForm({ ...empty, name: initialName || '' });
+    setForm({ ...empty, name: initialName || '', productType: initialType });
     settingsAPI.get().then((res) => {
       const inv = mergeInventorySettings(res.data || {});
       setOptions({
@@ -40,7 +41,7 @@ export default function ProductQuickCreate({
         materials: inv.materials || [],
       });
     }).catch(() => {});
-  }, [open, initialName]);
+  }, [open, initialName, initialType]);
 
   const save = async () => {
     if (!String(form.name || '').trim()) {

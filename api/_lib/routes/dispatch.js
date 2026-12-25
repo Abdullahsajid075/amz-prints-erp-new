@@ -733,7 +733,7 @@ async function rememberMaterials(products) {
   const setup = materialSetup(await getSettingsObject());
   const fresh = {};
   eachMaterial(products).forEach((m) => {
-    if (!setup[m.productId] && !fresh[m.productId]) {
+    if (m.unit !== 'own' && !setup[m.productId] && !fresh[m.productId]) {
       fresh[m.productId] = cleanMaterialSetup({ ...m, packCost: num(m.cost) * num(m.sheetsPerPack) });
     }
   });

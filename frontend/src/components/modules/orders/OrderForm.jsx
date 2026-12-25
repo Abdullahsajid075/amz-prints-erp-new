@@ -12,8 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ordersAPI, customersAPI, designersAPI, productsAPI, vendorsAPI, jobMaterialsAPI } from '@/services/api';
 import { notifyOrderEvent } from '@/services/notifications';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
-import ProductPicker from '@/components/shared/ProductPicker';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
+import DirectSaleItem from '@/components/modules/orders/DirectSaleItem';
 import JobCostingEditor from '@/components/modules/orders/JobCostingEditor';
 import { emptyJob, isJobLine, jobForSave, jobFromSaved, jobProblem } from '@/utils/jobCosting';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
@@ -25,7 +25,7 @@ import { productStock } from '@/utils/purchaseNeeds';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver } from '@/utils/deliveryRules';
 import { useBrand } from '@/context/BrandContext';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
-import { Plus, ShoppingBag, Trash2, Save, ArrowLeft, Calculator, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
+import { Plus, Printer, ShoppingBag, Trash2, Save, ArrowLeft, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import { emailNoticeText } from '@/utils/orderEmail';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
@@ -53,35 +53,46 @@ const isServiceLine = (line, catalog = []) => {
   return String(p?.productType || '').toLowerCase() === 'service';
 };
 
-function SaleTypeSwitch({ job, onChange, testId }) {
-  const option = (value, Icon, title, hint) => {
-    const active = job === value;
-    return (
-      <button
-        type="button"
-        aria-pressed={active}
-        onClick={() => { if (!active) onChange(value); }}
-        className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${active ? 'border-orange-500 bg-orange-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}
-        data-testid={`${testId}-${value ? 'job' : 'direct'}`}
-      >
-        <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${active ? 'text-orange-700' : 'text-gray-400'}`} />
-        <span className="min-w-0">
-          <span className={`block text-sm font-semibold ${active ? 'text-orange-800' : 'text-gray-700'}`}>{title}</span>
-          <span className="block text-[11px] leading-snug text-gray-500">{hint}</span>
-        </span>
-      </button>
-    );
-  };
+const SALE_TYPES = [
+  { job: true, id: 'job', icon: Printer, title: 'Print job', hint: 'One note for the customer. Products and services make the price.' },
+  { job: false, id: 'direct', icon: ShoppingBag, title: 'Direct sale', hint: 'A product, full packet, plain print or service, sold as it is.' },
+];
+
+/** The first question on a new order: is this item a print job or a direct sale? */
+function SaleTypeQuestion({ onChoose, testId }) {
   return (
-    <div role="group" aria-label="Is it a job?">
-      <p className="mb-1 text-xs font-medium text-gray-700">Is it a job?</p>
-      <div className="grid grid-cols-2 gap-2">
-        {option(false, ShoppingBag, 'No, direct sale', 'Product, full packet, print or service')}
-        {option(true, Calculator, 'Yes, it is a job', 'Paper and services with costing')}
-      </div>
+    <div role="group" aria-label="What is this item?" className="grid gap-2 sm:grid-cols-2">
+      {SALE_TYPES.map(({ job, id, icon: Icon, title, hint }) => (
+        <button key={id} type="button" onClick={() => onChoose(job)} className="flex items-start gap-3 rounded-xl border border-gray-200 bg-white p-4 text-left transition-colors hover:border-[#c84208] hover:bg-orange-50" data-testid={`${testId}-${id}`}>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#fff1e8] text-[#c84208]"><Icon className="h-5 w-5" /></span>
+          <span className="min-w-0">
+            <span className="block font-semibold text-gray-900">{title}</span>
+            <span className="block text-xs leading-snug text-gray-600">{hint}</span>
+          </span>
+        </button>
+      ))}
     </div>
   );
 }
+
+function SaleTypeSwitch({ job, onChange, testId }) {
+  return (
+    <div role="group" aria-label="Item type" className="inline-flex rounded-lg bg-white/70 p-0.5">
+      {SALE_TYPES.map((type) => {
+        const active = type.job === job;
+        return (
+          <button key={type.id} type="button" aria-pressed={active} onClick={() => { if (!active) onChange(type.job); }} className={`rounded-md px-3 py-1 text-xs max-md:py-2 font-semibold transition-colors ${active ? 'bg-[#c84208] text-white' : 'text-gray-600 hover:text-gray-900'}`} data-testid={`${testId}-${type.id}`}>
+            {type.title}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const itemTitle = (line) => (line.ask ? 'Not chosen yet' : line.name || (isJobLine(line) ? 'Print job' : 'Direct sale'));
+
+const PANEL = 'rounded-2xl border-gray-200 shadow-sm';
 
 const OrderForm = () => {
   const navigate = useNavigate();
@@ -106,7 +117,7 @@ const OrderForm = () => {
     remarks: '',
     advancePayment: 0,
     status: ORDER_STATUS.RECEIVED,
-    products: [!isEdit && isJobLine(calculatedJob) ? { ...calculatedJob, _key: 'calculated' } : emptyProduct()],
+    products: [!isEdit && isJobLine(calculatedJob) ? { ...calculatedJob, _key: 'calculated' } : { ...emptyProduct(), ask: !isEdit }],
   });
   const [vendors, setVendors] = useState([]);
   const [materialSetup, setMaterialSetup] = useState({});
@@ -379,20 +390,25 @@ const OrderForm = () => {
     }));
   };
 
+  const addToCatalog = (created) => setCatalog((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+
   const goAddProduct = (index = -1, name = '') => {
     setQuickProduct({ open: true, index, name });
   };
 
   const lineHasCatalogProduct = (line) => Boolean(catalogValueFor(line));
 
-  const addProduct = () => {
-    setFormData((prev) => ({ ...prev, products: [...prev.products, emptyProduct()] }));
+  const addItem = (asJob) => {
+    setFormData((prev) => ({
+      ...prev,
+      products: [...prev.products.filter((p) => !p.ask), asJob ? { ...emptyJob(), _key: `job_${Date.now()}` } : emptyProduct()],
+    }));
   };
 
   const setSaleType = (line, asJob) => {
     const key = line._key;
     const next = otherSide.current[key] || (asJob ? emptyJob() : emptyProduct());
-    otherSide.current[key] = line;
+    if (!line.ask) otherSide.current[key] = line;
     if (line.productId && line.name) unsaved.current?.mark();
     setFormData((prev) => ({
       ...prev,
@@ -451,6 +467,10 @@ const OrderForm = () => {
     e.preventDefault();
     if (deleting || clearingPayment) return;
     if (!requireCustomer(formData)) return;
+    if (formData.products.some((p) => p.ask)) {
+      toast.error('Choose Print job or Direct sale for the item');
+      return;
+    }
     const catalogLines = formData.products.filter((p) => !isJobLine(p));
     if (catalogLines.length && !catalog.length) {
       toast.error('Add a product to the catalog first');
@@ -462,7 +482,7 @@ const OrderForm = () => {
       return;
     }
     if (!catalogLines.every(lineHasCatalogProduct)) {
-      toast.error('Select a catalog product on every line (typed names are not allowed)');
+      toast.error('Select the product on every direct sale item');
       return;
     }
     if (isEdit && !orderId) {
@@ -661,7 +681,7 @@ const OrderForm = () => {
   }
 
   return (
-    <GuardedPage ref={unsaved} className="max-w-4xl mx-auto space-y-3 pb-6" data-testid="order-form">
+    <GuardedPage ref={unsaved} className="max-w-6xl mx-auto space-y-4 pb-6" data-testid="order-form">
       <div className="erp-page-banner erp-page-banner--shell overflow-hidden">
         <div className="h-1.5" style={{ backgroundColor: accent }} />
         <div className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -700,11 +720,12 @@ const OrderForm = () => {
         </div>
       </div>
 
-      <form id="order-form-el" onSubmit={handleSubmit} className="space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <Card className="border-orange-100/80 shadow-sm rounded-2xl">
-            <CardHeader className="py-2.5"><CardTitle className="text-base">Customer</CardTitle></CardHeader>
-            <CardContent className="pt-0">
+      <form id="order-form-el" onSubmit={handleSubmit} className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-4">
+          <Card className={PANEL}>
+            <CardHeader className="px-4 pb-3 pt-4"><CardTitle className="text-base">1. Customer and delivery</CardTitle></CardHeader>
+            <CardContent className="grid gap-x-6 gap-y-4 px-4 pb-4 md:grid-cols-2">
+              <div className="min-w-0">
               <CustomerPicker
                 customers={customers}
                 customerId={formData.customerId}
@@ -755,13 +776,50 @@ const OrderForm = () => {
                   </div>
                 </div>
               )}
-            </CardContent>
-          </Card>
-
-          <Card className="border-orange-100/80 shadow-sm rounded-2xl">
-            <CardHeader className="py-2.5"><CardTitle className="text-base">Order Details</CardTitle></CardHeader>
-            <CardContent className="pt-0 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              </div>
+              <div className="grid min-w-0 content-start gap-3 sm:grid-cols-2">
+                <div>
+                  <Label className="text-xs">Delivery Date *</Label>
+                  <Input
+                    type="date"
+                    value={formData.deliveryDate}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, deliveryDate: e.target.value }))}
+                    required
+                    data-testid="delivery-date-input"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Status</Label>
+                  <Select
+                    value={normalizeOrderStatus(formData.status) || ORDER_STATUS.RECEIVED}
+                    onValueChange={(value) => setFormData((prev) => ({ ...prev, status: value }))}
+                  >
+                    <SelectTrigger data-testid="status-select"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {ORDER_STATUS_OPTIONS.map((status) => {
+                        const gate = canManuallyDeliver({
+                          ...formData,
+                          invoiceId: linkedInvoiceId,
+                          products: formData.products,
+                        }, catalog);
+                        const deliverChoice = status === ORDER_STATUS.DELIVERED;
+                        const blocked = deliverChoice && !gate.ok;
+                        const label = !blocked
+                          ? status
+                          : (gate.message === STOCK_REQUIRED_MESSAGE ? 'Delivered (purchase required)' : 'Delivered (invoice required)');
+                        return (
+                        <SelectItem
+                          key={status}
+                          value={status}
+                          disabled={blocked}
+                        >
+                          {label}
+                        </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <div>
                   <Label className="text-xs">Assigned Designer</Label>
                   <Select
@@ -796,50 +854,7 @@ const OrderForm = () => {
                     + Add designer
                   </Button>
                 </div>
-                <div>
-                  <Label className="text-xs">Delivery Date *</Label>
-                  <Input
-                    type="date"
-                    value={formData.deliveryDate}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, deliveryDate: e.target.value }))}
-                    required
-                    data-testid="delivery-date-input"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <Label className="text-xs">Status</Label>
-                  <Select
-                    value={normalizeOrderStatus(formData.status) || ORDER_STATUS.RECEIVED}
-                    onValueChange={(value) => setFormData((prev) => ({ ...prev, status: value }))}
-                  >
-                    <SelectTrigger data-testid="status-select"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {ORDER_STATUS_OPTIONS.map((status) => {
-                        const gate = canManuallyDeliver({
-                          ...formData,
-                          invoiceId: linkedInvoiceId,
-                          products: formData.products,
-                        }, catalog);
-                        const deliverChoice = status === ORDER_STATUS.DELIVERED;
-                        const blocked = deliverChoice && !gate.ok;
-                        const label = !blocked
-                          ? status
-                          : (gate.message === STOCK_REQUIRED_MESSAGE ? 'Delivered (purchase required)' : 'Delivered (invoice required)');
-                        return (
-                        <SelectItem
-                          key={status}
-                          value={status}
-                          disabled={blocked}
-                        >
-                          {label}
-                        </SelectItem>
-                        );
-                      })}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div>
+              <div className="sm:col-span-2">
                 <Label className="text-xs">Remarks</Label>
                 <Textarea
                   value={formData.remarks}
@@ -848,234 +863,106 @@ const OrderForm = () => {
                   data-testid="remarks-input"
                 />
               </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className={PANEL}>
+            <CardHeader className="px-4 pb-3 pt-4">
+              <CardTitle className="text-base">2. Print jobs and items</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 px-4 pb-4">
+              {!catalog.length && (
+                <div className="rounded-xl border border-dashed border-orange-300 bg-orange-50/60 p-4 text-center space-y-2">
+                  <p className="text-sm text-gray-700">The product list is empty. Add a product first, then book the order.</p>
+                  <Button type="button" size="sm" style={{ backgroundColor: accent }} className="text-white" onClick={() => goAddProduct()}>
+                    <PackagePlus className="h-4 w-4 mr-1.5" />
+                    Add new product
+                  </Button>
+                </div>
+              )}
+              {formData.products.map((product, index) => {
+                const job = isJobLine(product);
+                const many = formData.products.length > 1;
+                return (
+                  <section key={product._key} className="rounded-xl border border-stone-300 bg-[#FCFBF9]" data-testid={`product-${index}`}>
+                    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-t-xl border-b border-stone-300 bg-stone-200/60 px-2.5 py-1">
+                      <h3 className="text-sm font-bold text-gray-900">{product.ask ? 'What is the customer ordering?' : `Item ${index + 1}`}</h3>
+                      {!product.ask && <SaleTypeSwitch job={job} onChange={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />}
+                      {many && (
+                        <Button type="button" variant="ghost" size="icon" className="ml-auto h-8 w-8" aria-label={`Remove item ${index + 1}`} onClick={() => removeProduct(index)}>
+                          <Trash2 className="h-4 w-4 text-red-600" />
+                        </Button>
+                      )}
+                    </header>
+                    <div className="p-2">
+                      {product.ask && <SaleTypeQuestion onChoose={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />}
+                      {job && (
+                        <JobCostingEditor
+                          job={product}
+                          onChange={(next) => changeJob(index, next)}
+                          catalog={catalog}
+                          vendors={vendors}
+                          onVendorAdded={(vendor) => setVendors((prev) => [vendor, ...prev])}
+                          onProductAdded={addToCatalog}
+                          setup={materialSetup}
+                          testId={`job-${index}`}
+                        />
+                      )}
+                      {!job && !product.ask && (
+                        <DirectSaleItem
+                          line={product}
+                          index={index}
+                          service={isServiceLine(product, catalog)}
+                          catalog={catalog}
+                          value={catalogValueFor(product) || ''}
+                          picked={catalog.find((x) => String(x.id) === String(product.productId || catalogValueFor(product)))}
+                          amount={lineAmount(product)}
+                          onPick={(p) => pickProduct(index, p)}
+                          onVariation={(picked, variation) => applyVariation(index, picked, variation)}
+                          onAddNew={(name) => goAddProduct(index, name)}
+                          onChange={(field, value) => handleProductChange(index, field, value)}
+                          onPatch={(patch) => changeJob(index, { ...product, ...patch })}
+                          onAmount={(value) => changeLineAmount(index, value)}
+                        />
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+              {!formData.products.some((p) => p.ask) && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {SALE_TYPES.map(({ job, id, icon: Icon, title }) => (
+                    <Button key={id} type="button" variant="outline" className="h-11 border-dashed border-orange-300 text-[#a73206] hover:bg-orange-50 hover:text-[#a73206]" onClick={() => addItem(job)} data-testid={`add-${id}-button`}>
+                      <Plus className="mr-1 h-4 w-4" /><Icon className="mr-2 h-4 w-4" />Add {job ? 'another print job' : 'a direct sale'}
+                    </Button>
+                  ))}
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
 
-        <Card className="border-orange-100/80 shadow-sm rounded-2xl">
-          <CardHeader className="py-3 flex flex-row items-center justify-between gap-2 space-y-0">
-            <CardTitle className="text-base">Products / Items</CardTitle>
-            <Button type="button" size="sm" variant="outline" onClick={goAddProduct} data-testid="goto-add-product">
-              <PackagePlus className="h-4 w-4 mr-1.5" />
-              Add New Product
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-3 pt-0">
-            {!catalog.length && (
-              <div className="rounded-xl border border-dashed border-orange-300 bg-orange-50/60 p-4 text-center space-y-2">
-                <p className="text-sm text-gray-700">The catalog is empty — add a product first, then book the order.</p>
-                <Button type="button" size="sm" style={{ backgroundColor: accent }} className="text-white" onClick={goAddProduct}>
-                  <PackagePlus className="h-4 w-4 mr-1.5" />
-                  Add New Product
-                </Button>
+        <aside className="min-w-0 space-y-3 lg:sticky lg:top-20">
+          <Card className={PANEL}>
+            <CardHeader className="px-4 pb-2 pt-4"><CardTitle className="text-base">3. Bill and payment</CardTitle></CardHeader>
+            <CardContent className="space-y-3 px-4 pb-4 text-sm">
+              <ul className="space-y-2" data-testid="order-summary">
+                {formData.products.map((line, index) => (
+                  <li key={line._key} className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 break-words text-gray-700">{index + 1}. {itemTitle(line)}</span>
+                    <span className="shrink-0">{formatCurrency(lineAmount(line))}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex items-baseline justify-between border-t border-gray-200 pt-3">
+                <span className="font-semibold">Order total</span>
+                <strong className="text-xl" style={{ color: accent }} data-testid="order-total">{formatCurrency(calculateTotal())}</strong>
               </div>
-            )}
-            {formData.products.map((product, index) => {
-              if (isJobLine(product)) {
-                return (
-                  <div key={product._key} className="rounded-xl border border-orange-200 bg-white p-3 space-y-2 shadow-sm" data-testid={`product-${index}`}>
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Item {index + 1} · Custom job</p>
-                      {formData.products.length > 1 && (
-                        <Button type="button" variant="ghost" size="icon" aria-label="Remove item" onClick={() => removeProduct(index)}>
-                          <Trash2 className="h-4 w-4 text-red-600" />
-                        </Button>
-                      )}
-                    </div>
-                    <SaleTypeSwitch job onChange={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />
-                    <JobCostingEditor
-                      job={product}
-                      onChange={(job) => changeJob(index, job)}
-                      catalog={catalog}
-                      vendors={vendors}
-                      onVendorAdded={(vendor) => setVendors((prev) => [vendor, ...prev])}
-                      setup={materialSetup}
-                      testId={`job-${index}`}
-                    />
-                  </div>
-                );
-              }
-              const service = isServiceLine(product, catalog);
-              return (
-              <div key={product._key} className="rounded-xl border border-gray-100 bg-white p-3 space-y-2 shadow-sm" data-testid={`product-${index}`}>
-                <div className="flex items-center justify-between">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                    Item {index + 1}{service ? ' · Service' : ''}
-                  </p>
-                  {formData.products.length > 1 && (
-                    <Button type="button" variant="ghost" size="icon" onClick={() => removeProduct(index)}>
-                      <Trash2 className="h-4 w-4 text-red-600" />
-                    </Button>
-                  )}
-                </div>
-                <SaleTypeSwitch job={false} onChange={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />
-                {service ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div className="sm:col-span-2">
-                      <ProductPicker
-                        catalog={catalog}
-                        value={catalogValueFor(product) || ''}
-                        selectedName={product.name}
-                        onSelect={(p) => pickProduct(index, p)}
-                        label="Service * (type to search)"
-                        placeholder="Type any word to find service…"
-                        testId={`product-select-${index}`}
-                        required
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <Label className="text-xs">Description *</Label>
-                      <Textarea
-                        className="bg-white min-h-[72px]"
-                        value={product.description || product.notes || ''}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setFormData((prev) => ({
-                            ...prev,
-                            products: prev.products.map((p, i) => (
-                              i === index ? { ...p, description: v, notes: v } : p
-                            )),
-                          }));
-                        }}
-                        placeholder="Service details…"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <Label className="text-xs">Service Charges *</Label>
-                      <Input
-                        className="bg-white h-9"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={product.rate}
-                        onChange={(e) => handleProductChange(index, 'rate', parseFloat(e.target.value) || 0)}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <Label className="text-xs">Amount</Label>
-                      <Input className="bg-orange-50 h-9 font-semibold" value={formatCurrency(Number(product.rate) || 0)} disabled />
-                    </div>
-                  </div>
-                ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
-                  <div className="col-span-2 sm:col-span-3">
-                    <ProductPicker
-                      catalog={catalog}
-                      value={catalogValueFor(product) || ''}
-                      selectedName={product.name}
-                      onSelect={(p) => pickProduct(index, p)}
-                      onAddNew={(name) => goAddProduct(index, name)}
-                      allowCreate
-                      label="Product or service * (type to search)"
-                      placeholder="Type any word to find it…"
-                      testId={`product-select-${index}`}
-                      required
-                    />
-                    {(() => {
-                      const picked = catalog.find((x) => String(x.id) === String(product.productId || catalogValueFor(product)));
-                      const vars = Array.isArray(picked?.variations) ? picked.variations : [];
-                      if (!vars.length) return null;
-                      return (
-                        <select
-                          className="mt-1 h-9 w-full rounded-md border px-2 text-sm"
-                          value={product.variationId || ''}
-                          onChange={(e) => applyVariation(index, picked, vars.find((v) => String(v.id) === e.target.value) || null)}
-                        >
-                          <option value="">Select variation</option>
-                          {vars.map((v) => (
-                            <option key={v.id} value={v.id}>
-                              {v.name || [v.size, v.color, v.material].filter(Boolean).join(' / ') || v.sku}
-                              {v.price ? ` · Rs ${v.price}` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      );
-                    })()}
-                    {!lineHasCatalogProduct(product) && (
-                      <p className="text-[11px] text-red-600 mt-1">Product selection is required</p>
-                    )}
-                  </div>
-                  <div>
-                    <Label className="text-xs">Qty *</Label>
-                    <Input
-                      className="bg-white h-9"
-                      type="number"
-                      min="1"
-                      value={product.quantity}
-                      onChange={(e) => handleProductChange(index, 'quantity', parseInt(e.target.value, 10) || 1)}
-                      required
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Rate *</Label>
-                    <Input
-                      className="bg-white h-9"
-                      type="number"
-                      min="0"
-                      step="any"
-                      value={product.rate}
-                      onChange={(e) => handleProductChange(index, 'rate', parseFloat(e.target.value) || 0)}
-                      required
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs" htmlFor={`line-total-${product._key}`}>Item Total</Label>
-                    <Input
-                      id={`line-total-${product._key}`}
-                      className="bg-orange-50 h-9 font-semibold"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={product.amountInput ?? lineAmount(product)}
-                      onChange={(e) => changeLineAmount(index, e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Size</Label>
-                    <Input className="bg-white h-9" value={product.size} onChange={(e) => handleProductChange(index, 'size', e.target.value)} />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Material</Label>
-                    <Input className="bg-white h-9" value={product.material} onChange={(e) => handleProductChange(index, 'material', e.target.value)} />
-                  </div>
-                  <div className="col-span-2 sm:col-span-4">
-                    <Label className="text-xs">Notes</Label>
-                    <Input className="bg-white h-9" value={product.notes} onChange={(e) => handleProductChange(index, 'notes', e.target.value)} />
-                  </div>
-                </div>
-                )}
-              </div>
-              );
-            })}
-
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full border-dashed border-orange-300 text-orange-700 hover:bg-orange-50"
-              onClick={addProduct}
-              data-testid="add-product-button"
-            >
-              <Plus className="h-4 w-4 mr-2" />
-              Add more items
-            </Button>
-          </CardContent>
-        </Card>
-
-        <Card className="border-orange-200 shadow-sm rounded-2xl overflow-hidden">
-          <div className="h-1" style={{ backgroundColor: accent }} />
-          <CardHeader className="py-2.5"><CardTitle className="text-base">Payment summary</CardTitle></CardHeader>
-          <CardContent className="pt-0 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="rounded-xl p-3 bg-[#FFF6ED] border border-orange-100">
-                <p className="text-[10px] uppercase tracking-wide text-gray-500">Order Total</p>
-                <p className="font-bold text-xl" style={{ color: accent }}>{formatCurrency(calculateTotal())}</p>
-              </div>
-              <div>
-                <Label className="text-xs">{isEdit ? 'Received' : 'Received at booking'}</Label>
+              <div className="flex items-start justify-between gap-3">
+                <Label htmlFor="advance-payment" className="pt-2.5 text-sm font-normal">{isEdit ? 'Received' : 'Received now'}</Label>
                 {isEdit ? (
-                  <div className="space-y-2">
+                  <div className="space-y-2 text-right">
                     <p className="font-bold text-xl text-emerald-700" data-testid="advance-received">{formatCurrency(formData.advancePayment)}</p>
                     {savedMoney.balance > 0 && !/cancel/i.test(originalStatus) && (
                       <Button type="button" size="sm" variant="outline" className="text-emerald-700 border-emerald-200" onClick={() => setReceiveOpen(true)} data-testid="receive-payment-button">
@@ -1083,41 +970,41 @@ const OrderForm = () => {
                       </Button>
                     )}
                   </div>
-                ) : <Input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={formData.advancePayment}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, advancePayment: parseFloat(e.target.value) || 0 }))}
-                  data-testid="advance-payment-input"
-                />}
+                ) : (
+                  <Input
+                    id="advance-payment"
+                    className="h-10 w-32 bg-white text-right"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formData.advancePayment}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, advancePayment: parseFloat(e.target.value) || 0 }))}
+                    data-testid="advance-payment-input"
+                  />
+                )}
               </div>
-              <div className="rounded-xl p-3 bg-gray-50 border border-gray-100">
-                <p className="text-[10px] uppercase tracking-wide text-gray-500">Balance Due</p>
-                <p className="font-bold text-xl text-gray-900">{formatCurrency(calculateBalance())}</p>
+              {Number(applyCredit) > 0 && (
+                <div className="flex justify-between"><span>From advance balance</span><span>{formatCurrency(applyCredit)}</span></div>
+              )}
+              <div className="flex items-baseline justify-between border-t border-gray-200 pt-3">
+                <span className="font-semibold">Balance due</span>
+                <strong className="text-lg text-gray-900">{formatCurrency(calculateBalance())}</strong>
               </div>
-            </div>
-            <p className="text-xs text-gray-500">
+              <Button type="submit" style={{ backgroundColor: accent }} className="h-11 w-full text-white" disabled={loading || deleting}>
+                <Save className="h-4 w-4 mr-2" />
+                {loading ? 'Saving…' : (isEdit ? 'Update Order' : 'Create Order')}
+              </Button>
+              <Button type="button" variant="outline" className="w-full" onClick={() => navigate('/orders')} data-testid="cancel-button">
+                Cancel
+              </Button>
+              <p className="text-xs text-gray-600">
               {isEdit
                 ? 'The same payment shows on the order and its invoice. To fix a wrong payment, an admin cancels it on the Payments page and enters it again.'
                 : 'This payment is saved in Payments and moves to the invoice when it is made.'}
-            </p>
-          </CardContent>
-        </Card>
-
-        <div className="flex items-center gap-3 flex-wrap">
-          <Button
-            type="submit"
-            style={{ backgroundColor: accent }}
-            className="text-white"
-            disabled={loading || deleting}
-          >
-            <Save className="h-4 w-4 mr-2" />
-            {loading ? 'Saving…' : (isEdit ? 'Update Order' : 'Create Order')}
-          </Button>
-          <Button type="button" variant="outline" onClick={() => navigate('/orders')} data-testid="cancel-button">
-            Cancel
-          </Button>
+              </p>
+            </CardContent>
+          </Card>
+          <div className="space-y-3">
           {isEdit && posSale && originalAdvance > 0 && (
             <Button
               type="button"
@@ -1129,7 +1016,7 @@ const OrderForm = () => {
             </Button>
           )}
           {isEdit && (
-            <div className="ml-auto">
+            <div>
               <Button
                 type="button"
                 variant="destructive"
@@ -1142,7 +1029,8 @@ const OrderForm = () => {
               {deleteLocked && <p className="mt-1 text-xs text-gray-600">Delivered and completed orders are locked.</p>}
             </div>
           )}
-        </div>
+          </div>
+        </aside>
       </form>
 
       <ReceivePaymentDialog
@@ -1238,7 +1126,7 @@ const OrderForm = () => {
         initialName={quickProduct.name}
         onOpenChange={(open) => setQuickProduct((q) => ({ ...q, open }))}
         onCreated={(created) => {
-          setCatalog((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+          addToCatalog(created);
           if (quickProduct.index >= 0) pickProduct(quickProduct.index, created);
         }}
       />

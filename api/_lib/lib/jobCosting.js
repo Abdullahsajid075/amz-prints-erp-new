@@ -4,7 +4,11 @@
  *
  * A line with `costing` is a custom job. `taken` on a material is the number of
  * sheets already cut from stock; only this file changes it. Stock is kept in packs,
- * so 20 sheets out of a pack of 100 take 0.2 from on-hand.
+ * so 20 sheets out of a pack of 100 take 0.2 from on-hand. A row with unit 'own' is
+ * counted the way the product is stocked and priced (packs, pieces, sq ft): `sheets` is
+ * then that count, with one "sheet" to the pack.
+ *
+ * version 2 rows hold the amounts for the whole job. Older rows are per piece of the line quantity.
  *
  * frontend/src/utils/jobCosting.js holds the same sums for the screen; the test compares them.
  */
@@ -23,14 +27,17 @@ const packs = (value) => Number(num(value).toFixed(6));
 const text = (value, max = 200) => String(value ?? '').trim().slice(0, max);
 const badRequest = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 
+const isOwnUnit = (material) => material.unit === 'own';
+
 function sheetsFor(material, quantity) {
-  return Math.ceil(positive(material.sheetsPerPiece) * positive(quantity) + positive(material.extraSheets) - EPS);
+  const total = positive(material.sheetsPerPiece) * positive(quantity) + positive(material.extraSheets);
+  return isOwnUnit(material) ? Number(total.toFixed(3)) : Math.ceil(total - EPS);
 }
 
-function basisCount(basis, quantity, sheets) {
-  if (basis === 'piece') return positive(quantity);
-  if (basis === 'sheet') return sheets;
-  return 1;
+function serviceCount(service, quantity, sheets) {
+  if (service.basis === 'piece') return positive(quantity);
+  if (service.basis === 'sheet') return sheets;
+  return service.quantity == null || service.quantity === '' ? 1 : positive(service.quantity);
 }
 
 function isJobLine(line) {
@@ -47,14 +54,19 @@ function eachMaterial(products) {
   return jobLines(products).flatMap((line) => asArray(line.costing.materials));
 }
 
-function cleanCosting(raw, quantity, jobName) {
+function cleanCosting(raw, lineQuantity, jobName) {
+  const version = num(raw.version) === 2 ? 2 : 1;
+  const quantity = version === 2 ? 1 : lineQuantity;
   const materials = asArray(raw.materials).filter((m) => m && m.productId).slice(0, 50).map((m) => {
-    const sheetsPerPack = num(m.sheetsPerPack);
+    const own = isOwnUnit(m);
+    const sheetsPerPack = own ? 1 : num(m.sheetsPerPack);
     if (!(sheetsPerPack > 0)) throw badRequest(`${jobName}: enter how many sheets are in one pack of ${text(m.name) || 'the material'}.`);
     const row = {
       productId: text(m.productId),
       variationId: text(m.variationId),
       name: text(m.name),
+      ...(own ? { unit: 'own', unitLabel: text(m.unitLabel, 40) } : {}),
+      ...(m.stocked === false ? { stocked: false } : {}),
       sheetsPerPack,
       sheetsPerPiece: positive(m.sheetsPerPiece),
       extraSheets: positive(m.extraSheets),
@@ -70,11 +82,13 @@ function cleanCosting(raw, quantity, jobName) {
     const basis = BASES.includes(s.basis) ? s.basis : 'job';
     const outside = s.outside === true;
     if (outside && !text(s.vendorId)) throw badRequest(`${jobName}: select the vendor who does ${text(s.name)}.`);
-    const count = basisCount(basis, quantity, sheets);
+    const count = serviceCount({ ...s, basis }, quantity, sheets);
     const vendorRate = outside ? positive(s.vendorRate) : 0;
     return {
+      ...(text(s.productId) ? { productId: text(s.productId) } : {}),
       name: text(s.name),
       basis,
+      ...(basis === 'job' ? { quantity: count } : {}),
       rate: positive(s.rate),
       outside,
       vendorId: outside ? text(s.vendorId) : '',
@@ -84,6 +98,7 @@ function cleanCosting(raw, quantity, jobName) {
     };
   });
   return {
+    ...(version === 2 ? { version } : {}),
     materials,
     services,
     finalPrice: raw.finalPrice == null || raw.finalPrice === '' ? null : positive(raw.finalPrice),
@@ -94,7 +109,7 @@ function cleanCosting(raw, quantity, jobName) {
 function prepareJobLines(products, savedProducts = []) {
   const lines = asArray(products).map((line) => {
     if (!isJobLine(line)) return line;
-    const name = text(line.name);
+    const name = text(line.name, 300);
     if (!name) throw badRequest('Write the note the customer will see on the custom job.');
     return { ...line, name, costing: cleanCosting(line.costing, line.quantity, name) };
   });
@@ -117,7 +132,8 @@ function shareTaken(products, available) {
   const left = new Map(available);
   eachMaterial(products).forEach((m) => {
     const have = left.get(materialKey(m)) || 0;
-    m.taken = Math.min(m.sheets, Math.floor(have * m.sheetsPerPack + 1e-4));
+    const usable = isOwnUnit(m) ? packs(have) : Math.floor(have * m.sheetsPerPack + 1e-4);
+    m.taken = Math.max(0, Math.min(m.sheets, usable));
     left.set(materialKey(m), have - m.taken / m.sheetsPerPack);
   });
 }
@@ -144,7 +160,7 @@ function jobShortages(order, catalog = []) {
       shortages.push({
         name: material.name || row.name || 'Material',
         required: sheets,
-        available: Math.floor(have * num(material.sheetsPerPack, 1) + 1e-4),
+        available: isOwnUnit(material) ? have : Math.floor(have * num(material.sheetsPerPack, 1) + 1e-4),
       });
     }
   });
