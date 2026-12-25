@@ -1,15 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { Switch } from '@/components/ui/switch';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { productsAPI, settingsAPI } from '@/services/api';
 import { formatCurrency } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
@@ -17,15 +13,16 @@ import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import { clearGasCache } from '@/services/gasClient';
-import { productImageSrc, productImagesList, productMediaKind, MAX_PRODUCT_IMAGES } from '@/utils/productImage';
+import { productImageSrc, productImagesList, productMediaKind } from '@/utils/productImage';
 import {
-  Plus, Search, Edit, Trash2, Package, X, Save, Wrench, Boxes, Globe, RefreshCw, EyeOff,
+  Plus, Search, Edit, Trash2, Package, Wrench, Boxes, Globe, RefreshCw, EyeOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DEFAULT_PRODUCT_CATEGORIES, DEFAULT_PRODUCT_MATERIALS, mergeInventorySettings } from '@/utils/moduleSettings';
 import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
 import useInventoryMode from '@/hooks/useInventoryMode';
-import OffsetPricingEditor from './OffsetPricingEditor';
+import { groupsForSave, groupsProblem } from '@/utils/productOptions';
+import ProductForm from './ProductForm';
 
 const PRODUCT_SORT_OPTS = [
   { value: 'name', label: 'Name' },
@@ -37,18 +34,6 @@ const PRODUCT_SORT_OPTS = [
 const PRODUCT_CATEGORIES = DEFAULT_PRODUCT_CATEGORIES;
 const MATERIALS = DEFAULT_PRODUCT_MATERIALS;
 
-const emptyVariation = () => ({
-  id: `var_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-  name: '',
-  size: '',
-  color: '',
-  material: '',
-  price: '',
-  sku: '',
-  stock: '',
-  image: '',
-});
-
 const emptyProduct = {
   name: '',
   category: '',
@@ -57,6 +42,7 @@ const emptyProduct = {
   fullDescription: '',
   basePrice: 0,
   salePrice: '',
+  costPrice: '',
   unit: 'per piece',
   material: '',
   size: '',
@@ -69,7 +55,7 @@ const emptyProduct = {
   active: true,
   showOnWebsite: true,
   showOnTop: false,
-  variations: [],
+  optionGroups: [],
 };
 
 function isCatalogReady(product) {
@@ -80,6 +66,9 @@ function isCatalogReady(product) {
     .trim();
   return imgs.length > 0 && desc.length >= 3;
 }
+
+/** The price with the first variation, or the plain price when there are none. */
+const shownPrice = (product) => Number(product.effectivePrice ?? product.basePrice ?? product.rate) || 0;
 
 const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -148,8 +137,8 @@ const Products = () => {
 
   const sorted = useMemo(() => sortBy(filteredProducts, sort, {
     name: (p) => p.name || '',
-    basePrice: (p) => Number(p.basePrice ?? p.rate ?? 0) || 0,
-    rate: (p) => Number(p.basePrice ?? p.rate ?? 0) || 0,
+    basePrice: (p) => shownPrice(p),
+    rate: shownPrice,
     stock: (p) => Number(p.stock ?? 0) || 0,
     category: (p) => p.category || '',
   }), [filteredProducts, sort]);
@@ -171,24 +160,12 @@ const Products = () => {
 
   const openEditDialog = (product) => {
     setEditingProduct(product);
-    const variations = Array.isArray(product.variations)
-      ? product.variations.map((v, i) => ({
-          id: v.id || `var_${i + 1}`,
-          name: v.name || '',
-          size: v.size || '',
-          color: v.color || '',
-          material: v.material || '',
-          price: v.price != null && v.price !== '' ? String(v.price) : '',
-          sku: v.sku || '',
-          stock: v.stock != null && v.stock !== '' ? String(v.stock) : '',
-          image: v.image || '',
-        }))
-      : [];
     setFormData({
       ...emptyProduct,
       ...product,
       basePrice: product.basePrice ?? product.rate ?? 0,
       salePrice: product.salePrice > 0 ? product.salePrice : '',
+      costPrice: product.costPrice > 0 ? product.costPrice : '',
       productType: product.productType || 'Product',
       description: product.description || '',
       fullDescription: product.fullDescription || '',
@@ -199,34 +176,23 @@ const Products = () => {
       image: productImageSrc(product),
       showOnWebsite: isCatalogReady(product) && product.showOnWebsite !== false,
       showOnTop: !!product.showOnTop,
-      variations,
+      optionGroups: product.optionGroups || [],
     });
     setDialogOpen(true);
   };
 
   const handleSave = async (e) => {
     e.preventDefault();
+    const problem = groupsProblem(formData.optionGroups);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
     setSaving(true);
     try {
       const service = String(formData.productType || '').toLowerCase() === 'service';
-      const variations = (formData.variations || [])
-        .map((v, i) => ({
-          id: v.id || `var_${i + 1}`,
-          name: String(v.name || [v.size, v.color, v.material].filter(Boolean).join(' / ')).trim(),
-          size: String(v.size || '').trim(),
-          color: String(v.color || '').trim(),
-          material: String(v.material || '').trim(),
-          price: v.price === '' || v.price == null ? null : Number(v.price),
-          sku: String(v.sku || '').trim(),
-          stock: (() => {
-            if (allowManualStock) return Math.max(0, Number(v.stock) || 0);
-            const existingVar = (editingProduct?.variations || []).find((x) => String(x.id) === String(v.id));
-            if (existingVar) return Math.max(0, Number(existingVar.stock) || 0);
-            return 0;
-          })(),
-          image: String(v.image || '').trim(),
-        }))
-        .filter((v) => v.name || v.size || v.color || v.sku);
+      const optionGroups = groupsForSave(formData.optionGroups);
+      const costPrice = Math.max(0, Number(formData.costPrice) || 0);
       const salePrice = Number(formData.salePrice) > 0 ? Number(formData.salePrice) : 0;
       const links = [...new Set((formData.mediaLinks || []).map((link) => link.trim()).filter(Boolean))];
       const validLink = (link) => {
@@ -276,7 +242,8 @@ const Products = () => {
             status: formData.active === false ? 'Inactive' : 'Active',
             showOnWebsite,
             showOnTop: showOnWebsite && !!formData.showOnTop,
-            variations,
+            optionGroups,
+            costPrice,
             offsetPricing: null,
           }
         : {
@@ -302,7 +269,8 @@ const Products = () => {
             status: formData.active === false ? 'Inactive' : 'Active',
             showOnWebsite,
             showOnTop: showOnWebsite && !!formData.showOnTop,
-            variations,
+            optionGroups,
+            costPrice,
             offsetPricing: formData.offsetPricing || null,
           };
       const save = (body) => (editingProduct
@@ -356,7 +324,8 @@ const Products = () => {
         active: product.active !== false,
         showOnWebsite: !!visible,
         showOnTop: visible ? !!product.showOnTop : false,
-        variations: product.variations || [],
+        optionGroups: product.optionGroups || [],
+        offsetPricing: product.offsetPricing || null,
         trackInventory: product.trackInventory,
       });
       try { await productsAPI.publishWebsite(); } catch { /* listing refresh is enough */ }
@@ -389,7 +358,7 @@ const Products = () => {
         actions={(
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" className="h-9 rounded-xl">
-              <Link to="/warehouse/inventory/settings">Categories, materials & variations</Link>
+              <Link to="/warehouse/inventory/settings">Categories & materials</Link>
             </Button>
             <Button
               variant="outline"
@@ -494,6 +463,8 @@ const Products = () => {
                 const tracking = tracksInventory(product);
                 const imgs = productImagesList(product);
                 const img = productImageSrc(product);
+                const price = shownPrice(product);
+                const regular = Number(product.regularPrice ?? product.basePrice ?? product.rate) || 0;
                 return (
                   <div
                     key={product.id}
@@ -565,17 +536,14 @@ const Products = () => {
                           </Badge>
                         ) : null}
                       </div>
-                      {Number(product.salePrice) > 0 ? (
-                        <p className="text-base font-bold" style={{ color: '#c84208' }}>
-                          <span className="text-gray-400 text-xs font-medium line-through mr-1.5">
-                            {formatCurrency(product.basePrice ?? product.rate ?? 0)}
-                          </span>
-                          {formatCurrency(product.salePrice)}
-                        </p>
-                      ) : (
-                        <p className="text-base font-bold" style={{ color: '#c84208' }}>
-                          {formatCurrency(product.basePrice ?? product.rate ?? 0)}
-                        </p>
+                      <p className="text-base font-bold" style={{ color: '#c84208' }}>
+                        {regular > price && (
+                          <span className="mr-1.5 text-xs font-medium text-gray-500 line-through">{formatCurrency(regular)}</span>
+                        )}
+                        {formatCurrency(price)}
+                      </p>
+                      {(product.optionGroups || []).length > 0 && (
+                        <p className="truncate text-[11px] text-gray-600">{product.optionGroups.map((group) => `${group.name} (${group.choices.length})`).join(', ')}</p>
                       )}
                       {tracking ? (
                         <p
@@ -601,468 +569,25 @@ const Products = () => {
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="w-[calc(100%_-_2rem)] max-w-4xl max-h-[90dvh] overflow-y-auto" data-testid="product-dialog">
+        <DialogContent className="w-[calc(100%_-_1rem)] max-w-4xl max-h-[94dvh] overflow-y-auto bg-stone-100 sm:w-[calc(100%_-_2rem)]" data-testid="product-dialog">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold" style={{ color: '#24211e' }}>
               {editingProduct ? (isService ? 'Edit Service' : 'Edit Product') : (isService ? 'Add Service' : 'Add Product')}
             </DialogTitle>
-            <DialogDescription>
-              {isService
-                ? 'Service: description + charges. No inventory quantity.'
-                : 'Product photo + tracking. Quantity updates when a purchase is received.'}
-            </DialogDescription>
+            <DialogDescription>Prices, variations, stock and what the website shows.</DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleSave} className="space-y-3 mt-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="name">{isService ? 'Service name *' : 'Product name *'}</Label>
-              <Input
-                id="name"
-                className="h-14 w-full !text-2xl font-bold"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                required
-                data-testid="product-name-input"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Product media links</Label>
-              <p className="text-xs text-gray-600">Add up to 8 public image or video links. Saving a link replaces previously uploaded photos.</p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {Array.from({ length: MAX_PRODUCT_IMAGES }, (_, index) => (
-                  <Input
-                    key={index}
-                    aria-label={`Media link ${index + 1}`}
-                    type="url"
-                    placeholder={`Media link ${index + 1}`}
-                    value={formData.mediaLinks?.[index] || ''}
-                    onChange={(event) => {
-                      const links = [...(formData.mediaLinks || [])];
-                      links[index] = event.target.value;
-                      setFormData((previous) => ({ ...previous, mediaLinks: links }));
-                    }}
-                  />
-                ))}
-              </div>
-              {productImagesList(editingProduct).map((src, index) =>
-                productMediaKind(src) === 'video' ? (
-                  <video key={src} controls preload="none" src={src} className="max-h-40" />
-                ) : productMediaKind(src) === 'link' ? (
-                  <a key={src} href={src} target="_blank" rel="noopener noreferrer" className="block underline">Open media {index + 1}</a>
-                ) : (
-                  <img key={src} src={src} alt={`Product media ${index + 1}`} className="inline-block w-20 h-20 object-cover" referrerPolicy="no-referrer" />
-                )
-              )}
-            </div>
-
-            <div>
-              <Label>Type</Label>
-              <Select
-                value={formData.productType || 'Product'}
-                onValueChange={(v) => setFormData({
-                  ...formData,
-                  productType: v,
-                  category: v === 'Service' ? (formData.category || 'Services') : formData.category,
-                  unit: v === 'Service' ? 'service' : (formData.unit || 'per piece'),
-                  trackInventory: v === 'Service' ? false : (formData.trackInventory !== false),
-                  stock: v === 'Service' ? 0 : formData.stock,
-                })}
-              >
-                <SelectTrigger data-testid="product-type-select"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Product">Product</SelectItem>
-                  <SelectItem value="Service">Service</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-orange-100 bg-[#FFF6ED] px-3 py-2.5">
-              <div>
-                <Label htmlFor="show-on-website" className="text-sm font-semibold">Show on website</Label>
-                <p className="text-[11px] text-gray-500 mt-0.5">
-                  Off = hidden from the website. On only works with media and description. Incomplete items stay hidden.
-                </p>
-              </div>
-              <Switch
-                id="show-on-website"
-                checked={isCatalogReady({ ...formData, images: formData.mediaLinks?.some(Boolean) ? formData.mediaLinks : formData.images }) && formData.showOnWebsite !== false}
-                onCheckedChange={(v) => {
-                  if (v && !isCatalogReady({ ...formData, images: formData.mediaLinks?.some(Boolean) ? formData.mediaLinks : formData.images })) {
-                    toast.error('Add an HD image and description first');
-                    setFormData({ ...formData, showOnWebsite: false, showOnTop: false });
-                    return;
-                  }
-                  setFormData({ ...formData, showOnWebsite: !!v, showOnTop: v ? formData.showOnTop : false });
-                }}
-                data-testid="product-show-website-switch"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-orange-100 bg-[#FFF6ED] px-3 py-2.5">
-              <div>
-                <Label htmlFor="show-on-top" className="text-sm font-semibold">Show on top of website products</Label>
-                <p className="text-[11px] text-gray-500 mt-0.5">Pinned to the top of the Products page listing</p>
-              </div>
-              <Switch
-                id="show-on-top"
-                checked={!!formData.showOnTop}
-                onCheckedChange={(v) => setFormData({ ...formData, showOnTop: !!v })}
-                data-testid="product-show-top-switch"
-              />
-            </div>
-
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Basic information</p>
-
-            {!isService && (
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-                <div>
-                  <Label htmlFor="track-inventory" className="text-sm font-semibold">Track inventory</Label>
-                  <p className="text-[11px] text-gray-500 mt-0.5">
-                    On = POS/delivery consume on-hand. Quantity comes from purchases (Received). Off = sell without stock.
-                  </p>
-                </div>
-                <Switch
-                  id="track-inventory"
-                  checked={formData.trackInventory !== false}
-                  onCheckedChange={(v) => setFormData({ ...formData, trackInventory: !!v })}
-                  data-testid="product-track-inventory-switch"
-                />
-              </div>
-            )}
-
-            {isService ? (
-              <>
-                <div>
-                  <Label htmlFor="description">Short description *</Label>
-                  <Textarea
-                    id="description"
-                    placeholder="What this service includes…"
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    rows={3}
-                    required
-                    data-testid="product-description-input"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="fullDescription">Full description</Label>
-                  <Textarea
-                    id="fullDescription"
-                    placeholder="Detailed service info shown on the website product page…"
-                    value={formData.fullDescription}
-                    onChange={(e) => setFormData({ ...formData, fullDescription: e.target.value })}
-                    rows={5}
-                    data-testid="product-full-description-input"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="basePrice">Service Charges (Rs) *</Label>
-                  <Input
-                    id="basePrice"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={formData.basePrice}
-                    onChange={(e) => setFormData({ ...formData, basePrice: parseFloat(e.target.value) || 0 })}
-                    required
-                    data-testid="product-price-input"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="salePrice">Sale price (Rs)</Label>
-                  <Input
-                    id="salePrice"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="Optional — leave blank for no sale"
-                    value={formData.salePrice}
-                    onChange={(e) => setFormData({ ...formData, salePrice: e.target.value })}
-                    data-testid="product-sale-price-input"
-                  />
-                  <p className="text-[11px] text-gray-500 mt-1">Website shows old price struck through + this sale price.</p>
-                </div>
-              </>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <Label>Category</Label>
-                  <Select value={formData.category || undefined} onValueChange={(v) => setFormData({ ...formData, category: v })}>
-                    <SelectTrigger data-testid="product-category-select"><SelectValue placeholder="Category" /></SelectTrigger>
-                    <SelectContent>
-                      {catalogOptions.categories.map((cat) => <SelectItem key={cat} value={cat}>{cat}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label>Material</Label>
-                  <Select value={formData.material || undefined} onValueChange={(v) => setFormData({ ...formData, material: v })}>
-                    <SelectTrigger><SelectValue placeholder="Material" /></SelectTrigger>
-                    <SelectContent>
-                      {catalogOptions.materials.map((mat) => <SelectItem key={mat} value={mat}>{mat}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label>Base / regular price (Rs) *</Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={formData.basePrice}
-                    onChange={(e) => setFormData({ ...formData, basePrice: parseFloat(e.target.value) || 0 })}
-                    required
-                    data-testid="product-price-input"
-                  />
-                </div>
-                <div>
-                  <Label>Sale price (Rs)</Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="Optional"
-                    value={formData.salePrice}
-                    onChange={(e) => setFormData({ ...formData, salePrice: e.target.value })}
-                    data-testid="product-sale-price-input"
-                  />
-                  <p className="text-[11px] text-gray-500 mt-1">Shown as current price; regular price gets strikethrough.</p>
-                </div>
-                <div>
-                  <Label>Unit</Label>
-                  <Select value={formData.unit || 'per piece'} onValueChange={(v) => setFormData({ ...formData, unit: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="per piece">Per Piece</SelectItem>
-                      <SelectItem value="per sq ft">Per Sq Ft</SelectItem>
-                      <SelectItem value="per sq meter">Per Sq Meter</SelectItem>
-                      <SelectItem value="per 100">Per 100</SelectItem>
-                      <SelectItem value="per 1000">Per 1000</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label>Size</Label>
-                  <Input value={formData.size} onChange={(e) => setFormData({ ...formData, size: e.target.value })} placeholder="e.g. A4" />
-                </div>
-                {formData.trackInventory !== false ? (
-                  <div>
-                    <Label>{allowManualStock ? 'On-hand (Inventory Mode)' : 'On-hand (from purchases)'}</Label>
-                    <Input
-                      type="number"
-                      min="0"
-                      value={formData.stock}
-                      disabled={!allowManualStock}
-                      onChange={(e) => setFormData({ ...formData, stock: Math.max(0, Number(e.target.value) || 0) })}
-                      data-testid="product-stock-input"
-                    />
-                    <p className="text-[11px] text-gray-500 mt-1">
-                      {allowManualStock
-                        ? 'Inventory Mode is on. Set the correct on-hand quantity, then save.'
-                        : 'Manual add/remove is locked. Turn on Inventory Mode in Product settings to correct stock, or receive a purchase order.'}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2 text-[11px] text-slate-500">
-                    Inventory off — this product sells without a stock quantity.
-                  </div>
-                )}
-                <div>
-                  <Label>Min quantity</Label>
-                  <Input
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={formData.minQuantity}
-                    onChange={(e) => setFormData({ ...formData, minQuantity: Math.max(1, parseInt(e.target.value, 10) || 1) })}
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <Label>Short description</Label>
-                  <Textarea
-                    value={formData.description}
-                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                    rows={2}
-                    placeholder="Shown on product cards / lists"
-                    data-testid="product-description-input"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <Label>Full description</Label>
-                  <Textarea
-                    value={formData.fullDescription}
-                    onChange={(e) => setFormData({ ...formData, fullDescription: e.target.value })}
-                    rows={5}
-                    placeholder="Full details for the website product page"
-                    data-testid="product-full-description-input"
-                  />
-                </div>
-              </div>
-            )}
-
-            {formData.productType !== 'Service' && (
-              <OffsetPricingEditor
-                value={formData.offsetPricing}
-                onChange={(offsetPricing) => setFormData((previous) => ({ ...previous, offsetPricing }))}
-              />
-            )}
-
-            <div className="rounded-lg border p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <Label className="text-sm font-semibold">Variations</Label>
-                  <p className="text-[11px] text-gray-500">Size, color, material, price, and SKU — used in orders, POS, and price tags. {allowManualStock ? 'Inventory Mode is on — you can correct variation quantities.' : 'Quantity comes from purchases.'}</p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-8"
-                  onClick={() => setFormData((prev) => ({
-                    ...prev,
-                    variations: [...(prev.variations || []), emptyVariation()],
-                  }))}
-                >
-                  <Plus className="h-3.5 w-3.5 mr-1" />Add
-                </Button>
-              </div>
-              {(formData.variations || []).length === 0 ? (
-                <p className="text-xs text-gray-500">No variations — base price and stock are used.</p>
-              ) : (
-                <div className="space-y-3">
-                  {(formData.variations || []).map((v, idx) => (
-                    <div key={v.id || idx} className="rounded-lg border bg-slate-50/70 p-3 grid grid-cols-2 md:grid-cols-6 gap-2 items-end">
-                      <div className="md:col-span-2">
-                        <Label className="text-[11px]">Label</Label>
-                        <Input
-                          value={v.name}
-                          placeholder="A4 / Matte"
-                          onChange={(e) => setFormData((prev) => {
-                            const variations = [...(prev.variations || [])];
-                            variations[idx] = { ...variations[idx], name: e.target.value };
-                            return { ...prev, variations };
-                          })}
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[11px]">Size</Label>
-                        <Input
-                          value={v.size}
-                          placeholder="A4"
-                          onChange={(e) => setFormData((prev) => {
-                            const variations = [...(prev.variations || [])];
-                            variations[idx] = { ...variations[idx], size: e.target.value };
-                            return { ...prev, variations };
-                          })}
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[11px]">Color</Label>
-                        <Input
-                          value={v.color}
-                          onChange={(e) => setFormData((prev) => {
-                            const variations = [...(prev.variations || [])];
-                            variations[idx] = { ...variations[idx], color: e.target.value };
-                            return { ...prev, variations };
-                          })}
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[11px]">Material</Label>
-                        <Input
-                          value={v.material}
-                          onChange={(e) => setFormData((prev) => {
-                            const variations = [...(prev.variations || [])];
-                            variations[idx] = { ...variations[idx], material: e.target.value };
-                            return { ...prev, variations };
-                          })}
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[11px]">Price</Label>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={v.price}
-                          placeholder="Base"
-                          onChange={(e) => setFormData((prev) => {
-                            const variations = [...(prev.variations || [])];
-                            variations[idx] = { ...variations[idx], price: e.target.value };
-                            return { ...prev, variations };
-                          })}
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[11px]">SKU</Label>
-                        <Input
-                          value={v.sku}
-                          onChange={(e) => setFormData((prev) => {
-                            const variations = [...(prev.variations || [])];
-                            variations[idx] = { ...variations[idx], sku: e.target.value };
-                            return { ...prev, variations };
-                          })}
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[11px]">On-hand</Label>
-                        <Input
-                          type="number"
-                          min="0"
-                          value={v.stock}
-                          disabled={!allowManualStock}
-                          title={allowManualStock ? 'Correct on-hand stock' : 'Quantity updates when a purchase is received'}
-                          onChange={(e) => setFormData((prev) => {
-                            const variations = [...(prev.variations || [])];
-                            variations[idx] = { ...variations[idx], stock: e.target.value };
-                            return { ...prev, variations };
-                          })}
-                        />
-                      </div>
-                      <div className="md:col-span-4">
-                        <Label className="text-[11px]">Image URL (optional)</Label>
-                        <Input
-                          value={v.image}
-                          placeholder="https://…"
-                          onChange={(e) => setFormData((prev) => {
-                            const variations = [...(prev.variations || [])];
-                            variations[idx] = { ...variations[idx], image: e.target.value };
-                            return { ...prev, variations };
-                          })}
-                        />
-                      </div>
-                      <div>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="h-9 w-9"
-                          onClick={() => setFormData((prev) => ({
-                            ...prev,
-                            variations: (prev.variations || []).filter((_, i) => i !== idx),
-                          }))}
-                        >
-                          <Trash2 className="h-4 w-4 text-red-600" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <DialogFooter className="gap-2 pt-2">
-              <DialogClose asChild>
-                <Button type="button" variant="outline">
-                  <X className="h-4 w-4 mr-1" />Cancel
-                </Button>
-              </DialogClose>
-              <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving}>
-                <Save className="h-4 w-4 mr-1" />
-                {saving ? 'Saving…' : 'Save'}
-              </Button>
-            </DialogFooter>
-          </form>
+          <ProductForm
+            key={editingProduct?.id || 'new'}
+            form={formData}
+            onChange={(patch) => setFormData((previous) => ({ ...previous, ...patch }))}
+            editing={editingProduct}
+            catalogOptions={catalogOptions}
+            allowManualStock={allowManualStock}
+            isReady={isCatalogReady}
+            saving={saving}
+            onSubmit={handleSave}
+          />
         </DialogContent>
       </Dialog>
     </div>

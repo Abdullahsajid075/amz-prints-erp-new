@@ -12,9 +12,14 @@ export function textMatchesWords(haystack, query) {
   return words.every((w) => text.includes(w));
 }
 
+/** Every choice that can carry its own name or code. */
+function choicesOf(product) {
+  if (product?.optionGroups?.length) return product.optionGroups.flatMap((group) => group.choices);
+  return Array.isArray(product?.variations) ? product.variations : [];
+}
+
 function variationSearchBlob(product) {
-  const variations = Array.isArray(product?.variations) ? product.variations : [];
-  return variations.map((v) => [
+  return choicesOf(product).map((v) => [
     v?.name,
     v?.sku,
     v?.barcode,
@@ -59,8 +64,7 @@ export function findProductByBarcode(products, code) {
   const list = Array.isArray(products) ? products : [];
 
   for (const product of list) {
-    const variations = Array.isArray(product?.variations) ? product.variations : [];
-    for (const variation of variations) {
+    for (const variation of choicesOf(product)) {
       const candidates = [
         variation?.sku,
         variation?.barcode,
@@ -79,8 +83,7 @@ export function findProductByBarcode(products, code) {
       productBarcodeCode(product),
     ].map(normCode);
     if (candidates.includes(needle)) {
-      const variations = Array.isArray(product.variations) ? product.variations : [];
-      return { product, variation: variations.length === 1 ? variations[0] : null };
+      return { product, variation: null };
     }
   }
 

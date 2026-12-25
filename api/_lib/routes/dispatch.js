@@ -1,3 +1,6 @@
+const {
+  COSTS_KEY, lineForSelection, productCosts, splitSelection, variationRowsFromBody,
+} = require('../lib/productOptions');
 const { cleanOffsetPricing, publicOffsetPricing, quoteOffset } = require('../lib/offsetPricing');
 const { randomBytes, randomInt } = require('node:crypto');
 const { supabase } = require('../db');
@@ -458,6 +461,22 @@ async function emailStageChange(order, previousStatus) {
   if (settings) await noteStageChange(order, previousStatus, settings.notifications);
 }
 resumeWaiting();
+
+/** Adds the purchase price for staff. Never used for the public website feed. */
+async function withCosts(products) {
+  const costs = productCosts(await getSettingsObject().catch(() => null));
+  const add = (product) => ({ ...product, costPrice: costs[product.id] ?? null });
+  return Array.isArray(products) ? products.map(add) : add(products);
+}
+
+/** A blank purchase price removes it. Forms that do not send one leave it as it is. */
+async function saveProductCost(productId, body) {
+  if (!Object.hasOwn(body, 'costPrice')) return;
+  const { [productId]: saved, ...rest } = productCosts(await getSettingsObject());
+  const cost = body.costPrice === '' || body.costPrice == null ? null : Math.max(0, num(body.costPrice));
+  if ((saved ?? null) === cost) return;
+  await saveSettingsObject({ [COSTS_KEY]: cost === null ? rest : { ...rest, [productId]: cost } });
+}
 
 async function saveSettingsObject(incoming = {}) {
   const keys = Object.keys(incoming).filter((k) => !k.startsWith('_'));
@@ -2084,11 +2103,11 @@ async function dispatch(req, res) {
         }
         const linesIn = Array.isArray(body.products) ? body.products : (Array.isArray(body.items) ? body.items : []);
         if (!linesIn.length) return sendError(res, 'Cart is empty', 400);
-        const catalog = await dbSelect('products', 'id,name,product_type,rate,sale_price,status,offset_pricing,show_on_website');
+        const catalog = await dbSelect('products', 'id,name,product_type,rate,sale_price,status,offset_pricing,show_on_website,variations');
         const products = [];
         let subtotal = 0;
         for (const line of linesIn) {
-          const pid = String(line.productId || line.id || '').trim();
+          const { productId: pid, choiceIds } = splitSelection(String(line.productId || line.id || '').trim());
           const qty = Math.max(1, num(line.quantity) || 1);
           let match = pid ? (catalog || []).find((p) => String(p.id) === pid) : null;
           if (!match && line.name) {
@@ -2102,15 +2121,15 @@ async function dispatch(req, res) {
             if (match.show_on_website === false) return sendError(res, 'Offset product not available.', 400);
             offset = quoteOffset(api.offsetPricing, line.quantity, line.offsetSelections);
           }
-          const rate = offset ? offset.rate : num(api.effectivePrice);
+          const chosen = offset ? { name: api.name, rate: offset.rate } : lineForSelection(api, choiceIds);
+          const { rate } = chosen;
           const amount = offset ? offset.total : rate * qty;
           subtotal += amount;
           products.push({
             productId: api.id,
             productType: api.productType,
-            name: api.name,
+            ...chosen,
             quantity: offset ? offset.quantity : qty,
-            rate,
             amount,
             ...(offset ? {
               offsetOptions: offset.options,
@@ -2361,7 +2380,11 @@ async function dispatch(req, res) {
     // Settings
     if (path === '/settings') {
       if (method === 'GET') return send(res, await getSettingsObject());
-      if (method === 'PUT' || method === 'POST') return send(res, await saveSettingsObject(body));
+      if (method === 'PUT' || method === 'POST') {
+        // The settings page sends back everything it read; purchase prices change only on the product form.
+        const { [COSTS_KEY]: ignored, ...rest } = body;
+        return send(res, await saveSettingsObject(rest));
+      }
     }
 
     if (path === '/job-materials' && method === 'GET') {
@@ -2977,7 +3000,7 @@ async function dispatch(req, res) {
         // product) is identical for every authenticated user. getProductsRaw
         // shares one short-lived cached read with the public catalog feed
         // below instead of each re-querying the same table separately.
-        const products = (await getProductsRaw()).map(mapProduct);
+        const products = await withCosts((await getProductsRaw()).map(mapProduct));
         // Order and invoice forms only need names and prices, not embedded photos.
         if (req.query.photos === '0') {
           return send(res, products.map((product) => ({ ...product, image: '', photo: '', images: [] })));
@@ -3001,7 +3024,7 @@ async function dispatch(req, res) {
         })) return sendError(res, 'Provide up to eight valid media links.', 400);
       }
       if (path === '/products' && method === 'POST') {
-        const row = preserveProductStock(productFromBody(body), null, {
+        const row = preserveProductStock({ ...productFromBody(body), variations: variationRowsFromBody(body) }, null, {
           allowManualStock: await allowManualInventoryStock(),
         });
         if (!row.id) row.id = id('prod');
@@ -3009,14 +3032,15 @@ async function dispatch(req, res) {
         await saveProductRow(row, { mode: 'insert', replaceMedia: body.replaceMedia === true });
         const { data: created } = await supabase.from('products').select('*').eq('id', row.id).maybeSingle();
         await syncWebsiteCatalogFlags(created ? [created] : [row]);
-        return send(res, mapProduct(created || row));
+        await saveProductCost(row.id, body);
+        return send(res, await withCosts(mapProduct(created || row)));
       }
       const rid = decodeURIComponent(String(path.split('/')[2] || '').trim());
       if (!rid) return sendError(res, 'Product id required', 400);
       if (path.split('/')[3] === 'variations' && (method === 'PUT' || method === 'PATCH' || method === 'POST')) {
-        const variations = Array.isArray(body.variations) ? body.variations : [];
         const { data: existing } = await supabase.from('products').select('*').eq('id', rid).maybeSingle();
         if (!existing) return sendError(res, 'Not found', 404);
+        const variations = variationRowsFromBody(body, asArray(existing.variations));
         const locked = preserveProductStock({ ...existing, variations }, existing, {
           allowManualStock: await allowManualInventoryStock(),
         }).variations;
@@ -3028,12 +3052,13 @@ async function dispatch(req, res) {
       if (method === 'GET') {
         const { data } = await supabase.from('products').select('*').eq('id', rid).maybeSingle();
         if (!data) return sendError(res, 'Not found', 404);
-        return send(res, mapProduct(data));
+        return send(res, await withCosts(mapProduct(data)));
       }
       if (method === 'PUT' || method === 'PATCH') {
         const { data: existing } = await supabase.from('products').select('*').eq('id', rid).maybeSingle();
         if (!existing) return sendError(res, 'Not found', 404);
-        const row = preserveProductStock(productFromBody(body, rid), existing, {
+        const variations = variationRowsFromBody(body, asArray(existing.variations));
+        const row = preserveProductStock({ ...productFromBody(body, rid), variations }, existing, {
           allowManualStock: await allowManualInventoryStock(),
         });
         delete row.id;
@@ -3050,7 +3075,8 @@ async function dispatch(req, res) {
         }
         const { data } = await supabase.from('products').select('*').eq('id', rid).maybeSingle();
         await syncWebsiteCatalogFlags(data ? [data] : [{ ...row, id: rid }]);
-        return send(res, mapProduct(data || row));
+        await saveProductCost(rid, body);
+        return send(res, await withCosts(mapProduct(data || row)));
       }
       if (method === 'DELETE') {
         await supabase.from('products').delete().eq('id', rid);

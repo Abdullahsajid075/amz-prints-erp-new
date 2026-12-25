@@ -190,6 +190,8 @@ code {
     transition: transform .22s var(--erp-ease);
   }
   .erp-sidebar[data-open="true"] { transform: translateX(0); }
+  /* Fixed beside the page it stays under an open window; as a drawer it lies over the page. */
+  .erp-shell[data-docked="true"] .erp-sidebar { z-index: 45; }
   .erp-sidebar-backdrop { position: fixed; inset: 0; z-index: 55; background: rgb(20 17 14 / 58%); }
   .erp-sidebar-brand {
     display: flex;

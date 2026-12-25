@@ -22,6 +22,7 @@ import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import { formatCurrency, formatDate, invoiceBalanceDue } from '@/utils/helpers';
 import { isCancelledOrderStatus } from '@/utils/constants';
+import { LineOptions } from '@/components/shared/ProductOptionPicker';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
 import { useBrand } from '@/context/BrandContext';
 import { ArrowLeft, Save, Plus, Trash2, PackagePlus, Receipt, User, GripVertical, X, Wallet } from 'lucide-react';
@@ -95,7 +96,10 @@ const linesFromOrder = (order, catalog = []) => {
     return {
       _key: `ord_${oid}_${Math.random().toString(36).slice(2, 6)}`,
       productId: matched?.id || p.productId || '',
-      name: matched?.name || p.name || '',
+      variationId: p.variationId || '',
+      variationName: p.variationName || '',
+      options: p.options || [],
+      name: (p.variationName ? p.name : matched?.name) || p.name || '',
       quantity: service ? 1 : (Number(p.quantity) || 1),
       rate: Number(p.rate) || 0,
       size: service ? '' : (p.size || ''),
@@ -231,6 +235,9 @@ const InvoiceForm = () => {
         return {
           _key: i._key || `k_${Math.random().toString(36).slice(2, 8)}`,
           productId: i.productId || '',
+          variationId: i.variationId || '',
+          variationName: i.variationName || '',
+          options: i.options || [],
           name: i.name || '',
           quantity: service ? 1 : (Number(i.quantity) || 1),
           rate: Number(i.rate) || 0,
@@ -373,6 +380,13 @@ const InvoiceForm = () => {
   };
 
   const lineHasCatalogProduct = (line) => Boolean(catalogValueFor(line));
+
+  const applyOptions = (index, fields) => setFormData((prev) => ({
+    ...prev,
+    items: prev.items.map((line, i) => (i === index
+      ? { ...line, ...fields, quantity: line.quantity || 1, notes: line.notes || '', description: line.description || '' }
+      : line)),
+  }));
 
   const pickProduct = (index, productId) => {
     const p = catalog.find((x) => String(x.id) === String(productId));
@@ -635,6 +649,9 @@ const InvoiceForm = () => {
           const lineNote = String(it.description || it.notes || '').trim();
           return {
             productId: it.productId || '',
+            variationId: it.variationId || '',
+            variationName: it.variationName || '',
+            options: it.options || [],
             name: it.name || '',
             quantity: service ? 1 : (Number(it.quantity) || 0),
             rate: Number(it.rate) || 0,
@@ -977,6 +994,9 @@ const InvoiceForm = () => {
                   <Button type="button" size="icon" variant="ghost" onClick={() => removeItem(i)} disabled={formData.items.length === 1}>
                     <Trash2 className="h-4 w-4 text-red-600" />
                   </Button>
+                </div>
+                <div className="col-span-12 empty:hidden">
+                  <LineOptions product={catalog.find((p) => String(p.id) === catalogValueFor(it))} line={it} testId={`line-options-${i}`} onChange={(fields) => applyOptions(i, fields)} />
                 </div>
                 <div className="col-span-12">
                   <Label className="text-xs">Line note / description</Label>

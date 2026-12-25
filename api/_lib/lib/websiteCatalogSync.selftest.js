@@ -21,4 +21,10 @@ assert(trimmed.includes('"https://api.amzprints.com"'), 'strips a trailing slash
 const fallback = websiteCatalogSyncScript();
 assert(fallback.includes('"https://api.amzprints.com"'), 'falls back to the production host when no base is given');
 
+// The variation code is put in as text: the result must still be a script that runs.
+new Function(liveScript); // eslint-disable-line no-new-func
+['function defaultChoices(', 'function priceChoices(', 'function showProductOptions('].forEach((name) => {
+  assert(liveScript.includes(name), `carries ${name}`);
+});
+
 console.log('websiteCatalogSync ok');

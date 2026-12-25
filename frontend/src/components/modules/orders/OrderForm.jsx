@@ -13,6 +13,7 @@ import { ordersAPI, customersAPI, designersAPI, productsAPI, vendorsAPI, jobMate
 import { notifyOrderEvent } from '@/services/notifications';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import ProductPicker from '@/components/shared/ProductPicker';
+import { LineOptions } from '@/components/shared/ProductOptionPicker';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
 import JobCostingEditor from '@/components/modules/orders/JobCostingEditor';
 import { emptyJob, isJobLine, jobForSave, jobFromSaved, jobProblem } from '@/utils/jobCosting';
@@ -192,6 +193,7 @@ const OrderForm = () => {
               productId: p.productId || '',
               variationId: p.variationId || '',
               variationName: p.variationName || '',
+              options: p.options || [],
               sku: p.sku || '',
               quantity: service ? 1 : (Number(p.quantity) || 1),
               rate: Number(p.rate) || 0,
@@ -369,15 +371,18 @@ const OrderForm = () => {
     });
   };
 
-  const applyVariation = (index, product, variation) => {
-    const fields = catalogFieldsForOrderLine(product, variation);
+  const applyOptions = (index, fields) => {
     setFormData((prev) => ({
       ...prev,
       products: prev.products.map((line, i) => (
-        i === index ? { ...line, ...fields, amountInput: undefined, _key: line._key, quantity: line.quantity || 1 } : line
+        i === index
+          ? { ...line, ...fields, amountInput: undefined, quantity: line.quantity || 1, notes: line.notes || '', description: line.description || '' }
+          : line
       )),
     }));
   };
+
+  const catalogProduct = (line) => catalog.find((p) => String(p.id) === String(catalogValueFor(line)));
 
   const goAddProduct = (index = -1, name = '') => {
     setQuickProduct({ open: true, index, name });
@@ -504,6 +509,7 @@ const OrderForm = () => {
           productId: p.productId || '',
           variationId: p.variationId || '',
           variationName: p.variationName || '',
+          options: p.options || [],
           name: p.name || '',
           quantity: qty,
           rate: Number(p.rate) || 0,
@@ -922,6 +928,7 @@ const OrderForm = () => {
                         testId={`product-select-${index}`}
                         required
                       />
+                      <LineOptions product={catalogProduct(product)} line={product} testId={`line-options-${index}`} onChange={(fields) => applyOptions(index, fields)} />
                     </div>
                     <div className="sm:col-span-2">
                       <Label className="text-xs">Description *</Label>
@@ -973,26 +980,7 @@ const OrderForm = () => {
                       testId={`product-select-${index}`}
                       required
                     />
-                    {(() => {
-                      const picked = catalog.find((x) => String(x.id) === String(product.productId || catalogValueFor(product)));
-                      const vars = Array.isArray(picked?.variations) ? picked.variations : [];
-                      if (!vars.length) return null;
-                      return (
-                        <select
-                          className="mt-1 h-9 w-full rounded-md border px-2 text-sm"
-                          value={product.variationId || ''}
-                          onChange={(e) => applyVariation(index, picked, vars.find((v) => String(v.id) === e.target.value) || null)}
-                        >
-                          <option value="">Select variation</option>
-                          {vars.map((v) => (
-                            <option key={v.id} value={v.id}>
-                              {v.name || [v.size, v.color, v.material].filter(Boolean).join(' / ') || v.sku}
-                              {v.price ? ` · Rs ${v.price}` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      );
-                    })()}
+                    <LineOptions product={catalogProduct(product)} line={product} testId={`line-options-${index}`} onChange={(fields) => applyOptions(index, fields)} />
                     {!lineHasCatalogProduct(product) && (
                       <p className="text-[11px] text-red-600 mt-1">Product selection is required</p>
                     )}

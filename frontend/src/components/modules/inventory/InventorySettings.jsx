@@ -9,10 +9,9 @@ import { Badge } from '@/components/ui/badge';
 import { productsAPI, settingsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { mergeInventorySettings, mergePosSettings, normalizeCatalogItems, posStickerPayload, POS_STICKER_PRESETS } from '@/utils/moduleSettings';
-import { DEFAULT_INVENTORY_MODE, inventoryModeIsActive } from '@/utils/inventoryMode';
+import { DEFAULT_INVENTORY_MODE } from '@/utils/inventoryMode';
 import { collectPriceTagCopies, printPriceTags } from '@/utils/priceTags';
 import { useBrand } from '@/context/BrandContext';
-import ProductVariationsPanel from '@/components/modules/inventory/ProductVariationsPanel';
 import InventoryModeCard from '@/components/modules/inventory/InventoryModeCard';
 import { ArrowLeft, Plus, Save, X, Printer, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
@@ -169,7 +168,7 @@ const InventorySettings = () => {
             <ArrowLeft className="h-4 w-4 mr-1" />Inventory
           </Button>
           <h1 className="text-2xl font-bold mt-3" style={{ color: '#24211e' }}>Product settings</h1>
-          <p className="text-sm text-slate-500">Categories, materials, variations, stock rules, Inventory Mode, and POS sticker-roll tags.</p>
+          <p className="text-sm text-slate-500">Categories, materials, stock rules, Inventory Mode, and POS sticker-roll tags.</p>
         </div>
         <Button className="text-white" style={{ backgroundColor: '#c84208' }} onClick={save} disabled={saving}>
           <Save className="h-4 w-4 mr-1" />{saving ? 'Saving…' : 'Save'}
@@ -221,11 +220,13 @@ const InventorySettings = () => {
         onChange={(materialItems) => setForm((p) => ({ ...p, materialItems, materials: materialItems.filter((i) => i.active !== false).map((i) => i.name) }))}
       />
 
-      <ProductVariationsPanel
-        products={products}
-        allowManualStock={inventoryModeIsActive(form.inventoryMode)}
-        onSaved={(updated) => setProducts((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)))}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white p-5">
+        <div>
+          <h2 className="font-semibold text-lg">Product variations</h2>
+          <p className="text-sm text-slate-500">Sizes, colours and other choices are now set on each product, next to its price.</p>
+        </div>
+        <Button variant="outline" onClick={() => navigate('/warehouse/products')}>Open products</Button>
+      </div>
 
       <div className="rounded-2xl border bg-white p-5 space-y-4" data-testid="price-tag-settings">
         <div>
