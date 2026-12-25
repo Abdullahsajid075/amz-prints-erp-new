@@ -1,0 +1,111 @@
+/* Compact forms. `erp-form` is on every window (ui/dialog.jsx) and every guarded page
+   (ui/unsaved-guard.jsx); other pages with settings to fill in add it themselves.
+   Parts of a form are Cards or FormSections: a tinted title strip over tight rows of fields. */
+
+.erp-form {
+  --field-h: 2rem;
+  --part-x: .7rem;
+}
+
+@media screen {
+  /* Fields */
+  .erp-form :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], .h-5), select, button[role="combobox"]) {
+    height: var(--field-h);
+    border-radius: 7px;
+    background-color: #fff;
+  }
+  .erp-form :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], .h-5), select):disabled { background-color: hsl(var(--muted)); }
+  .erp-form select { padding-block: 0; }
+  .erp-form input[type="file"] { padding-block: calc((var(--field-h) - 1.4rem) / 2); }
+  .erp-form textarea { min-height: 2.9rem; padding: .35rem .7rem; border-radius: 7px; background-color: #fff; }
+
+  /* A label sits right on top of its field */
+  .erp-form label:not(.flex):has(+ :is(input, select, textarea, button[role="combobox"], div.relative, div.flex)) {
+    display: block;
+    margin-bottom: .2rem;
+    font-size: .75rem;
+    line-height: 1rem;
+    color: var(--ink-soft);
+  }
+  .erp-form label:not(.flex) + :is(input, select, textarea, button[role="combobox"], div.relative, div.flex) { margin-top: 0; }
+
+  /* Rows */
+  :is(.erp-form:not(.erp-window), .erp-window:has(input, select, textarea)) :is(.gap-3, .gap-4) { gap: .5rem .6rem; }
+  .erp-form :is(.space-y-3, .space-y-4, .space-y-5, .space-y-6) > :not([hidden]) ~ :not([hidden]) { margin-top: .55rem; }
+  .erp-form:is(.space-y-3, .space-y-4, .space-y-5, .space-y-6) > :not([hidden]) ~ :not([hidden]) { margin-top: .7rem; }
+  .erp-form form:is(.mt-2, .mt-3, .mt-4) { margin-top: 0; }
+
+  /* Parts */
+  .erp-form .erp-card { border-color: #e2d8cf; border-radius: 10px; box-shadow: none; }
+  .erp-form .erp-card-head {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .15rem .6rem;
+    min-height: 2.1rem;
+    padding: .3rem var(--part-x);
+    border-bottom: 1px solid #ebe1d8;
+    border-radius: 9px 9px 0 0;
+    background: #faf3ec;
+  }
+  .erp-form .erp-card-head > * { margin: 0; }
+  .erp-form .erp-card-head > p { flex-basis: 100%; }
+  .erp-form .erp-card-title {
+    font-family: 'DM Sans', system-ui, sans-serif;
+    font-size: .82rem;
+    font-weight: 700;
+    line-height: 1.2rem;
+    letter-spacing: 0;
+    color: var(--ink);
+  }
+  .erp-form .erp-card-title::before {
+    display: inline-block;
+    width: 3px;
+    height: .8rem;
+    margin-right: .45rem;
+    border-radius: 2px;
+    background: var(--brand-primary);
+    vertical-align: -1px;
+    content: "";
+  }
+  .erp-form .erp-card-head > svg:first-child + .erp-card-title { margin-right: auto; }
+  .erp-form .erp-card-head button:not([role]) { height: 1.6rem; padding-inline: .55rem; font-size: .75rem; }
+  .erp-form .erp-card-body { padding: .6rem var(--part-x) .7rem; }
+
+  /* Windows: save stays in reach while a long form scrolls */
+  .erp-window.erp-form:not(.p-0) { gap: .6rem; padding: .9rem 1rem; }
+  .erp-window.erp-form:has(form) { max-height: 92dvh; overflow-y: auto; }
+  .erp-window.erp-form > [data-window-head] { padding-right: 1.75rem; }
+  .erp-window.erp-form > [data-window-head] h2 { font-size: 1.1rem; }
+  .erp-window.erp-form form > [data-window-foot] {
+    position: sticky;
+    bottom: -.9rem;
+    z-index: 5;
+    margin: .6rem -1rem -.9rem;
+    padding: .55rem 1rem;
+    border-top: 1px solid hsl(var(--border));
+    background: hsl(var(--background));
+  }
+}
+
+@media screen and (min-width: 768px) {
+  .erp-form > .erp-page-banner--shell > .p-4 { padding: .55rem .9rem; }
+  .erp-form > .erp-page-banner--shell h1 { font-size: 1.25rem; }
+}
+
+@media screen and (max-width: 767px) {
+  /* Big enough for a finger, and 16px so an iPhone does not zoom in */
+  .erp-form { --field-h: 2.5rem; }
+  .erp-form :is(input, select, textarea) { font-size: 16px; }
+  .erp-form .erp-card-head button:not([role]) { height: 2.1rem; }
+  .erp-window.erp-form:not(.p-0) { padding-bottom: calc(.9rem + var(--erp-safe-bottom)); }
+  .erp-window.erp-form form > [data-window-foot] {
+    flex-direction: row;
+    gap: .5rem;
+    bottom: calc(-.9rem - var(--erp-safe-bottom));
+    margin-bottom: calc(-.9rem - var(--erp-safe-bottom));
+    padding-bottom: calc(.55rem + var(--erp-safe-bottom));
+  }
+  .erp-window.erp-form form > [data-window-foot] > button { flex: 1; height: 2.75rem; }
+}

@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { FormSection } from '@/components/ui/form-section';
 import { purchasesAPI, vendorsAPI, ordersAPI, productsAPI, paymentsAPI, expensesAPI, settingsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { formatCurrency, formatDate, toDateInputValue, PO_WORKFLOW_STATUSES, normalizePoStatus, isPoPayable, isPoReceived } from '@/utils/helpers';
@@ -27,7 +28,7 @@ import { finishPaymentRecording } from '@/utils/paymentActions';
 import { showVendorPaymentNotification } from '@/utils/vendorPaymentMessage';
 import { useBrand } from '@/context/BrandContext';
 import ProductPicker from '@/components/shared/ProductPicker';
-import { Plus, Search, Edit, Trash2, ShoppingBag, PackageCheck, Paperclip, X, Save, FileText, PackagePlus, Building2, Truck, CreditCard, CalendarDays, Clock3, Eye } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, ShoppingBag, PackageCheck, X, Save, FileText, PackagePlus, Building2, Truck, CreditCard, CalendarDays, Clock3, Eye } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 
@@ -886,11 +887,11 @@ const Purchases = () => {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle className="text-2xl font-bold" style={{ color: '#24211e' }}>{editing ? 'Edit PO' : 'New Purchase Order'}</DialogTitle></DialogHeader>
-          <form onSubmit={handleSave} className="space-y-3 mt-2">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
+          <form onSubmit={handleSave} className="space-y-3">
+            <FormSection title="Vendor and dates" cols={3}>
+              <div className="col-span-2 sm:col-span-1">
                 <div className="flex items-center justify-between mb-1">
-                  <Label>Vendor *</Label>
+                  <Label className="text-xs">Vendor *</Label>
                   <Button
                     type="button"
                     variant="link"
@@ -969,7 +970,7 @@ const Purchases = () => {
                   data-testid="paid-amount"
                 />
               </div>
-              <div className="col-span-2"><Label>Linked Customer Order</Label>
+              <div className="col-span-full"><Label>Linked Customer Order</Label>
                 <Select value={formData.linkedOrderId || undefined} onValueChange={(v) => setFormData({ ...formData, linkedOrderId: v === 'none' ? '' : v })}>
                   <SelectTrigger><SelectValue placeholder="Open orders only" /></SelectTrigger>
                   <SelectContent>
@@ -988,18 +989,20 @@ const Purchases = () => {
                   <p className="text-[11px] text-amber-700 mt-1">No open customer orders available to link.</p>
                 )}
               </div>
-            </div>
+            </FormSection>
 
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <Label>Items</Label>
+            <FormSection
+              title="Items"
+              className="block"
+              action={(
                 <div className="flex gap-2">
                   <Button type="button" size="sm" variant="outline" onClick={() => navigate('/warehouse/products?new=1')}>
                     <PackagePlus className="h-3 w-3 mr-1" />Add New Product
                   </Button>
                   <Button type="button" size="sm" variant="outline" onClick={addItem}><Plus className="h-3 w-3 mr-1" />Add Item</Button>
                 </div>
-              </div>
+              )}
+            >
               {!products.length && (
                 <div className="mb-2 rounded-lg border border-dashed border-orange-300 bg-orange-50/60 p-3 text-center text-sm">
                   Catalog empty —{' '}
@@ -1077,17 +1080,19 @@ const Purchases = () => {
                 </div>
                 <div className="text-right text-xs text-gray-500">This PO total: {formatCurrency(thisPoTotal)}</div>
               </div>
-            </div>
+            </FormSection>
 
-            <div className="p-3 bg-orange-50 rounded border border-orange-200">
-              <div className="flex items-center gap-2 mb-2"><Paperclip className="h-4 w-4" style={{ color: '#c84208' }} /><span className="text-sm font-semibold">Attachments</span></div>
+            <FormSection title="Notes and attachments" cols={2}>
+              <div className="col-span-2 sm:col-span-1">
+                <Label>Attachments</Label>
               <Input type="file" multiple accept=".pdf,.jpg,.png,.doc,.docx,.xls,.xlsx" className="text-sm" />
               <p className="text-xs text-gray-500 mt-1">Supplier invoices, bills, quotations, receipts (uploads to Google Drive)</p>
-            </div>
+              </div>
 
-            <div><Label>Notes</Label><Textarea value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} rows={2} /></div>
+              <div className="col-span-2 sm:col-span-1"><Label>Notes</Label><Textarea value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} rows={2} /></div>
+            </FormSection>
 
-            <DialogFooter className="gap-2 pt-4">
+            <DialogFooter className="gap-2">
               <DialogClose asChild><Button type="button" variant="outline"><X className="h-4 w-4 mr-1" />Cancel</Button></DialogClose>
               <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving}><Save className="h-4 w-4 mr-1" />{saving ? 'Saving...' : editing ? 'Update' : 'Create PO'}</Button>
             </DialogFooter>

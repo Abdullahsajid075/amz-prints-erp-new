@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import { FormSection } from '@/components/ui/form-section';
 import { paymentsAPI, settingsAPI, customersAPI, expensesAPI, ordersAPI, invoicesAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { notifyPaymentEvent, printPaymentSlip, openBlankWhatsAppTab } from '@/services/notifications';
@@ -742,7 +743,7 @@ const Payments = () => {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-lg" data-testid="payment-dialog">
           <DialogHeader><DialogTitle className="text-2xl font-bold" style={{ color: '#1F2937' }}>{editing ? 'Edit Payment' : 'Record Transaction'}</DialogTitle></DialogHeader>
-          <form onSubmit={handleSave} className="space-y-4 mt-4">
+          <form onSubmit={handleSave} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               {TYPES.map(t => {
                 const Icon = t.icon;
@@ -752,7 +753,7 @@ const Payments = () => {
                     key={t.key}
                     type="button"
                     onClick={() => setFormData({ ...formData, type: t.key })}
-                    className={`p-3 rounded-lg border-2 transition-all flex items-center gap-2 ${active ? 'shadow-sm' : 'border-gray-200 hover:border-gray-300'}`}
+                    className={`px-3 py-2 rounded-lg border-2 transition-all flex items-center gap-2 ${active ? 'shadow-sm' : 'border-gray-200 hover:border-gray-300'}`}
                     style={active ? { borderColor: t.color, backgroundColor: t.color + '15' } : {}}
                     data-testid={`payment-type-${t.key}`}
                   >
@@ -762,11 +763,9 @@ const Payments = () => {
                 );
               })}
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <FormSection title="Payment" cols={2}>
               <div><Label>Date *</Label><Input type="date" value={formData.date} onChange={(e) => setFormData({ ...formData, date: e.target.value })} required data-testid="payment-date-input" /></div>
               <div><Label>Received Amount (Rs) *</Label><Input type="number" min="0" step="0.01" value={formData.amount} onChange={(e) => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })} required data-testid="payment-amount-input" /></div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
               <div><Label>Category *</Label>
                 <Select value={formData.category} onValueChange={(v) => setFormData({ ...formData, category: v })}>
                   <SelectTrigger data-testid="payment-category-select"><SelectValue /></SelectTrigger>
@@ -779,8 +778,9 @@ const Payments = () => {
                   <SelectContent>{methods.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
-            </div>
+            </FormSection>
 
+            <FormSection title={formData.type === 'inflow' ? 'Received from' : 'Paid to'}>
             {formData.type === 'inflow' ? (
               <CustomerPicker
                 customers={customers}
@@ -805,8 +805,10 @@ const Payments = () => {
                 <div><Label>Phone (WhatsApp)</Label><Input value={formData.partyPhone || ''} onChange={(e) => setFormData({ ...formData, partyPhone: e.target.value })} placeholder="03XXXXXXXXX" /></div>
               </div>
             )}
+            </FormSection>
 
-            <div>
+            <FormSection title="Order or invoice" cols={2}>
+            <div className="col-span-full">
               <Label>Order / Invoice # (optional)</Label>
               <div className="flex gap-2">
                 <Input
@@ -837,11 +839,10 @@ const Payments = () => {
                 <p className="text-[11px] text-gray-500 mt-1">Look up the order or invoice this payment is for. Blank = general cash in.</p>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-4">
               <div><Label>Bill / Order Total</Label><Input type="number" min="0" step="0.01" value={formData.totalAmount || 0} onChange={(e) => setFormData({ ...formData, totalAmount: parseFloat(e.target.value) || 0 })} placeholder="Auto from lookup" /></div>
               <div><Label>Balance Due</Label><Input type="number" min="0" step="0.01" value={formData.balanceDue || 0} onChange={(e) => setFormData({ ...formData, balanceDue: parseFloat(e.target.value) || 0 })} /></div>
-            </div>
-            <div><Label>Notes</Label><Textarea rows={2} value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} /></div>
+              <div className="col-span-full"><Label>Notes</Label><Textarea rows={2} value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} /></div>
+            </FormSection>
             <p className="text-xs text-gray-500">Save → updates order/invoice balance (if linked) · mini slip · WhatsApp · Dashboard / Reports / Ledger refresh.</p>
             <DialogFooter className="gap-2 pt-2">
               <DialogClose asChild><Button type="button" variant="outline"><X className="h-4 w-4 mr-1" />Cancel</Button></DialogClose>

@@ -803,8 +803,8 @@ const InvoiceForm = () => {
 
           <Card className="lg:col-span-2 border-orange-100/80 shadow-sm rounded-2xl">
             <CardHeader className="py-3"><CardTitle className="text-base">Invoice Info</CardTitle></CardHeader>
-            <CardContent className="pt-0 grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div>
+            <CardContent className="pt-0 grid grid-cols-2 md:grid-cols-3 gap-3">
+              <div className="col-span-2 md:col-span-1">
                 <Label className="text-xs">Invoice #</Label>
                 <Input
                   value={formData.invoiceNumber}
@@ -831,7 +831,7 @@ const InvoiceForm = () => {
                   onChange={(e) => setFormData((f) => ({ ...f, dueDate: e.target.value }))}
                 />
               </div>
-              <div className="md:col-span-3">
+              <div className="col-span-2 md:col-span-3">
                 <Label className="text-xs">Linked orders</Label>
                 {(formData.orderIds || []).filter(Boolean).length ? (
                   <div className="flex flex-wrap gap-1.5 mt-1">
