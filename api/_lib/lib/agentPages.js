@@ -35,7 +35,7 @@ const BUSINESS = {
 const TITLE = 'Amazon Printings API: product catalogue and order tracking';
 const DESCRIPTION = 'Public API of Amazon Printings, a printing and advertising company in Mandi Bahauddin, Pakistan. Search products and prices, or track an order.';
 const ABOUT = 'Amazon Printings is a printing and advertising company on King Road, Mandi Bahauddin, with a branch in Johar Town, Lahore. We print visiting cards, banners, sign boards, stamps, photo prints, T-shirts, packaging and personalised gifts.';
-const PURPOSE = 'This address is the API behind our website and our staff system. Two things here are open to everyone: the product catalogue and order tracking. Everything else needs a staff or customer login. To place an order, use the shop or contact us.';
+const PURPOSE = 'This address is the API behind our website and our staff system. Two things here are open to everyone: the product catalogue and order tracking. The rest is only for our own website and staff. To place an order, use the shop or contact us.';
 
 const ENDPOINTS = [
   ['Product catalogue', '/?path=/public/products', 'every product listed on our website, with prices in Pakistani rupees (JSON)'],
