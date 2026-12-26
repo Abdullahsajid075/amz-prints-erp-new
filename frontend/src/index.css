@@ -133,6 +133,13 @@ code {
     margin-inline: auto;
     padding: clamp(1rem, 3vw, 2rem) clamp(.85rem, 2.6vw, 2rem) 4rem;
   }
+  /* The assistant fills the screen: messages scroll, the message box stays. */
+  .erp-content:has(> .erp-assistant) { padding-block: .5rem .75rem; }
+  .erp-assistant {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--erp-topbar-height) - 1.25rem);
+  }
   .erp-pos-workspace { height: calc(100dvh - var(--erp-topbar-height)); }
 
   .erp-topbar {

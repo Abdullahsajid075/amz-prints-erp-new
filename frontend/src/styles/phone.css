@@ -24,6 +24,8 @@
   .erp-content > .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: .85rem; }
 
   .erp-content .p-6 { padding-inline: 1rem; }
+  .erp-content:has(> .erp-assistant) { padding-block: .25rem calc(var(--erp-safe-bottom) + .5rem); }
+  .erp-assistant { height: calc(100dvh - var(--erp-topbar-height) - var(--erp-safe-bottom) - .75rem); }
 
   /* Title bar */
   .erp-phone-bar {
