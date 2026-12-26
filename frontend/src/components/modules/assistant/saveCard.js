@@ -1,4 +1,4 @@
-import { ordersAPI, productsAPI, purchasesAPI, vendorsAPI } from '@/services/api';
+import { assistantAPI, ordersAPI, productsAPI, purchasesAPI, vendorsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { emailNoticeText } from '@/utils/orderEmail';
 import { compressGalleryImageFile } from '@/utils/productImage';
@@ -32,6 +32,11 @@ const SAVERS = {
       event: save.confirmsWebsiteOrder ? 'website_confirmed' : 'status',
       warning: [data.jobNotice, data.invoiceSync?.message, emailNoticeText(data)].filter(Boolean).join('. '),
     };
+  },
+
+  async lessons({ save }) {
+    await assistantAPI.changeLessons(save);
+    return { note: 'The lessons on the card were saved.', done: save.save.length ? 'I will remember this' : 'Forgotten' };
   },
 
   async stock_in({ save, newVendor }) {

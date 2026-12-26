@@ -20,6 +20,8 @@ export const authAPI = {
 export const assistantAPI = {
   status: () => gasRequest('GET', '/assistant/status', withToken()),
   chat: (data) => gasRequest('POST', '/assistant/chat', withToken({ data })),
+  lessons: () => gasRequest('GET', '/assistant/lessons', withToken()),
+  changeLessons: (data) => gasRequest('POST', '/assistant/lessons', withToken({ data })),
 };
 
 export const companyAssetsAPI = {

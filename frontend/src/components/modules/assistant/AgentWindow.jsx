@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Eraser, History, SquarePen, Trash2, UserCog, X } from 'lucide-react';
+import { ArrowLeft, Eraser, GraduationCap, History, SquarePen, Trash2, UserCog, X } from 'lucide-react';
 import { toast } from 'sonner';
 import BackCloses from '@/components/ui/back-closes';
 import { useAuth } from '@/context/AuthContext';
 import { assistantAPI } from '@/services/api';
 import AgentAccess from './AgentAccess';
 import AgentFace from './AgentFace';
+import AgentLessons from './AgentLessons';
 import Composer from './Composer';
 import Conversation from './Conversation';
 import { deleteChats, newChat, openChat, useAssistantChat } from './assistantChat';
@@ -14,7 +15,6 @@ const EXAMPLES = [
   { module: 'orders', text: 'Ali Traders ka order: 1000 visiting cards, delivery Monday' },
   { module: 'orders', text: 'Ali Traders ke order ka status batao' },
   { module: 'purchases', text: 'Yeh vendor ka bill hai, maal stock mein daal do' },
-  { module: 'warehouse', text: 'Naya item add karo: A4 glossy paper, price 1,800' },
   { module: 'warehouse', text: 'Kaun se items khatam hone wale hain?' },
   { module: 'customers', text: 'Sab se zyada udhaar kis customer ka hai?' },
 ];
@@ -75,18 +75,20 @@ export default function AgentWindow({ onClose }) {
           ? <AgentFace />
           : <button type="button" className="erp-agent-icon" aria-label="Back to the chat" onClick={() => setView('chat')}><ArrowLeft className="h-5 w-5" /></button>}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-lg font-bold leading-tight text-ink">{{ chat: 'AI Agent', chats: 'My chats', access: 'Who can use it' }[view]}</h2>
+          <h2 className="truncate font-display text-lg font-bold leading-tight text-ink">{{ chat: 'AI Agent', chats: 'My chats', access: 'Who can use it', lessons: 'What it has learned' }[view]}</h2>
           {view === 'chat' && <p className="truncate text-xs text-gray-600">AI can make mistakes</p>}
         </div>
         {view === 'chat' && chat.items.length > 0 && <button type="button" className="erp-agent-icon" aria-label="Clear chat" title="Clear chat" onClick={clear} data-testid="assistant-clear"><Eraser className="h-5 w-5" /></button>}
-        {view !== 'access' && <button type="button" className="erp-agent-icon" aria-label="New chat" title="New chat" onClick={start} data-testid="assistant-new"><SquarePen className="h-5 w-5" /></button>}
+        {['chat', 'chats'].includes(view) && <button type="button" className="erp-agent-icon" aria-label="New chat" title="New chat" onClick={start} data-testid="assistant-new"><SquarePen className="h-5 w-5" /></button>}
         {view === 'chat' && <button type="button" className="erp-agent-icon" aria-label="My chats" title="My chats" onClick={() => setView('chats')} data-testid="assistant-history"><History className="h-5 w-5" /></button>}
+        {view === 'chats' && isAdmin && <button type="button" className="erp-agent-icon" aria-label="What it has learned" title="What it has learned" onClick={() => setView('lessons')} data-testid="assistant-lessons-open"><GraduationCap className="h-5 w-5" /></button>}
         {view === 'chats' && isAdmin && <button type="button" className="erp-agent-icon" aria-label="Who can use it" title="Who can use it" onClick={() => setView('access')} data-testid="assistant-access-open"><UserCog className="h-5 w-5" /></button>}
         <button type="button" className="erp-agent-icon" aria-label="Close" title="Close" onClick={onClose} data-testid="assistant-close"><X className="h-5 w-5" /></button>
       </header>
 
       {view === 'chats' && <Chats chats={chat.chats} current={chat.id} onOpen={(id) => { openChat(id).catch(failed); setView('chat'); }} />}
       {view === 'access' && <AgentAccess />}
+      {view === 'lessons' && <AgentLessons />}
       {view === 'chat' && (
         <>
           <Conversation chat={chat} sent={sent}>
@@ -104,7 +106,9 @@ export default function AgentWindow({ onClose }) {
                   {EXAMPLES.filter(({ module }) => canAccessModule(module)).map(({ text }) => (
                     <button key={text} type="button" onClick={() => setExample({ text })} className="erp-agent-chip">{text}</button>
                   ))}
+                  {isAdmin && <button type="button" onClick={() => setExample({ text: 'Yaad rakho, offset printing: ' })} className="erp-agent-chip">Mujhe sikhayein: offset ke rate aur tareeqa</button>}
                 </div>
+                {isAdmin && <button type="button" onClick={() => setView('lessons')} className="flex min-h-[44px] items-center gap-2 self-start text-sm font-medium text-[#a73206] underline"><GraduationCap className="h-4 w-4" />What it has learned</button>}
               </>
             )}
           </Conversation>
