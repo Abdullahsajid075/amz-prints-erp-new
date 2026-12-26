@@ -34,5 +34,8 @@ const jobCard = buildDeliveryCardsHtml(deliveryCards([{ order: { ...order, produ
 assert.ok(jobCard.includes('note end</b> · A4') && jobCard.includes('<b class="qty">5</b>'));
 assert.ok(jobCard.includes('-webkit-line-clamp:4'), 'a long note is not cut after two lines');
 assert.ok(!jobCard.includes('Secret'));
+const shortJob = buildDeliveryCardsHtml(deliveryCards([{ order: { ...order, products: [{ ...job, name: 'Wedding cards' }] } }]));
+assert.ok(shortJob.includes('<ul class="one">') && shortJob.includes('<span class="details">A4</span>') && shortJob.includes('<b class="qty">5</b>'));
+assert.ok(!shortJob.includes('Secret'));
 
 console.log('deliveryCards ok');
