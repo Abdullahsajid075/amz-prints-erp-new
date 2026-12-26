@@ -770,6 +770,9 @@ const OrdersList = () => {
             <Button variant="outline" onClick={fetchOrders} className="rounded-xl" data-testid="search-button">
               <RefreshCw className="h-4 w-4" />Refresh
             </Button>
+            <Button variant="outline" onClick={() => navigate('/orders/delivery-slips')} className="rounded-xl" data-testid="delivery-slips-button">
+              <Truck className="h-4 w-4" />Delivery slips
+            </Button>
             <Button onClick={() => navigate('/orders/new')} className="rounded-xl" data-testid="create-order-button">
               <Plus className="h-4 w-4" />Create Order
             </Button>

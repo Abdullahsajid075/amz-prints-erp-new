@@ -166,6 +166,7 @@ function AppRoutes() {
 
           <Route path="orders" element={<OrdersList />} />
           <Route path="orders/new" element={<OrderForm />} />
+          <Route path="orders/delivery-slips" element={<DeliverySlip />} />
           <Route path="orders/:orderId" element={<OrdersList />} />
           <Route path="orders/:orderId/edit" element={<OrderForm />} />
           <Route path="orders/:orderId/delivery-slip" element={<DeliverySlip />} />
