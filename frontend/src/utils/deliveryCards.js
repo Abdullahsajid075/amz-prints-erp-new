@@ -6,8 +6,9 @@ export const CARD_ROWS = 5;
 export const CARDS_PER_SHEET = CARD_ROWS * 2;
 const CARD_W = 89;
 const CARD_H = 51;
-const GAP = 5; // room for the cutter between cards
-const LEFT = (210 - CARD_W * 2 - GAP) / 2;
+const GAP = 5; // room for the cutter between rows
+const HALF_W = 210 / 2; // the page is cut down the middle, so each column is centred in its own half
+const LEFT = (HALF_W - CARD_W) / 2;
 const TOP = (297 - CARD_H * CARD_ROWS - GAP * (CARD_ROWS - 1)) / 2;
 
 const LINES_PER_CARD = 5;
@@ -25,7 +26,7 @@ export function cardPosition(index) {
   const column = Math.floor(slot / CARD_ROWS);
   return {
     sheet: Math.floor(index / CARDS_PER_SHEET),
-    left: LEFT + column * (CARD_W + GAP),
+    left: LEFT + column * HALF_W,
     top: TOP + row * (CARD_H + GAP),
   };
 }

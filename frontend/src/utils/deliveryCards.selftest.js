@@ -8,6 +8,7 @@ assert.ok(spots.slice(5, 10).every((s) => s.left === spots[5].left && s.left > s
 assert.equal(spots[5].top, spots[0].top);
 assert.deepEqual(spots[10], { ...spots[0], sheet: 1 });
 assert.ok(spots[1].top - spots[0].top > 51, 'cutting gap between rows');
+assert.deepEqual([spots[0].left, spots[5].left], [8, 113], 'each column is centred in its 105 mm half');
 assert.ok(spots[4].top + 51 < 297 && spots[5].left + 89 < 210, 'fits A4');
 
 // Every item is printed, over more cards when needed.
