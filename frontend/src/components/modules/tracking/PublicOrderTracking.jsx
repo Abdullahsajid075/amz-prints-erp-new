@@ -200,12 +200,6 @@ const PublicOrderTracking = () => {
                 </div>
               </div>
 
-              {order.invoiceRequired && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="track-invoice-required">
-                  {order.invoiceRequiredMessage || INVOICE_REQUIRED_MESSAGE}
-                </div>
-              )}
-
               {staffLoggedIn && !order.cancelled && !/delivered|closed/i.test(String(order.status || '')) && (
                 <Button
                   type="button"

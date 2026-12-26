@@ -101,6 +101,7 @@ function cleanCosting(raw, lineQuantity, jobName) {
     ...(version === 2 ? { version } : {}),
     materials,
     services,
+    discount: money(positive(raw.discount)),
     finalPrice: raw.finalPrice == null || raw.finalPrice === '' ? null : positive(raw.finalPrice),
   };
 }

@@ -55,6 +55,15 @@ eq(/quantity of Panaflex/.test(jobProblem({ ...own, costing: { ...own.costing, m
 const ownSaved = jobForSave(own);
 eq([ownSaved.quantity, ownSaved.size, ownSaved.rate], [4, '3x5 ft', 587.5], 'items share the job total');
 eq(jobForSave(jobFromSaved(ownSaved)).rate, 587.5, 'edit and save again');
+const withDiscount = (discount, finalPrice = null) => ({ ...own, costing: { ...own.costing, discount, finalPrice } });
+const discounted = jobForSave(withDiscount('350'));
+eq([discounted.rate * discounted.quantity, discounted.costing.discount], [2000, 350], 'discount comes off the job total');
+eq(jobTotals(jobFromSaved(discounted).costing, 4).price, 2000, 'discount is kept');
+eq(/discount must be less/.test(jobProblem(withDiscount('2350'))), true, 'discount below the total');
+const lower = jobFromSaved(jobForSave(withDiscount(0, '2000'))).costing;
+eq([lower.discount, lower.finalPrice, jobTotals(lower, 4).price], [350, null, 2000], 'a lower typed total opens as a discount');
+const higher = jobFromSaved(jobForSave(withDiscount(0, '3000'))).costing;
+eq([higher.discount, jobTotals(higher, 4).price], [0, 3000], 'a higher typed total stays');
 eq(/quantity of items/.test(jobProblem({ ...own, quantity: '' })), true, 'number of items asked');
 
 const order = { id: 'o1', orderId: 'ORD-1', products: [{ ...saved, costing: { ...saved.costing, materials: [{ ...saved.costing.materials[0], sheets: 110, taken: 60 }] } }] };
