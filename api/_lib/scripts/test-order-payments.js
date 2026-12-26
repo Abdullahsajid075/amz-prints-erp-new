@@ -782,6 +782,37 @@ const tests = {
     assert.equal(row('orders', copy.id).products[0].costing.materials[0].taken, 110);
     assert.equal(tables.purchases.length, 2);
   },
+  async 'each job of an order is approved on its own, and tracking shows jobs without rates'() {
+    jobShop();
+    const products = [job(), { ...job({ outside: false }), productId: 'calc_2', name: 'Wedding cards', approval: { by: 'typed in' } }];
+    const body = { ...customer, products, totalAmount: 4000, docType: 'Order' };
+    const order = await ok('POST', '/orders', { ...body, status: 'Proof Approval' });
+    const approved = () => row('orders', order.id).products.map((line) => line.approval?.by || '');
+    assert.deepEqual(approved(), ['', '']);
+    await ok('PATCH', `/orders/${order.id}/job-approval`, { productId: 'calc_1' });
+    assert.deepEqual(approved(), ['Boss', '']);
+    await refused(404, 'PATCH', `/orders/${order.id}/job-approval`, { productId: 'calc_9' });
+    // Saving the form, which sends no approvals, keeps them.
+    await ok('PUT', `/orders/${order.id}`, { ...body, status: 'Proof Approval' });
+    assert.deepEqual(approved(), ['Boss', '']);
+    const printing = await setStage(order, 'Printing');
+    assert.match(printing.jobNotice, /Not approved by the customer yet: Wedding cards$/);
+    await ok('PATCH', `/orders/${order.id}/job-approval`, { productId: 'calc_2' });
+    await ok('PATCH', `/orders/${order.id}/job-approval`, { productId: 'calc_1', approved: false });
+    assert.deepEqual(approved(), ['', 'Boss']);
+
+    const copy = await ok('POST', `/orders/${order.id}/duplicate`);
+    assert.ok(row('orders', copy.id).products.every((line) => !line.approval));
+
+    const track = await call('GET', `/public/track/${row('orders', order.id).tracking_number}`, {}, '');
+    assert.deepEqual(track.products, [
+      { name: 'Customized book printing', quantity: 5, size: 'A4' },
+      { name: 'Wedding cards', quantity: 5, size: 'A4' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(track), /"rate"|costing|Binding|paper|"approval"/i);
+    await setStage(order, 'Cancelled');
+    await refused(409, 'PATCH', `/orders/${order.id}/job-approval`, { productId: 'calc_1' });
+  },
   async 'a print job counts products in their own unit and services by quantity'() {
     jobShop();
     tables.products.push({ id: 'print', name: 'Color print', stock: 0, rate: 25, product_type: 'Product', track_inventory: false, variations: [] });
@@ -789,8 +820,10 @@ const tests = {
     const line = (packs) => jobForSave({
       ...emptyJob(),
       name: 'Photo album',
+      quantity: 2,
       costing: {
         version: 2,
+        discount: 100,
         materials: [
           { productId: 'paper', name: 'Photo paper 200g', unit: 'own', unitLabel: 'pack', sheetsPerPack: 1, sheetsPerPiece: packs, rate: 1200 },
           { productId: 'print', name: 'Color print', unit: 'own', unitLabel: 'page', stocked: false, sheetsPerPack: 1, sheetsPerPiece: 40, rate: 25 },
@@ -798,14 +831,14 @@ const tests = {
         services: [{ name: 'Binding', basis: 'job', quantity: 3, rate: 100, outside: true, vendorId: 'v1', vendorName: 'Binder', vendorRate: 60 }],
       },
     });
-    assert.equal(jobTotals(line(1.5).costing, 1).price, 3100);
-    const order = await ok('POST', '/orders', { ...customer, products: [line(1.5)], totalAmount: 3100, status: 'Order Received', docType: 'Order' });
+    assert.equal(jobTotals(line(1.5).costing, 1).price, 3000);
+    const order = await ok('POST', '/orders', { ...customer, products: [line(1.5)], totalAmount: 3000, status: 'Order Received', docType: 'Order' });
     assert.equal(row('products', 'paper').stock, 1.5);
     assert.equal(tables.purchases[0].total, 180);
     const kept = row('orders', order.id).products[0].costing;
-    assert.deepEqual([kept.version, kept.materials[0].taken, kept.materials[1].taken, kept.services[0].quantity], [2, 1.5, 0, 3]);
+    assert.deepEqual([kept.version, kept.discount, kept.materials[0].taken, kept.materials[1].taken, kept.services[0].quantity], [2, 100, 1.5, 0, 3]);
     assert.equal((await ok('GET', '/job-materials')).paper, undefined);
-    await ok('PUT', `/orders/${order.id}`, { ...row('orders', order.id), products: [line(5)], totalAmount: 7300 });
+    await ok('PUT', `/orders/${order.id}`, { ...row('orders', order.id), products: [line(5)], totalAmount: 7200 });
     assert.equal(row('products', 'paper').stock, 0);
     await ok('PATCH', `/orders/${order.id}/status`, { status: 'Cancelled' });
     assert.equal(row('products', 'paper').stock, 3);

@@ -101,17 +101,49 @@ function cleanCosting(raw, lineQuantity, jobName) {
     ...(version === 2 ? { version } : {}),
     materials,
     services,
+    discount: money(positive(raw.discount)),
     finalPrice: raw.finalPrice == null || raw.finalPrice === '' ? null : positive(raw.finalPrice),
   };
 }
 
 /** Rebuilds the job lines from what the browser sent. What was cut from stock comes only from the saved order. */
+/** Jobs the customer has not approved yet. Each job of an order is approved on its own. */
+function jobsToApprove(products) {
+  return jobLines(products).filter((line) => !line.approval);
+}
+
+/** Warns when an order goes to printing with jobs the customer has not approved. */
+function approvalNotice(previousStatus, order) {
+  if (!/^printing$/i.test(String(order.status || '')) || workStarted(previousStatus)) return '';
+  const names = jobsToApprove(order.products).map((line) => line.name);
+  return names.length ? `Not approved by the customer yet: ${names.join('; ')}` : '';
+}
+
+/** Records or takes back the approval of one job; returns the order's new lines. */
+function approveJob(products, productId, approval) {
+  const lines = asArray(products);
+  if (!productId || !jobLines(lines).some((line) => line.productId === productId)) {
+    throw badRequest('This job is not on the order any more. Reload the order.', 404);
+  }
+  return lines.map((line) => {
+    if (!isJobLine(line) || line.productId !== productId) return line;
+    const { approval: _old, ...job } = line;
+    return approval ? { ...job, approval } : job;
+  });
+}
+
 function prepareJobLines(products, savedProducts = []) {
-  const lines = asArray(products).map((line) => {
-    if (!isJobLine(line)) return line;
+  // An approval is only changed by approveJob, so saving the order form cannot lose or add one.
+  const approvals = new Map(jobLines(savedProducts).map((line) => [line.productId, line.approval]));
+  const lines = asArray(products).map((sent) => {
+    if (!isJobLine(sent)) return sent;
+    const { approval: _sent, ...line } = sent;
+    const approval = approvals.get(line.productId);
     const name = text(line.name, 300);
     if (!name) throw badRequest('Write the note the customer will see on the custom job.');
-    return { ...line, name, costing: cleanCosting(line.costing, line.quantity, name) };
+    return {
+      ...line, name, costing: cleanCosting(line.costing, line.quantity, name), ...(approval ? { approval } : {}),
+    };
   });
   if (!jobLines(lines).length) return lines;
   shareTaken(lines, takenPacks(savedProducts));
@@ -360,6 +392,8 @@ function cleanMaterialSetup(body = {}) {
 }
 
 module.exports = {
+  approvalNotice,
+  approveJob,
   MATERIALS_KEY,
   cleanMaterialSetup,
   eachMaterial,
@@ -367,6 +401,7 @@ module.exports = {
   isJobLine,
   jobLines,
   jobShortages,
+  jobsToApprove,
   materialSetup,
   planJobBills,
   prepareJobLines,

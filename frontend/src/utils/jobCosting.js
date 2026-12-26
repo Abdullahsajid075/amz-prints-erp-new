@@ -18,13 +18,13 @@ export const emptyService = () => ({
 });
 
 /** version 2: rows hold the amounts for the whole job, not per piece of the line quantity. */
-export const emptyCosting = () => ({ version: 2, materials: [emptyMaterial()], services: [], finalPrice: null });
+export const emptyCosting = () => ({ version: 2, materials: [emptyMaterial()], services: [], discount: 0, finalPrice: null });
 
 export const emptyJob = () => ({
   productId: `calc_${key()}`,
   productType: 'Product',
   name: '',
-  quantity: 1,
+  quantity: '',
   rate: 0,
   size: '',
   notes: '',
@@ -64,7 +64,8 @@ export function jobTotals(costing, lineQuantity) {
   const serviceAmount = sum(services, 'amount');
   const calculated = money(materialAmount + serviceAmount);
   const hasFinal = costing?.finalPrice != null && costing.finalPrice !== '';
-  const price = hasFinal ? money(positive(costing.finalPrice)) : calculated;
+  const discount = hasFinal ? 0 : money(Math.min(positive(costing?.discount), calculated));
+  const price = hasFinal ? money(positive(costing.finalPrice)) : money(calculated - discount);
   const materialCost = sum(materials, 'costAmount');
   const vendorCost = sum(services, 'vendorTotal');
   return {
@@ -75,6 +76,7 @@ export function jobTotals(costing, lineQuantity) {
     serviceAmount,
     calculated,
     hasFinal,
+    discount,
     price,
     materialCost,
     vendorCost,
@@ -94,7 +96,7 @@ export function priceJob(job) {
 /** What stops a job from being saved, or ''. */
 export function jobProblem(job) {
   if (!String(job?.name || '').trim()) return 'Write the note the customer will see on the custom job';
-  if (!(Number(job.quantity) > 0)) return `${job.name}: enter the quantity`;
+  if (!(Number(job.quantity) > 0)) return `${job.name}: enter the quantity of items`;
   const count = countFor(job.costing, job.quantity);
   for (const m of job.costing?.materials || []) {
     if (m.productId) {
@@ -108,7 +110,9 @@ export function jobProblem(job) {
     if (name && s.basis === 'job' && s.quantity != null && !(positive(s.quantity) > 0)) return `${job.name}: enter the quantity of ${name}`;
     if (name && s.outside && !s.vendorId) return `${job.name}: select the vendor who does ${name}`;
   }
-  if (!(jobTotals(job.costing, job.quantity).price > 0)) return `${job.name}: add a product or service with its price`;
+  const totals = jobTotals(job.costing, job.quantity);
+  if (totals.discount > 0 && !(totals.price > 0)) return `${job.name}: the discount must be less than ${totals.calculated}`;
+  if (!(totals.price > 0)) return `${job.name}: add a product or service with its price`;
   return '';
 }
 
@@ -128,6 +132,7 @@ export function jobForSave(job) {
       ...(costing.version === 2 ? { version: 2 } : {}),
       materials: (costing.materials || []).filter((m) => m.productId).map(({ _key, ...m }) => m),
       services: (costing.services || []).filter((s) => String(s.name || '').trim()).map(({ _key, ...s }) => s),
+      discount: positive(costing.discount),
       finalPrice: costing.finalPrice === '' ? null : costing.finalPrice ?? null,
     },
   };
@@ -136,19 +141,28 @@ export function jobForSave(job) {
 /** A saved order line made ready for editing. Older jobs get their rows as whole-job amounts and one note line. */
 export function jobFromSaved(line) {
   const old = line.costing.version !== 2;
-  const { materials, services } = jobTotals(line.costing, line.quantity);
+  const { materials, services, calculated, hasFinal, discount, price } = jobTotals(line.costing, line.quantity);
+  // A lower total typed by hand, as the form once allowed, is a discount now.
+  const lowered = hasFinal && price < calculated;
   return {
     ...line,
-    ...(old ? { name: [line.name, line.size, line.notes].filter(Boolean).join(', '), size: '', notes: '' } : {}),
+    ...(old ? { name: [line.name, line.notes].filter(Boolean).join(', '), notes: '' } : {}),
     costing: {
       version: 2,
       materials: materials.map(({ amount, costAmount, ...m }) => ({
         ...m, _key: key(), ...(old ? { sheetsPerPiece: m.sheets, extraSheets: 0 } : {}),
       })),
       services: services.map(({ amount, count, ...s }) => ({ ...s, _key: key(), basis: 'job', quantity: count })),
-      finalPrice: line.costing.finalPrice ?? null,
+      discount: lowered ? money(calculated - price) : discount,
+      finalPrice: lowered ? null : line.costing.finalPrice ?? null,
     },
   };
+}
+
+/** An order's jobs, and those the customer has not approved yet. */
+export function jobApprovals(order) {
+  const jobs = (Array.isArray(order?.products) ? order.products : []).filter(isJobLine);
+  return { jobs, waiting: jobs.filter((job) => !job.approval) };
 }
 
 /** Material rows of an order's jobs that stock has not covered yet. */

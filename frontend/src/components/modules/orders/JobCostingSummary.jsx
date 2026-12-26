@@ -24,6 +24,7 @@ export default function JobCostingSummary({ line }) {
           <span>{formatCurrency(s.amount)}</span>
         </p>
       ))}
+      {totals.discount > 0 && <p className="flex justify-between gap-3"><span>Discount</span><span>-{formatCurrency(totals.discount)}</span></p>}
       <p className="flex justify-between gap-3 border-t border-orange-100 pt-1 font-semibold">
         <span>Our cost {formatCurrency(totals.ownCost)}{totals.costMissing ? ' (some buying prices not entered)' : ''}</span>
         <span className={totals.profit < 0 ? 'text-red-700' : 'text-emerald-700'}>Profit {formatCurrency(totals.profit)}</span>

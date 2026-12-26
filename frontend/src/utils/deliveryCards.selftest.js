@@ -28,4 +28,14 @@ assert.ok(html.includes('ALI-1234'));
 assert.equal(html.match(/class="sheet"/g).length, 1);
 assert.ok(!buildDeliveryCardsHtml(cards, { print: false }).includes('window.print'));
 
+// A print job shows its note, size and quantity, never what it is made of.
+const job = { name: `Customized book printing ${'long note '.repeat(12)}end`, size: 'A4', quantity: 5, costing: { materials: [{ name: 'Secret paper' }], services: [{ name: 'Secret binding' }] } };
+const jobCard = buildDeliveryCardsHtml(deliveryCards([{ order: { ...order, products: [job] } }]));
+assert.ok(jobCard.includes('note end</b> · A4') && jobCard.includes('<b class="qty">5</b>'));
+assert.ok(jobCard.includes('-webkit-line-clamp:4'), 'a long note is not cut after two lines');
+assert.ok(!jobCard.includes('Secret'));
+const shortJob = buildDeliveryCardsHtml(deliveryCards([{ order: { ...order, products: [{ ...job, name: 'Wedding cards' }] } }]));
+assert.ok(shortJob.includes('<ul class="one">') && shortJob.includes('<span class="details">A4</span>') && shortJob.includes('<b class="qty">5</b>'));
+assert.ok(!shortJob.includes('Secret'));
+
 console.log('deliveryCards ok');

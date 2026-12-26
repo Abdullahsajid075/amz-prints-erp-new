@@ -42,7 +42,7 @@ function Cell({ label, className = '', children }) {
 function Num({ label, className = '', onChange, testId, value, ...props }) {
   return (
     <Input
-      className={`h-9 bg-white text-right ${className}`}
+      className={`h-9 bg-white px-2 text-right [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none ${className}`}
       type="number"
       min="0"
       step="any"
@@ -55,14 +55,11 @@ function Num({ label, className = '', onChange, testId, value, ...props }) {
   );
 }
 
-/** Shown when the rate was changed for this order; the saved rate itself stays as it is. */
-function SavedRate({ saved, value, onUse, testId }) {
-  if (!(saved > 0) || Number(value) === saved) return null;
-  return (
-    <span className="text-xs text-gray-600" data-testid={testId}>
-      Saved rate {formatCurrency(saved)}. <button type="button" className="font-semibold text-[#a73206] underline" onClick={() => onUse(saved)}>Use it</button>
-    </span>
-  );
+/** The saved rate is shown, not typed. Only a product or service without a rate asks for one. */
+function Rate({ label, fixed, value, onChange, testId }) {
+  return fixed
+    ? <p className="flex h-9 items-center text-sm max-md:h-10 sm:justify-end" data-testid={testId}>{formatCurrency(value)}</p>
+    : <Num label={label} value={value} onChange={onChange} testId={testId} />;
 }
 
 function Section({ icon: Icon, title, columns, empty, children, addLabel, onAdd, addTestId }) {
@@ -154,13 +151,6 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
     });
   };
 
-  const setUnit = (index, unit, product) => {
-    const material = costing.materials[index];
-    const variation = variationsOf(product).find((v) => String(v.id) === String(material.variationId));
-    const sheetsPerPack = unit === 'own' ? 1 : setup[product.id]?.sheetsPerPack ?? '';
-    setMaterial(index, { unit, sheetsPerPack, taken: 0, ...pricing(product, variation, unit, sheetsPerPack) });
-  };
-
   const setPackSize = (index, value, product) => {
     const material = costing.materials[index];
     const variation = variationsOf(product).find((v) => String(v.id) === String(material.variationId));
@@ -213,26 +203,35 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
 
   return (
     <div className="space-y-2" data-testid={testId}>
-      <div>
-        <Label htmlFor={noteId}>Note for the customer *</Label>
-        <Input
-          id={noteId}
-          className="mt-1 h-10 bg-white"
-          maxLength={300}
-          value={job.name}
-          onChange={(e) => change({ name: e.target.value })}
-          placeholder="e.g. Customized book printing, A4, 20 pages"
-          data-testid={`${testId}-note`}
-        />
-        <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-600">
-          <Printer className="h-3.5 w-3.5 shrink-0" />Only this line and the job total print on the slip and invoice.
-          {Number(job.quantity) !== 1 && ` Printed quantity: ${job.quantity}.`}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_8rem]">
+        <div className="col-span-2 sm:col-span-1">
+          <Label htmlFor={noteId}>Order note *</Label>
+          <Input
+            id={noteId}
+            className="mt-1 bg-white"
+            maxLength={300}
+            value={job.name}
+            onChange={(e) => change({ name: e.target.value })}
+            placeholder="e.g. Customized book printing, 20 pages"
+            data-testid={`${testId}-note`}
+          />
+        </div>
+        <div>
+          <Label htmlFor={`${noteId}-q`}>Quantity *</Label>
+          <Num id={`${noteId}-q`} label="Quantity of items" className="mt-1" value={job.quantity} onChange={(quantity) => change({ quantity })} placeholder="e.g. 5" testId={`${testId}-quantity`} />
+        </div>
+        <div>
+          <Label htmlFor={`${noteId}-s`}>Size</Label>
+          <Input id={`${noteId}-s`} className="mt-1 bg-white" maxLength={60} value={job.size || ''} onChange={(e) => change({ size: e.target.value })} placeholder="e.g. A4" data-testid={`${testId}-size`} />
+        </div>
+        <p className="col-span-full flex items-center gap-1.5 text-xs text-gray-600">
+          <Printer className="h-3.5 w-3.5 shrink-0" />The note, quantity and size print on the slips. The products and services below do not.
         </p>
       </div>
 
       <Section
         icon={Package}
-        title="Products"
+        title="Products for the whole job"
         columns={['Quantity', 'Rate', 'Price']}
         empty={!costing.materials.length && 'No product in this job.'}
         addLabel="Add product"
@@ -246,7 +245,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
           const variation = variations.find((v) => String(v.id) === String(material.variationId));
           const own = material.unit === 'own';
           const packKnown = setup[material.productId]?.sheetsPerPack > 0;
-          const savedRate = product ? pricing(product, variation, own ? 'own' : 'sheet', material.sheetsPerPack).rate : 0;
+          const fixed = !material.productId || (!!product && pricing(product, variation, own ? 'own' : 'sheet', material.sheetsPerPack).rate > 0);
           return (
             <div key={material._key} className={ROW} data-testid={`${testId}-material-${index}`}>
               <Cell label="Product" className="col-span-3 sm:col-span-1">
@@ -265,7 +264,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               </Cell>
               <div className="sm:hidden">{removeButton('materials', index, 'Remove product')}</div>
               <Cell label="Quantity"><Num label="Quantity" value={material.sheetsPerPiece} onChange={(v) => setMaterial(index, { sheetsPerPiece: v })} testId={`${testId}-sheets-${index}`} /></Cell>
-              <Cell label="Rate"><Num label="Rate" disabled={!material.productId} value={material.rate} onChange={(rate) => setMaterial(index, { rate })} testId={`${testId}-rate-${index}`} /></Cell>
+              <Cell label="Rate"><Rate label="Rate" fixed={fixed} value={material.rate} onChange={(rate) => setMaterial(index, { rate })} testId={`${testId}-rate-${index}`} /></Cell>
               <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-8 items-center max-md:h-10 justify-end text-sm font-semibold" data-testid={`${testId}-amount-${index}`}>{formatCurrency(row.amount)}</p></Cell>
               <div className="hidden sm:block">{removeButton('materials', index, 'Remove product')}</div>
               {material.productId && (
@@ -276,12 +275,6 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
                       {variations.map((v) => <option key={v.id} value={v.id}>{variationLabel(v)}</option>)}
                     </select>
                   )}
-                  {tracksInventory(product) && (
-                    <select className={SMALL_SELECT} aria-label="Count in" value={own ? 'own' : 'sheet'} onChange={(e) => setUnit(index, e.target.value, product)} data-testid={`${testId}-unit-${index}`}>
-                      <option value="own">Count in {product?.unit || 'pcs'}</option>
-                      <option value="sheet">Count in sheets</option>
-                    </select>
-                  )}
                   {!own && !packKnown && (
                     <label className="flex items-center gap-1.5 text-xs">
                       Sheets in 1 {product?.unit || 'pack'} *
@@ -289,7 +282,6 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
                     </label>
                   )}
                   <StockLine material={material} count={row.sheets} product={product} />
-                  <SavedRate saved={savedRate} value={material.rate} onUse={(rate) => setMaterial(index, { rate })} testId={`${testId}-saved-rate-${index}`} />
                 </div>
               )}
             </div>
@@ -330,7 +322,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               </Cell>
               <div className="sm:hidden">{removeButton('services', index, 'Remove service')}</div>
               <Cell label="Quantity"><Num label="Quantity" value={service.quantity} onChange={(quantity) => setService(index, { quantity })} testId={`${testId}-service-quantity-${index}`} /></Cell>
-              <Cell label="Charge"><Num label="Charge" disabled={!service.name} value={service.rate} onChange={(rate) => setService(index, { rate })} testId={`${testId}-service-rate-${index}`} /></Cell>
+              <Cell label="Charge"><Rate label="Charge" fixed={!service.name || (!!product && priceOf(product) > 0)} value={service.rate} onChange={(rate) => setService(index, { rate })} testId={`${testId}-service-rate-${index}`} /></Cell>
               <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-8 items-center max-md:h-10 justify-end text-sm font-semibold">{formatCurrency(row.amount)}</p></Cell>
               <div className="hidden sm:block">{removeButton('services', index, 'Remove service')}</div>
               {service.name && (
@@ -352,7 +344,6 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
                     </label>
                   )}
                   {row.vendorTotal > 0 && <span className="text-xs text-gray-600">Vendor bill {formatCurrency(row.vendorTotal)}</span>}
-                  <SavedRate saved={product ? priceOf(product) : 0} value={service.rate} onUse={(rate) => setService(index, { rate })} testId={`${testId}-saved-charge-${index}`} />
                 </div>
               )}
             </div>
@@ -366,16 +357,20 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
             <p>Staff only: our cost {formatCurrency(totals.ownCost)}, profit <strong className={totals.profit < 0 ? 'text-red-700' : 'text-emerald-700'} data-testid={`${testId}-profit`}>{formatCurrency(totals.profit)}</strong>{totals.costMissing && ' (some buying prices are not entered)'}</p>
           )}
           {totals.hasFinal ? (
-            <p>Added up: {formatCurrency(totals.calculated)}. <button type="button" className="font-semibold text-[#a73206] underline" onClick={() => setCosting({ finalPrice: null })}>Use this total</button></p>
-          ) : totals.calculated > 0 && (
-            <button type="button" className="font-semibold text-[#a73206] underline" onClick={() => setCosting({ finalPrice: totals.calculated })} data-testid={`${testId}-change-total`}>Give a different total</button>
-          )}
+            <p>Total typed earlier. Added up: {formatCurrency(totals.calculated)}. <button type="button" className="font-semibold text-[#a73206] underline" onClick={() => setCosting({ finalPrice: null })}>Use this total</button></p>
+          ) : totals.discount > 0 && <p>Before discount: {formatCurrency(totals.calculated)}</p>}
         </div>
-        <div className="ml-auto flex items-center gap-3">
-          <span className="text-sm font-semibold">Job total</span>
-          {totals.hasFinal
-            ? <Num label="Job total" className="w-32 font-bold" value={costing.finalPrice} onChange={(finalPrice) => setCosting({ finalPrice })} testId={`${testId}-final`} />
-            : <strong className="text-lg text-[#a73206]" data-testid={`${testId}-total`}>{formatCurrency(totals.price)}</strong>}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-5 gap-y-1">
+          {!totals.hasFinal && (
+            <label className="flex items-center gap-2 text-sm">
+              Discount (Rs)
+              <Num label="Discount in rupees" className="w-24" value={costing.discount || ''} onChange={(discount) => setCosting({ discount })} placeholder="0" testId={`${testId}-discount`} />
+            </label>
+          )}
+          <span className="flex items-center gap-3">
+            <span className="text-sm font-semibold">Job total</span>
+            <strong className="text-lg text-[#a73206]" data-testid={`${testId}-total`}>{formatCurrency(totals.price)}</strong>
+          </span>
         </div>
       </div>
 

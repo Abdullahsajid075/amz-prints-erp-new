@@ -15,7 +15,7 @@ import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPic
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
 import DirectSaleItem from '@/components/modules/orders/DirectSaleItem';
 import JobCostingEditor from '@/components/modules/orders/JobCostingEditor';
-import { emptyJob, isJobLine, jobForSave, jobFromSaved, jobProblem } from '@/utils/jobCosting';
+import { emptyJob, isJobLine, jobForSave, jobFromSaved, jobProblem, jobTotals } from '@/utils/jobCosting';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { ORDER_STATUS, ORDER_STATUS_OPTIONS, isWebsiteOrder, isPendingStatus, normalizeOrderStatus } from '@/utils/constants';
 import { formatCurrency } from '@/utils/helpers';
@@ -45,7 +45,9 @@ const emptyProduct = () => ({
   productType: 'Product',
 });
 
-const lineAmount = ({ quantity, rate }) => Number(((Number(quantity) || 0) * (Number(rate) || 0)).toFixed(2));
+const lineAmount = (line) => (isJobLine(line)
+  ? jobTotals(line.costing, line.quantity).price
+  : Number(((Number(line.quantity) || 0) * (Number(line.rate) || 0)).toFixed(2)));
 
 const isServiceLine = (line, catalog = []) => {
   if (String(line?.productType || '').toLowerCase() === 'service') return true;
@@ -54,7 +56,7 @@ const isServiceLine = (line, catalog = []) => {
 };
 
 const SALE_TYPES = [
-  { job: true, id: 'job', icon: Printer, title: 'Print job', hint: 'One note for the customer. Products and services make the price.' },
+  { job: true, id: 'job', icon: Printer, title: 'Print job', hint: 'Order note, quantity and size. Products and services make the price.' },
   { job: false, id: 'direct', icon: ShoppingBag, title: 'Direct sale', hint: 'A product, full packet, plain print or service, sold as it is.' },
 ];
 
