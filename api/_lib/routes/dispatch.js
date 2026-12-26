@@ -108,6 +108,7 @@ const {
 } = require('../lib/orderPayments');
 const { linesOf, linesToSave, purchaseIdFromCode, vendorCopy, withoutPictures } = require('../lib/purchaseOrders');
 const { findDuplicateContact, duplicateContactMessage } = require('../lib/duplicateGuard');
+const { assistantStep, assistantStatus } = require('../lib/assistant');
 
 function expenseIsApproved(row) {
   if (!row) return false;
@@ -538,6 +539,14 @@ function assertCustomerNotBlocked(row) {
   if (isBlocked(row)) {
     throw new Error('Customer is blocked: ' + (row.block_reason || 'Contact Admin to unblock.'));
   }
+}
+
+/** The row saved by an earlier try of the same request, so a retry never moves stock or money twice. */
+async function savedAlready(table, rowId) {
+  if (!rowId) return null;
+  const { data, error } = await supabase.from(table).select('*').eq('id', rowId).maybeSingle();
+  if (error) throw error;
+  return data;
 }
 
 async function loadCustomer(cid) {
@@ -1736,6 +1745,16 @@ async function findByPublicCode(table, columns, code) {
   return results.map((result) => (result.data || [])[0]).find(Boolean) || null;
 }
 
+/** Reads one of the routes below as the signed-in user, for the assistant's lookups. */
+async function readRoute(token, path, query = {}) {
+  const answer = await new Promise((resolve, reject) => {
+    const res = { headersSent: false, setHeader() {}, status() { return res; }, json(payload) { res.headersSent = true; resolve(payload); } };
+    dispatch({ method: 'GET', query: { ...query, path, token }, headers: {}, body: {} }, res).catch(reject);
+  });
+  if (answer?._status >= 400) throw Object.assign(new Error(answer.message), { statusCode: answer._status });
+  return answer;
+}
+
 async function dispatch(req, res) {
   try {
     const path = String(req.query.path || '/').trim() || '/';
@@ -2252,6 +2271,14 @@ async function dispatch(req, res) {
         }
         throw error;
       }
+    }
+
+    if (path === '/assistant/status' && method === 'GET') return send(res, assistantStatus(sanitizeUser(user)));
+    if (path === '/assistant/chat' && method === 'POST') {
+      return send(res, await assistantStep(body, sanitizeUser(user), {
+        read: (route, query) => readRoute(token, route, query),
+        stockCountAllowed: allowManualInventoryStock,
+      }));
     }
 
     if (path === '/company-assets' || path.startsWith('/company-assets/')) {
@@ -3049,6 +3076,8 @@ async function dispatch(req, res) {
         })) return sendError(res, 'Provide up to eight valid media links.', 400);
       }
       if (path === '/products' && method === 'POST') {
+        const repeated = await savedAlready('products', body.id);
+        if (repeated) return send(res, await withCosts(mapProduct(repeated)));
         const row = preserveProductStock({ ...productFromBody(body), variations: variationRowsFromBody(body) }, null, {
           allowManualStock: await allowManualInventoryStock(),
         });
@@ -3160,6 +3189,8 @@ async function dispatch(req, res) {
         return vendor ? send(res, vendor) : sendError(res, 'Not found', 404);
       }
       if (method === 'POST' && path === '/vendors') {
+        const repeated = await savedAlready('vendors', body.id);
+        if (repeated) return send(res, mapVendor(repeated));
         const allVendors = await readAll('vendors', 'id,name,phone');
         const dupe = findDuplicateContact(allVendors, { name: body.name, phone: body.phone });
         if (dupe) return sendError(res, duplicateContactMessage('Vendor', dupe.fields), 409);
@@ -3209,6 +3240,8 @@ async function dispatch(req, res) {
         });
       }
       if (path === '/purchases' && method === 'POST') {
+        const repeated = await savedAlready('purchases', body.id);
+        if (repeated) return send(res, mapPurchase(repeated));
         const row = purchaseFromBody(body);
         row.items = linesToSave(row.items);
         await applyPurchaseInventoryTransition(null, row, user);
@@ -3415,6 +3448,8 @@ async function dispatch(req, res) {
           body.customerName = posCust.name || 'Walk-in';
           if (!body.customerPhone) body.customerPhone = posCust.phone || '';
         } else if (body.customerPhone || body.customerName) {
+          const repeated = await savedAlready('orders', body.id);
+          if (repeated) return send(res, await withInvoiceMeta(mapOrder(repeated)));
           const cust = await upsertCustomerFromOrder(body);
           if (cust) body.customerId = cust.id;
         }

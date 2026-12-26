@@ -45,6 +45,7 @@ import PublicSlipVerify from '@/components/modules/tracking/PublicSlipVerify';
 import PaymentDetails from '@/components/modules/tracking/PaymentDetails';
 import PublicEmployeeVerify from '@/components/modules/employees/PublicEmployeeVerify';
 import CustomerPortal from '@/components/modules/portal/CustomerPortal';
+import Assistant from '@/components/modules/assistant/Assistant';
 import Tasks from '@/components/modules/tasks/Tasks';
 import Acknowledgments from '@/components/modules/acknowledgments/Acknowledgments';
 import { LiveOrdersProvider } from '@/context/LiveOrdersContext';
@@ -211,6 +212,7 @@ function AppRoutes() {
           <Route path="pos/settings" element={<POSSettings />} />
           <Route path="pos/statement" element={<Navigate to="/accounts/pos-statement" replace />} />
 
+          <Route path="assistant" element={<Assistant />} />
           <Route path="calculator" element={<PrintingCostCalculator />} />
 
           <Route path="accounts" element={<Accounts />} />

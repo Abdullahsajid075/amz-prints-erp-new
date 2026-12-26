@@ -1,10 +1,11 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { FileText, PackagePlus, Quote, ShoppingCart, Store, TrendingDown, Truck, UserPlus, Wallet } from 'lucide-react';
+import { Sparkles, FileText, PackagePlus, Quote, ShoppingCart, Store, TrendingDown, Truck, UserPlus, Wallet } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useAuth } from '@/context/AuthContext';
 
 const ACTIONS = [
+  { icon: Sparkles, label: 'Ask AI', path: '/assistant', module: 'assistant' },
   { icon: ShoppingCart, label: 'New order', path: '/orders/new', module: 'orders' },
   { icon: Store, label: 'POS sale', path: '/pos', module: 'pos' },
   { icon: FileText, label: 'New invoice', path: '/invoices/new', module: 'invoices' },

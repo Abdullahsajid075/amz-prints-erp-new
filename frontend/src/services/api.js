@@ -17,6 +17,11 @@ export const authAPI = {
   getCurrentUser: () => gasRequest('GET', '/auth/me', withToken()),
 };
 
+export const assistantAPI = {
+  status: () => gasRequest('GET', '/assistant/status', withToken()),
+  chat: (data) => gasRequest('POST', '/assistant/chat', withToken({ data })),
+};
+
 export const companyAssetsAPI = {
   list: () => gasRequest('GET', '/company-assets', withToken()),
   create: (data) => gasRequest('POST', '/company-assets', withToken({ data })),

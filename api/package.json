@@ -9,12 +9,13 @@
     "dev": "node --watch server.js",
     "migrate:seed": "node _lib/scripts/seed-admin.js",
     "migrate:gas": "node _lib/scripts/migrate-from-gas.js",
-    "test": "node _lib/lib/helpers.selftest.js && node _lib/scripts/test-ledger.js && node _lib/scripts/test-order-payments.js && node _lib/scripts/test-photo-cache.js && node _lib/lib/deliveryWorkflow.selftest.js && node _lib/lib/deliveryScenarios.selftest.js && node _lib/lib/mapToken.selftest.js && node _lib/lib/inventoryStock.selftest.js && node _lib/lib/orderCancelInvoice.selftest.js && node _lib/lib/corsOrigins.selftest.js && node _lib/lib/websiteCatalogSync.selftest.js && node _lib/lib/memoCache.selftest.js && node _lib/lib/duplicateGuard.selftest.js && node _lib/lib/visitingCards.selftest.js"
+    "test": "node _lib/lib/helpers.selftest.js && node _lib/scripts/test-ledger.js && node _lib/scripts/test-order-payments.js && node _lib/scripts/test-photo-cache.js && node _lib/lib/deliveryWorkflow.selftest.js && node _lib/lib/deliveryScenarios.selftest.js && node _lib/lib/mapToken.selftest.js && node _lib/lib/inventoryStock.selftest.js && node _lib/lib/orderCancelInvoice.selftest.js && node _lib/lib/corsOrigins.selftest.js && node _lib/lib/websiteCatalogSync.selftest.js && node _lib/lib/memoCache.selftest.js && node _lib/lib/duplicateGuard.selftest.js && node _lib/lib/visitingCards.selftest.js && node _lib/lib/assistant.selftest.js"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@supabase/supabase-js": "2.49.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",

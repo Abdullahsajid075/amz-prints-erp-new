@@ -22,4 +22,8 @@ assertEqual(canAccessModule(staffNoPerms, 'accounts'), false, 'accounts stays ga
 const staffWithAccounts = { role: 'Staff', permissions: ['accounts'] };
 assertEqual(canAccessModule(staffWithAccounts, 'accounts'), true, 'accounts opens up once granted');
 
+// The assistant costs money for every question, so staff get it only when an admin allows it.
+assertEqual(canAccessPath(staffNoPerms, '/assistant'), false, 'the assistant is closed without the permission');
+assertEqual(canAccessPath({ role: 'Staff', permissions: ['assistant'] }, '/assistant'), true, 'the assistant opens once granted');
+
 console.log('permissions.selftest passed');
