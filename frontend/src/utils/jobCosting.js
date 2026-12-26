@@ -24,7 +24,7 @@ export const emptyJob = () => ({
   productId: `calc_${key()}`,
   productType: 'Product',
   name: '',
-  quantity: 1,
+  quantity: '',
   rate: 0,
   size: '',
   notes: '',
@@ -94,7 +94,7 @@ export function priceJob(job) {
 /** What stops a job from being saved, or ''. */
 export function jobProblem(job) {
   if (!String(job?.name || '').trim()) return 'Write the note the customer will see on the custom job';
-  if (!(Number(job.quantity) > 0)) return `${job.name}: enter the quantity`;
+  if (!(Number(job.quantity) > 0)) return `${job.name}: enter the quantity of items`;
   const count = countFor(job.costing, job.quantity);
   for (const m of job.costing?.materials || []) {
     if (m.productId) {
@@ -139,7 +139,7 @@ export function jobFromSaved(line) {
   const { materials, services } = jobTotals(line.costing, line.quantity);
   return {
     ...line,
-    ...(old ? { name: [line.name, line.size, line.notes].filter(Boolean).join(', '), size: '', notes: '' } : {}),
+    ...(old ? { name: [line.name, line.notes].filter(Boolean).join(', '), notes: '' } : {}),
     costing: {
       version: 2,
       materials: materials.map(({ amount, costAmount, ...m }) => ({

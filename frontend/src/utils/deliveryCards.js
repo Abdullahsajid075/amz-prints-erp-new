@@ -37,7 +37,7 @@ function itemOf(product) {
     .filter((part, i, all) => part && part !== name && all.indexOf(part) === i)
     .join(' · ');
   const length = name.length + (details ? details.length + 3 : 0);
-  return { name, details, quantity: product?.quantity ?? 0, lines: length > CHARS_PER_LINE ? 2 : 1 };
+  return { name, details, quantity: product?.quantity ?? 0, lines: Math.min(LINES_PER_CARD, Math.max(1, Math.ceil(length / CHARS_PER_LINE))) };
 }
 
 /** One order's items, split so that no card is overfilled and no item is left out. */
@@ -74,7 +74,7 @@ function cardHtml({ order, address, customerCode, qr, items, part }, index, comp
     order.date && `Booked ${formatDate(order.date)}`,
     order.deliveryDate && `Delivery ${formatDate(order.deliveryDate)}`,
   ].filter(Boolean).join(' · ');
-  const rows = items.map((item) => `<li><span class="item${item.lines > 1 ? ' two' : ''}" dir="auto"><b>${escapeHtml(item.name)}</b>${
+  const rows = items.map((item) => `<li><span class="item${item.lines > 1 ? ' long' : ''}"${item.lines > 1 ? ` style="-webkit-line-clamp:${item.lines}"` : ''} dir="auto"><b>${escapeHtml(item.name)}</b>${
     item.details ? ` · ${escapeHtml(item.details)}` : ''}</span><b class="qty">${escapeHtml(item.quantity)}</b></li>`).join('');
   return `<article class="card" style="left:${mm(left)};top:${mm(top)}">
     <div class="head">
@@ -129,7 +129,7 @@ export function buildDeliveryCardsHtml(cards, { company = {}, print = true } = {
   ul { flex:1; list-style:none; }
   li { display:flex; justify-content:space-between; gap:2mm; padding-top:.35mm; line-height:1.2; }
   .item { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .item.two { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .item.long { white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; }
   .qty { font-size:8.5pt; line-height:1; }
   .foot { display:flex; justify-content:space-between; gap:2mm; font-size:6pt; color:#666; white-space:nowrap; }
 </style></head><body>

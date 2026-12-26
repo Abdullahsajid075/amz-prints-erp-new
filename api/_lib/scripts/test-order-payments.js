@@ -789,6 +789,7 @@ const tests = {
     const line = (packs) => jobForSave({
       ...emptyJob(),
       name: 'Photo album',
+      quantity: 2,
       costing: {
         version: 2,
         materials: [

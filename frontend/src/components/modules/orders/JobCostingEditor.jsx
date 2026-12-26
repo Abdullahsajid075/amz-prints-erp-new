@@ -42,7 +42,7 @@ function Cell({ label, className = '', children }) {
 function Num({ label, className = '', onChange, testId, value, ...props }) {
   return (
     <Input
-      className={`h-9 bg-white text-right ${className}`}
+      className={`h-9 bg-white px-2 text-right [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none ${className}`}
       type="number"
       min="0"
       step="any"
@@ -213,26 +213,35 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
 
   return (
     <div className="space-y-2" data-testid={testId}>
-      <div>
-        <Label htmlFor={noteId}>Note for the customer *</Label>
-        <Input
-          id={noteId}
-          className="mt-1 h-10 bg-white"
-          maxLength={300}
-          value={job.name}
-          onChange={(e) => change({ name: e.target.value })}
-          placeholder="e.g. Customized book printing, A4, 20 pages"
-          data-testid={`${testId}-note`}
-        />
-        <p className="mt-1 flex items-center gap-1.5 text-xs text-gray-600">
-          <Printer className="h-3.5 w-3.5 shrink-0" />Only this line and the job total print on the slip and invoice.
-          {Number(job.quantity) !== 1 && ` Printed quantity: ${job.quantity}.`}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_8rem]">
+        <div className="col-span-2 sm:col-span-1">
+          <Label htmlFor={noteId}>Order note *</Label>
+          <Input
+            id={noteId}
+            className="mt-1 bg-white"
+            maxLength={300}
+            value={job.name}
+            onChange={(e) => change({ name: e.target.value })}
+            placeholder="e.g. Customized book printing, 20 pages"
+            data-testid={`${testId}-note`}
+          />
+        </div>
+        <div>
+          <Label htmlFor={`${noteId}-q`}>Quantity *</Label>
+          <Num id={`${noteId}-q`} label="Quantity of items" className="mt-1" value={job.quantity} onChange={(quantity) => change({ quantity })} placeholder="e.g. 5" testId={`${testId}-quantity`} />
+        </div>
+        <div>
+          <Label htmlFor={`${noteId}-s`}>Size</Label>
+          <Input id={`${noteId}-s`} className="mt-1 bg-white" maxLength={60} value={job.size || ''} onChange={(e) => change({ size: e.target.value })} placeholder="e.g. A4" data-testid={`${testId}-size`} />
+        </div>
+        <p className="col-span-full flex items-center gap-1.5 text-xs text-gray-600">
+          <Printer className="h-3.5 w-3.5 shrink-0" />The note, quantity and size print on the slips. The products and services below do not.
         </p>
       </div>
 
       <Section
         icon={Package}
-        title="Products"
+        title="Products for the whole job"
         columns={['Quantity', 'Rate', 'Price']}
         empty={!costing.materials.length && 'No product in this job.'}
         addLabel="Add product"
