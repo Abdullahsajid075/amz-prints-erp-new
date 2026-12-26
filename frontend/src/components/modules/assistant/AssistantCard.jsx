@@ -1,13 +1,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ListChecks, Loader2, PackageCheck, PackagePlus, Scale, ShoppingCart } from 'lucide-react';
+import { Check, GraduationCap, ListChecks, Loader2, PackageCheck, PackagePlus, Scale, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import WhatsAppIcon from '@/components/shared/WhatsAppIcon';
 import { notifyOrderEvent } from '@/services/notifications';
 import { formatCurrency } from '@/utils/helpers';
 import { confirmCard, dismissCard } from './assistantChat';
 
-const ICONS = { order: ShoppingCart, order_status: ListChecks, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
+const ICONS = { order: ShoppingCart, order_status: ListChecks, lessons: GraduationCap, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
 
 function Line({ line, kind }) {
   const counted = line.quantity != null;
@@ -60,8 +60,8 @@ export default function AssistantCard({ item }) {
       </h3>
       {card.details.length > 0 && (
         <dl className="space-y-1 border-b border-gray-100 px-3 py-2">
-          {card.details.map(({ label, value }) => (
-            <div key={label} className="flex gap-3"><dt className="w-28 shrink-0 text-gray-600">{label}</dt><dd className="min-w-0 break-words font-medium">{value}</dd></div>
+          {card.details.map(({ label, value }, index) => (
+            <div key={index} className="flex gap-3"><dt className="w-28 shrink-0 break-words text-gray-600">{label}</dt><dd dir="auto" className="min-w-0 whitespace-pre-line break-words font-medium">{value}</dd></div>
           ))}
         </dl>
       )}
@@ -77,7 +77,7 @@ export default function AssistantCard({ item }) {
         {state === 'saved' ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p className="flex items-center gap-1.5 font-semibold text-emerald-800" data-testid="assistant-card-saved"><Check className="h-4 w-4" />{result.done}</p>
-            <Link to={result.link} className="font-medium text-[#a73206] underline max-md:py-2">{result.linkText}</Link>
+            {result.link && <Link to={result.link} className="font-medium text-[#a73206] underline max-md:py-2">{result.linkText}</Link>}
             {result.order && (
               <Button type="button" size="sm" variant="outline" onClick={() => notifyOrderEvent({ event: result.event || 'created', order: result.order, sendEmail: false })}>
                 <WhatsAppIcon className="mr-1.5 h-4 w-4" />Tell customer

@@ -35,7 +35,8 @@ const DATA = {
   ],
 };
 let countAllowed = false;
-const context = { read: async (path) => DATA[path], stockCountAllowed: async () => countAllowed };
+let lessons = [];
+const context = { lessons: async () => lessons, read: async (path) => DATA[path], stockCountAllowed: async () => countAllowed };
 const admin = { name: 'Owner', role: 'Admin', permissions: [] };
 
 (async () => {
@@ -43,6 +44,8 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   process.env.GEMINI_API_URL = `http://127.0.0.1:${gemini.address().port}`;
   delete process.env.GEMINI_API_KEY;
   const { assistantStep, assistantStatus, toolsFor } = require('./assistant');
+  const { changeLessons } = require('./assistantLessons');
+  const { calculate } = require('./calculate');
 
   assert.deepEqual(assistantStatus(admin), { configured: false, allowed: true });
   await assert.rejects(assistantStep({ message: 'hi' }, admin, context), /not set up/);
@@ -52,7 +55,7 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   await assert.rejects(assistantStep({ message: 'hi' }, { role: 'Staff', permissions: ['all'] }, context), (e) => e.statusCode === 403);
 
   // Staff are offered only the tools of the screens they may open.
-  assert.deepEqual(toolsFor({ role: 'Staff', permissions: ['assistant', 'orders'] }).map((t) => t.name), ['find_products', 'find_customers', 'find_orders', 'prepare_order', 'prepare_order_status']);
+  assert.deepEqual(toolsFor({ role: 'Staff', permissions: ['assistant', 'orders'] }).map((t) => t.name), ['find_products', 'find_customers', 'find_orders', 'calculate', 'prepare_order', 'prepare_order_status']);
 
   const card = async (name, input, user = admin) => {
     answers = [call(name, input)];
@@ -120,6 +123,26 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   await refused('prepare_order_status', { order: 'ORD-0013ONL', status: 'Printing' }, /is Delivered/);
   await refused('prepare_order_status', { order: 'Ali', status: 'Printing' }, /no order/);
   await refused('prepare_order_status', { order: 'ORD-0014ONL', status: 'Printing' }, /no access/, { role: 'Staff', permissions: ['assistant', 'warehouse'] });
+
+  // What an admin teaches is prepared as a card, and goes along with every later question.
+  const taught = await card('prepare_lessons', { save: [{ topic: 'Offset printing', text: 'Plate Rs 700 each' }] });
+  assert.deepEqual(taught.card.details, [{ label: 'Offset printing', value: 'Plate Rs 700 each' }]);
+  lessons = changeLessons(lessons, taught.card.save, 'Owner');
+  assert.equal(changeLessons(lessons, taught.card.save).length, 1, 'pressing Save twice keeps one');
+  assert.match(JSON.stringify(asked.at(-1).systemInstruction), /None yet/);
+  const better = await card('prepare_lessons', { save: [{ id: lessons[0].id, topic: 'Offset printing', text: 'Plate Rs 800 each' }] });
+  assert.match(asked.at(-1).systemInstruction.parts[0].text, /Offset printing: Plate Rs 700 each/);
+  assert.equal(changeLessons(lessons, better.card.save)[0].text, 'Plate Rs 800 each');
+  assert.deepEqual(changeLessons(lessons, (await card('prepare_lessons', { forget: [lessons[0].id] })).card.save), []);
+  await refused('prepare_lessons', { save: [{ id: 'made-up', topic: 'x', text: 'y' }] }, /no lesson/);
+  await refused('prepare_lessons', { save: [{ topic: 'x', text: 'y'.repeat(1501) }] }, /Split/);
+  await refused('prepare_lessons', { save: [{ topic: 'x', text: 'y' }] }, /no access/, { role: 'Staff', permissions: ['assistant', 'all'] });
+  assert.throws(() => changeLessons([], { save: Array.from({ length: 50 }, (_, i) => ({ id: `l${i}`, topic: 'x', text: 'y'.repeat(1500) })) }), /full/);
+
+  assert.equal(calculate('ceil(1000 / 8) * 1.05 * 12 + (4 * 700)'), 4375);
+  assert.equal(calculate('ceil(1.1 * 10) - -2 × 3'), 17);
+  for (const wrong of ['', '2 +', '1 / 0', '(2', '2 3', 'process.exit(1)', 'constructor(1)', '1.2.3']) assert.throws(() => calculate(wrong), undefined, wrong);
+  await refused('calculate', { expression: '2 +' }, /could not be worked out/);
 
   await refused('prepare_stock_count', { items: [{ product_id: 'p1', new_quantity: 3 }] }, /Inventory Mode/);
   countAllowed = true;

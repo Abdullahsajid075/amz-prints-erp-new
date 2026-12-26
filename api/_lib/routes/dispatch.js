@@ -109,6 +109,7 @@ const {
 const { linesOf, linesToSave, purchaseIdFromCode, vendorCopy, withoutPictures } = require('../lib/purchaseOrders');
 const { findDuplicateContact, duplicateContactMessage } = require('../lib/duplicateGuard');
 const { assistantStep, assistantStatus } = require('../lib/assistant');
+const { LESSONS_KEY, changeLessons, lessonsOf } = require('../lib/assistantLessons');
 
 function expenseIsApproved(row) {
   if (!row) return false;
@@ -2278,7 +2279,21 @@ async function dispatch(req, res) {
       return send(res, await assistantStep(body, sanitizeUser(user), {
         read: (route, query) => readRoute(token, route, query),
         stockCountAllowed: allowManualInventoryStock,
+        lessons: async () => lessonsOf(await getSettingsObject()),
       }));
+    }
+    if (path === '/assistant/lessons' && ['GET', 'POST'].includes(method)) {
+      if (!isAdminRole(user)) return sendError(res, 'Only an admin can teach the AI Agent.', 403);
+      // Read fresh: a change made from an old copy would drop someone else's lesson.
+      const { data, error } = await supabase.from('settings').select('value').eq('key', LESSONS_KEY).maybeSingle();
+      if (error) throw error;
+      const lessons = lessonsOf({ [LESSONS_KEY]: data?.value });
+      if (method === 'GET') return send(res, lessons);
+      const next = changeLessons(lessons, body, user.name || user.username);
+      const saved = await supabase.from('settings').upsert({ key: LESSONS_KEY, value: next, updated_at: new Date().toISOString() });
+      if (saved.error) throw saved.error;
+      clearCache('settings:all');
+      return send(res, next);
     }
 
     if (path === '/company-assets' || path.startsWith('/company-assets/')) {
@@ -2431,11 +2446,16 @@ async function dispatch(req, res) {
 
     // Settings
     if (path === '/settings') {
-      if (method === 'GET') return send(res, await getSettingsObject());
+      if (method === 'GET') {
+        const { [LESSONS_KEY]: lessons, ...settings } = await getSettingsObject();
+        return send(res, settings);
+      }
       if (method === 'PUT' || method === 'POST') {
-        // The settings page sends back everything it read; purchase prices change only on the product form.
-        const { [COSTS_KEY]: ignored, ...rest } = body;
-        return send(res, await saveSettingsObject(rest));
+        // The settings page sends back everything it read; purchase prices change only on the product form,
+        // and lessons only in the AI Agent.
+        const { [COSTS_KEY]: ignored, [LESSONS_KEY]: taught, ...rest } = body;
+        const { [LESSONS_KEY]: lessons, ...settings } = await saveSettingsObject(rest);
+        return send(res, settings);
       }
     }
 
