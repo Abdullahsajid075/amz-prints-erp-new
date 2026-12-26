@@ -4412,4 +4412,4 @@ async function dispatch(req, res) {
   }
 }
 
-module.exports = { dispatch };
+module.exports = { dispatch, readRoute };

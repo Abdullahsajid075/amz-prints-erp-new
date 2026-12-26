@@ -5,7 +5,8 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const { dispatch } = require('./routes/dispatch');
+const { dispatch, readRoute } = require('./routes/dispatch');
+const { agentPages } = require('./lib/agentPages');
 const { isAllowedOrigin, parseOrigins } = require('./lib/corsOrigins');
 
 const app = express();
@@ -36,6 +37,9 @@ function sendHealth(_req, res) {
   });
 }
 
+// Homepage, robots.txt, sitemap, llms.txt and the MCP server. Never handles `?path=` requests.
+app.use(agentPages((path) => readRoute('', path)));
+
 // Vercel may mount this app at /, /api, or /api/index
 app.all('*', (req, res) => {
   const p = String(req.path || '/').replace(/\/+$/, '') || '/';
@@ -44,6 +48,9 @@ app.all('*', (req, res) => {
   if (isHealth || (!gasPath && (p === '/' || p === '/api' || p === '/api/index'))) {
     return sendHealth(req, res);
   }
+  // ERP calls always carry `?path=` and report errors as `_status` in a 200.
+  // Any other address is simply not a page here, so say so with a real 404.
+  if (!gasPath) return res.status(404).json({ message: `Not found: ${p}`, _status: 404 });
   // `dispatch` is async and Express never awaits or catches what a route
   // handler returns, so a rejection here — even one dispatch's own
   // try/catch didn't anticipate — would otherwise become an unhandled

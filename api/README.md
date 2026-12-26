@@ -17,6 +17,14 @@ Frontend: `REACT_APP_GAS_API_URL=http://localhost:3000`
 
 Health: `http://localhost:3000/health`
 
+## Pages for people, search engines and AI agents
+
+`_lib/lib/agentPages.js` serves the homepage (HTML, or Markdown for `Accept: text/markdown`),
+`/robots.txt`, `/sitemap.xml`, `/llms.txt`, `/.well-known/mcp/server-card.json` and a
+read-only MCP server at `/mcp` with two tools: `search_products` and `track_order`.
+`/` still answers with the health JSON when a client asks for `application/json`.
+Requests with `?path=` never reach these pages. Unknown addresses without `?path=` get a real 404.
+
 ## Copy live data from GAS
 
 ```bash
