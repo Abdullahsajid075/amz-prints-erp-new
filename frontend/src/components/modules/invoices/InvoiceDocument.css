@@ -71,6 +71,12 @@
 .inv-detail { color: var(--inv-muted); font-size: 11px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
 .inv-calc { display: none; }
 
+/* Purchase orders: a picture of what to supply, and a quantity that cannot be missed */
+.inv-pictured { display: flex; align-items: center; gap: 12px; }
+.inv-pictured img { width: 38mm; height: 32mm; flex: none; border: 1px solid var(--inv-line); border-radius: 4px; background: #fff; object-fit: contain; }
+.inv-items tr:has(.inv-pictured img) td { vertical-align: middle; }
+.inv-items .inv-quantity { color: var(--inv-ink); font-size: 15px; font-weight: 700; }
+
 /* Payment, notes, totals */
 .inv-summary { display: grid; grid-template-columns: minmax(0, 1fr) 76mm; gap: 24px; align-items: start; margin-top: 16px; }
 .inv-side { display: grid; gap: 14px; }
@@ -84,6 +90,7 @@
 .inv-line strong { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .inv-grand { margin: 5px 0; padding: 8px 10px; background: var(--inv-ink); color: #fff; font-size: 15px; font-weight: 700; }
 .inv-grand strong { font-weight: 700; }
+.inv-grand:only-child { margin: 0; }
 .inv-due { color: var(--inv-accent); font-size: 14px; font-weight: 700; }
 .inv-due strong { font-weight: 700; }
 .inv-due.is-paid { color: var(--inv-paid); }
@@ -118,6 +125,7 @@
 .inv-sheet[data-template='classic'] .inv-items th { color: #fff; }
 .inv-sheet[data-template='classic'] .inv-items td + td { border-left: 1px solid var(--inv-line); }
 .inv-sheet[data-template='classic'] .inv-totals { border: 1px solid var(--inv-ink); padding: 5px 0; }
+.inv-sheet[data-template='classic'] .inv-totals:has(> .inv-grand:only-child) { padding: 0; }
 .inv-sheet[data-template='classic'] .inv-foot { border-top: 1px solid var(--inv-ink); }
 
 /* Modern: tinted panels */
@@ -172,6 +180,9 @@
     & .inv-money { order: -1; }
     & .inv-col-wide { display: none; }
     & .inv-calc { display: block; }
+    & .inv-title { flex-wrap: wrap; text-align: left; }
+    & .inv-pictured { flex-direction: column; align-items: flex-start; gap: 6px; }
+    & .inv-pictured img { width: 100%; max-width: 38mm; }
     & .inv-foot { flex-direction: column; align-items: flex-start; margin-top: 18px; }
     & .inv-foot-end { margin-left: 0; text-align: left; }
     & .inv-barcode { margin-left: 0; }

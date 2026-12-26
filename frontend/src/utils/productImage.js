@@ -84,8 +84,9 @@ export function encodeProductImageFile(file, opts = {}) {
             } else if (q > 0.75) {
               q = Math.max(0.75, +(q - 0.03).toFixed(2));
             } else if (w > 640) {
-              w = Math.max(640, Math.round(w * 0.9));
-              h = Math.max(640, Math.round(h * 0.9));
+              const scale = Math.max(640, w * 0.9) / w;
+              w = Math.round(w * scale);
+              h = Math.max(1, Math.round(h * scale));
             } else if (q > 0.55) {
               q = Math.max(0.55, +(q - 0.05).toFixed(2));
             } else {

@@ -233,6 +233,10 @@ export const trackPublic = (id) =>
 export const trackDeliverPublic = (id) =>
   gasRequest('POST', `/public/track/${encodeURIComponent(String(id || '').trim())}/deliver`, withToken({ data: {} }));
 
+/** The purchase order a vendor opens from the link or the QR, without signing in. */
+export const getPublicPurchase = (shareToken) =>
+  gasRequest('GET', `/public/purchase/${encodeURIComponent(String(shareToken || '').trim())}`);
+
 export const verifyPublic = (id) =>
   gasRequest('GET', `/public/verify/${encodeURIComponent(String(id || '').trim())}`);
 

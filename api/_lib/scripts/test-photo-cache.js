@@ -109,6 +109,14 @@ async function run() {
   api.memory.clearCache();
   assert.equal((await api.call('GET', '/customers')).list[0].notes, 'Changed');
 
+  // Purchase orders: the list never carries pictures, and reads them once.
+  tables.purchases = Array.from({ length: 5 }, (_, i) => ({ id: `u${i}`, purchase_no: `PO-${i}`, status: 'Draft', items: [{ name: 'Paper', quantity: 2, rate: 5, imageId: 'img1', image: PHOTO }] }));
+  assert.equal((await api.call('GET', '/purchases')).list[4].items[0].imageId, 'img1');
+  assert.ok((await measure(() => api.call('GET', '/purchases')))[0] < 10000);
+  await api.call('PUT', '/purchases/u1', { poNumber: 'PO-1', status: 'Draft', items: [{ name: 'Card', quantity: 3, rate: 5, imageId: 'img1' }] });
+  assert.equal((await api.call('GET', '/purchases')).list.find((p) => p.id === 'u1').items[0].name, 'Card');
+  assert.equal(tables.purchases[1].items[0].image, PHOTO);
+
   // Settings are kept, but a save shows at once.
   await api.call('GET', '/settings');
   assert.equal((await measure(() => api.call('GET', '/public/branding')))[0], 0);

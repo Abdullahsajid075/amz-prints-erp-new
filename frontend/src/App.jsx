@@ -31,6 +31,7 @@ import Reports from '@/components/modules/reports/Reports';
 import Settings from '@/components/modules/settings/Settings';
 import Vendors from '@/components/modules/vendors/Vendors';
 import Purchases from '@/components/modules/purchases/Purchases';
+import PurchaseOrderView from '@/components/modules/purchases/PurchaseOrderView';
 import CompanyAssets from '@/components/modules/purchases/CompanyAssets';
 import Quotations from '@/components/modules/quotations/Quotations';
 import QuotationForm from '@/components/modules/quotations/QuotationForm';
@@ -91,6 +92,14 @@ function AppRoutes() {
           element={(
             <BrandProvider>
               <InvoiceView isPublic={true} />
+            </BrandProvider>
+          )}
+        />
+        <Route
+          path="/po/:shareToken"
+          element={(
+            <BrandProvider>
+              <PurchaseOrderView isPublic />
             </BrandProvider>
           )}
         />
@@ -184,6 +193,7 @@ function AppRoutes() {
 
           <Route path="products" element={<Navigate to="/warehouse/products" replace />} />
           <Route path="purchases" element={<Purchases />} />
+          <Route path="purchases/orders/:purchaseId" element={<PurchaseOrderView />} />
           <Route path="purchases/assets" element={<CompanyAssets />} />
           <Route path="purchases/vendors" element={<Vendors />} />
           <Route path="inventory" element={<Navigate to="/warehouse/inventory" replace />} />

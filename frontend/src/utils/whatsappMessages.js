@@ -1,5 +1,6 @@
 /** Wording shared by every WhatsApp message, and the messages that are not editable in Settings. */
 import { formatDate } from './helpers.js';
+import { purchaseLineName, purchaseQuantity } from './purchaseOrder.js';
 import { slipMoney } from './slipMoney.js';
 
 const COMPANY = 'Amazon Printing Services';
@@ -133,9 +134,9 @@ export function orderReminderMessage(type, { name, orderNo, total, balance, comp
   return paragraphs ? compose(name || 'Customer', paragraphs, companyName) : '';
 }
 
-export function purchaseOrderMessage(purchase, { reminder = false, companyName } = {}) {
+export function purchaseOrderMessage(purchase, { reminder = false, companyName, link = '' } = {}) {
   const list = purchase.items || [];
-  const items = list.slice(0, 8).map((item, i) => `${i + 1}. ${item.name || 'Item'} × ${item.quantity || 0}`);
+  const items = list.slice(0, 8).map((item, i) => `${i + 1}. ${purchaseLineName(item)} × *${purchaseQuantity(item)}*`);
   if (list.length > 8) items.push(`and ${list.length - 8} more`);
   const orderedOn = formatDate(purchase.date);
   const dueOn = formatDate(purchase.expectedDeliveryDate);
@@ -147,11 +148,12 @@ export function purchaseOrderMessage(purchase, { reminder = false, companyName }
     [
       number && `PO No: *${number}*`,
       !reminder && orderedOn && `PO date: ${orderedOn}`,
-      dueOn && `Expected delivery: *${dueOn}*`,
+      dueOn && `Expected arrival: *${dueOn}*`,
       Number(purchase.totalAmount) > 0 && `Total: ${rupees(purchase.totalAmount)}`,
     ],
     items.length > 0 && ['*Items*', ...items],
-    !reminder && purchase.notes && `Notes: ${purchase.notes}`,
+    !reminder && purchase.notes && `Message: ${purchase.notes}`,
+    link && `${list.some((item) => item.imageId || item.image) ? 'Purchase order with pictures' : 'Purchase order'}: ${link}`,
     reminder
       ? 'Kindly confirm the delivery status.'
       : 'Kindly confirm availability and the delivery date.',

@@ -88,6 +88,9 @@ const po = { vendorName: 'Paper House', poNumber: 'PO-7', items: many, totalAmou
 checkText(purchaseOrderMessage(po), 'purchase order');
 checkText(purchaseOrderMessage(po, { reminder: true }), 'delivery reminder');
 assert(purchaseOrderMessage(po).includes('and 52 more'), 'long purchase order');
+const pictured = purchaseOrderMessage({ ...po, items: [{ name: 'Art paper', variationName: 'A4', quantity: 1200, unit: 'pack', imageId: 'img_1' }] }, { link: 'https://erp.amzprints.com/po/x-1' });
+checkText(pictured, 'purchase order with a picture');
+assert(pictured.includes('1. Art paper (A4) × *1,200 pack*') && pictured.includes('with pictures: https://erp.amzprints.com/po/x-1'), 'quantity and link');
 
 const ledger = ledgerMessage({ name: 'Ali', billed: 1, paid: 0, outstanding: 1, statement: many });
 checkText(ledger, 'ledger');
