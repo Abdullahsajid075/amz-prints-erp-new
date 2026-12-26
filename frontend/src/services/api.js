@@ -88,7 +88,6 @@ export const productsAPI = {
   getById: (id) => gasRequest('GET', `/products/${id}`, withToken()),
   create: (data) => gasRequest('POST', '/products', withToken({ data })),
   update: (id, data) => gasRequest('PUT', `/products/${id}`, withToken({ data })),
-  updateVariations: (id, variations) => gasRequest('PUT', `/products/${id}/variations`, withToken({ data: { variations } })),
   delete: (id) => gasRequest('DELETE', `/products/${id}`, withToken()),
   publishWebsite: () => gasRequest('POST', '/products/publish-website', withToken({ data: {} })),
 };

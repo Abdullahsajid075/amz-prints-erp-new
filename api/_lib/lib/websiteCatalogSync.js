@@ -11,6 +11,9 @@
  * Deriving it from the actual request host makes this self-healing if the
  * API domain ever changes again.
  */
+const { defaultChoices, priceChoices } = require('./productOptions');
+const { showProductOptions } = require('./websiteProductOptions');
+
 function websiteCatalogSyncScript(apiBase) {
   const base = String(apiBase || 'https://api.amzprints.com').trim().replace(/\/+$/, '');
   return `(function () {
@@ -76,18 +79,23 @@ function websiteCatalogSyncScript(apiBase) {
     return ready(p) && p.showOnWebsite !== false;
   }
 
+  function money(amount) {
+    return 'Rs. ' + amount.toLocaleString('en-PK', {
+      minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+      maximumFractionDigits: 2,
+    });
+  }
+
+  ${defaultChoices.toString()}
+  ${priceChoices.toString()}
+  ${showProductOptions.toString()}
+
   function showSalePrice(element, product) {
     if (!element || !product) return;
-    var regular = Number(product.basePrice || product.rate);
-    var sale = Number(product.salePrice);
+    var regular = Number(product.regularPrice || product.basePrice || product.rate);
+    var sale = Number(product.effectivePrice || product.salePrice);
     if (!Number.isFinite(regular) || !Number.isFinite(sale) || sale <= 0 || sale >= regular) return;
 
-    var money = function (amount) {
-      return 'Rs. ' + amount.toLocaleString('en-PK', {
-        minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
-        maximumFractionDigits: 2,
-      });
-    };
     var originalPrice = document.createElement('del');
     originalPrice.className = 'product-price__old';
     originalPrice.style.textDecoration = 'line-through';
@@ -126,6 +134,8 @@ function websiteCatalogSyncScript(apiBase) {
       card.style.display = 'none';
       card.setAttribute('data-amz-delisted', '1');
     });
+
+    showProductOptions(allow, { money: money, defaultChoices: defaultChoices, priceChoices: priceChoices });
 
     var modalTitle = document.querySelector('[data-pm-title]');
     var modalPrice = document.querySelector('[data-pm-price]');

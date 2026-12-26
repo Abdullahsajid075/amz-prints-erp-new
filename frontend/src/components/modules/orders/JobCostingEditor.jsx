@@ -4,12 +4,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useMarkUnsaved } from '@/components/ui/unsaved-guard';
+import { LineOptions } from '@/components/shared/ProductOptionPicker';
 import ProductPicker from '@/components/shared/ProductPicker';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
 import { vendorsAPI } from '@/services/api';
 import { formatCurrency } from '@/utils/helpers';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
 import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
+import { lineChoices } from '@/utils/productOptions';
 import { productStock } from '@/utils/purchaseNeeds';
 import { emptyMaterial, emptyService, jobTotals, priceJob } from '@/utils/jobCosting';
 import { Package, Plus, Printer, Trash2, Wrench } from 'lucide-react';
@@ -19,9 +21,8 @@ const SMALL_SELECT = 'h-8 max-w-full rounded-md border bg-white px-2 text-xs';
 const ROW = 'grid grid-cols-[1fr_1fr_1fr_2.25rem] items-start gap-x-2 gap-y-1.5 px-2.5 py-1.5 sm:grid-cols-[minmax(0,1fr)_5.5rem_6.5rem_6.5rem_2.25rem]';
 const ADD_VENDOR = '__add__';
 const isProduct = (p) => !isServiceItem(p);
-const priceOf = (product, variation) => Number(catalogFieldsForOrderLine(product, variation).rate) || 0;
-const variationsOf = (product) => (Array.isArray(product?.variations) ? product.variations : []);
-const variationLabel = (v) => v.name || [v.size, v.color, v.material].filter(Boolean).join(' / ') || v.sku;
+/** With no choices given, the price is that of the first variation. */
+const priceOf = (product, choiceIds = null) => Number(catalogFieldsForOrderLine(product, null, choiceIds).rate) || 0;
 const showCount = (value) => Number((Number(value) || 0).toFixed(2));
 
 function RateHint(product) {
@@ -120,47 +121,47 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
   const productOf = (id) => catalog.find((p) => String(p.id) === String(id));
 
   /** Rate and buying price of a product, for its own unit or for one sheet out of the pack. */
-  const pricing = (product, variation, unit, sheetsPerPack) => {
+  const pricing = (product, choiceIds, unit, sheetsPerPack) => {
     const known = setup[product.id];
-    const own = priceOf(product, variation);
-    if (unit === 'own') return { rate: own, cost: known?.packCost || 0 };
+    const own = priceOf(product, choiceIds);
+    const packCost = known?.packCost || Number(product.costPrice) || 0;
+    if (unit === 'own') return { rate: own, cost: packCost };
     const perPack = Number(sheetsPerPack) || 0;
     return {
       rate: known?.rate || (perPack ? Number((own / perPack).toFixed(2)) : 0),
-      cost: known?.packCost && perPack ? Number((known.packCost / perPack).toFixed(4)) : 0,
+      cost: perPack ? Number((packCost / perPack).toFixed(4)) : 0,
     };
   };
 
-  const pickMaterial = (index, product, variation = null) => {
+  const pickMaterial = (index, product, fields = product && catalogFieldsForOrderLine(product)) => {
     const { _key, sheetsPerPiece } = costing.materials[index];
     if (!product) {
       setMaterial(index, { ...emptyMaterial(), _key });
       return;
     }
-    const fields = catalogFieldsForOrderLine(product, variation);
     setMaterial(index, {
       ...emptyMaterial(),
       _key,
       sheetsPerPiece,
       productId: fields.productId,
       variationId: fields.variationId,
+      options: fields.options,
       name: fields.name,
       unitLabel: product.unit || 'pcs',
       stocked: tracksInventory(product),
-      ...pricing(product, variation, 'own'),
+      ...pricing(product, lineChoices(fields), 'own'),
     });
   };
 
   const setPackSize = (index, value, product) => {
     const material = costing.materials[index];
-    const variation = variationsOf(product).find((v) => String(v.id) === String(material.variationId));
-    setMaterial(index, { sheetsPerPack: value, ...pricing(product, variation, 'sheet', value) });
+    setMaterial(index, { sheetsPerPack: value, ...pricing(product, lineChoices(material), 'sheet', value) });
   };
 
-  const pickService = (index, product) => {
+  const pickService = (index, product, fields = product && catalogFieldsForOrderLine(product)) => {
     setService(index, product
-      ? { productId: String(product.id), name: product.name, rate: priceOf(product) }
-      : { productId: '', name: '', rate: 0 });
+      ? { productId: fields.productId, name: fields.name, options: fields.options, rate: fields.rate }
+      : { productId: '', name: '', options: [], rate: 0 });
   };
 
   const removeRow = (list, index) => setCosting({ [list]: costing[list].filter((_, i) => i !== index) });
@@ -241,11 +242,9 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
         {costing.materials.map((material, index) => {
           const row = totals.materials[index];
           const product = productOf(material.productId);
-          const variations = variationsOf(product);
-          const variation = variations.find((v) => String(v.id) === String(material.variationId));
           const own = material.unit === 'own';
           const packKnown = setup[material.productId]?.sheetsPerPack > 0;
-          const fixed = !material.productId || (!!product && pricing(product, variation, own ? 'own' : 'sheet', material.sheetsPerPack).rate > 0);
+          const fixed = !material.productId || (!!product && pricing(product, lineChoices(material), own ? 'own' : 'sheet', material.sheetsPerPack).rate > 0);
           return (
             <div key={material._key} className={ROW} data-testid={`${testId}-material-${index}`}>
               <Cell label="Product" className="col-span-3 sm:col-span-1">
@@ -269,12 +268,9 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               <div className="hidden sm:block">{removeButton('materials', index, 'Remove product')}</div>
               {material.productId && (
                 <div className="order-last col-span-full flex empty:hidden flex-wrap items-center gap-x-3 gap-y-1.5">
-                  {variations.length > 0 && (
-                    <select className={SMALL_SELECT} aria-label="Variation" value={material.variationId || ''} onChange={(e) => pickMaterial(index, product, variations.find((v) => String(v.id) === e.target.value) || null)}>
-                      <option value="">Select variation</option>
-                      {variations.map((v) => <option key={v.id} value={v.id}>{variationLabel(v)}</option>)}
-                    </select>
-                  )}
+                  <div className="w-full empty:hidden">
+                    <LineOptions product={product} line={material} onChange={(fields) => pickMaterial(index, product, fields)} testId={`${testId}-material-options-${index}`} />
+                  </div>
                   {!own && !packKnown && (
                     <label className="flex items-center gap-1.5 text-xs">
                       Sheets in 1 {product?.unit || 'pack'} *
@@ -322,11 +318,14 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               </Cell>
               <div className="sm:hidden">{removeButton('services', index, 'Remove service')}</div>
               <Cell label="Quantity"><Num label="Quantity" value={service.quantity} onChange={(quantity) => setService(index, { quantity })} testId={`${testId}-service-quantity-${index}`} /></Cell>
-              <Cell label="Charge"><Rate label="Charge" fixed={!service.name || (!!product && priceOf(product) > 0)} value={service.rate} onChange={(rate) => setService(index, { rate })} testId={`${testId}-service-rate-${index}`} /></Cell>
+              <Cell label="Charge"><Rate label="Charge" fixed={!service.name || (!!product && priceOf(product, lineChoices(service)) > 0)} value={service.rate} onChange={(rate) => setService(index, { rate })} testId={`${testId}-service-rate-${index}`} /></Cell>
               <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-8 items-center max-md:h-10 justify-end text-sm font-semibold">{formatCurrency(row.amount)}</p></Cell>
               <div className="hidden sm:block">{removeButton('services', index, 'Remove service')}</div>
               {service.name && (
                 <div className="order-last col-span-full flex empty:hidden flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <div className="w-full empty:hidden">
+                    <LineOptions product={product} line={service} onChange={(fields) => pickService(index, product, fields)} testId={`${testId}-service-options-${index}`} />
+                  </div>
                   <select className={SMALL_SELECT} aria-label="Who does it" value={service.outside ? String(service.vendorId) : ''} onChange={(e) => pickVendor(index, e.target.value)} data-testid={`${testId}-service-vendor-${index}`}>
                     <option value="">Done by us</option>
                     <optgroup label="Done by a vendor">

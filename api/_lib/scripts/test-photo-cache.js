@@ -39,7 +39,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'DELETE') tables[table] = rows.filter((row) => !match.includes(row));
     const columns = (url.searchParams.get('select') || '*').split(',');
     // The live table lacks columns the code knows, as has happened before.
-    const unknown = table === 'products' && ['image', 'offset_pricing'].find((c) => columns.includes(c));
+    const unknown = table === 'products' && ['image', 'track_inventory'].find((c) => columns.includes(c));
     if (unknown) return reply(400, { code: '42703', message: `column products.${unknown} does not exist` });
     // Supabase never answers with more than 1000 rows.
     const from = Number(url.searchParams.get('offset') || 0);

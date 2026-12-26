@@ -205,6 +205,7 @@ const OrderForm = () => {
               productId: p.productId || '',
               variationId: p.variationId || '',
               variationName: p.variationName || '',
+              options: p.options || [],
               sku: p.sku || '',
               quantity: service ? 1 : (Number(p.quantity) || 1),
               rate: Number(p.rate) || 0,
@@ -382,12 +383,13 @@ const OrderForm = () => {
     });
   };
 
-  const applyVariation = (index, product, variation) => {
-    const fields = catalogFieldsForOrderLine(product, variation);
+  const applyOptions = (index, fields) => {
     setFormData((prev) => ({
       ...prev,
       products: prev.products.map((line, i) => (
-        i === index ? { ...line, ...fields, amountInput: undefined, _key: line._key, quantity: line.quantity || 1 } : line
+        i === index
+          ? { ...line, ...fields, notes: line.notes || '', description: line.description || '', amountInput: undefined, _key: line._key, quantity: line.quantity || 1 }
+          : line
       )),
     }));
   };
@@ -526,6 +528,7 @@ const OrderForm = () => {
           productId: p.productId || '',
           variationId: p.variationId || '',
           variationName: p.variationName || '',
+          options: p.options || [],
           name: p.name || '',
           quantity: qty,
           rate: Number(p.rate) || 0,
@@ -921,7 +924,7 @@ const OrderForm = () => {
                           picked={catalog.find((x) => String(x.id) === String(product.productId || catalogValueFor(product)))}
                           amount={lineAmount(product)}
                           onPick={(p) => pickProduct(index, p)}
-                          onVariation={(picked, variation) => applyVariation(index, picked, variation)}
+                          onOptions={(fields) => applyOptions(index, fields)}
                           onAddNew={(name) => goAddProduct(index, name)}
                           onChange={(field, value) => handleProductChange(index, field, value)}
                           onPatch={(patch) => changeJob(index, { ...product, ...patch })}

@@ -1,3 +1,4 @@
+import { defaultChoices, selectionFields } from './productOptions.js';
 /** Product catalog images — HD for website (Drive); Sheets only stores URLs. */
 
 /** Google Sheets cell max is 50k; used only as Drive-failure fallback. */
@@ -183,29 +184,29 @@ export function fitImagesForSheets(images) {
   return list.slice(0, MAX_PRODUCT_IMAGES);
 }
 
-/** Strip catalog-only fields before saving onto order/invoice line items */
-export function catalogFieldsForOrderLine(product = {}, variation = null) {
+/**
+ * An order line for a catalog product. Without choices the required variations take
+ * their first choice, so the price is the first variation's price.
+ */
+export function catalogFieldsForOrderLine(product = {}, variation = null, choiceIds = null) {
   const type = product.productType || product.product_type || 'Product';
   const isService = String(type).toLowerCase() === 'service';
-  const varPrice = variation && variation.price != null && variation.price !== ''
-    ? Number(variation.price)
-    : null;
-  const rate = (Number.isFinite(varPrice) && varPrice > 0)
-    ? varPrice
-    : (Number(product.salePrice || product.sale_price || 0) > 0
-      ? Number(product.salePrice || product.sale_price)
-      : Number(product.rate ?? product.basePrice ?? 0) || 0);
-  const varName = variation ? (variation.name || [variation.size, variation.color, variation.material].filter(Boolean).join(' / ')) : '';
+  const groups = product.optionGroups || [];
+  const starting = () => {
+    const defaults = defaultChoices(groups);
+    if (!variation) return defaults;
+    const own = groups.find((group) => group.choices.some((choice) => choice.id === variation.id));
+    return [variation.id, ...defaults.filter((id) => !own?.choices.some((choice) => choice.id === id))];
+  };
+  const { stock, ...picked } = selectionFields(product, choiceIds || starting());
   return {
     productId: String(product.id || product.productId || ''),
-    variationId: variation?.id || '',
-    variationName: varName,
-    name: varName ? `${product.name || ''} — ${varName}` : (product.name || ''),
+    ...picked,
+    name: picked.variationName ? `${product.name || ''} — ${picked.variationName}` : (product.name || ''),
     quantity: 1,
-    rate,
-    size: isService ? '' : (variation?.size || product.size || ''),
-    material: isService ? '' : (variation?.material || product.material || ''),
-    sku: variation?.sku || product.sku || '',
+    size: isService ? '' : (stock?.size || product.size || ''),
+    material: isService ? '' : (stock?.material || product.material || ''),
+    sku: stock?.sku || product.sku || '',
     notes: isService ? (product.description || '') : '',
     productType: isService ? 'Service' : 'Product',
     description: isService ? (product.description || '') : '',

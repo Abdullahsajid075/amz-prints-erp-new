@@ -54,6 +54,13 @@ function eachMaterial(products) {
   return jobLines(products).flatMap((line) => asArray(line.costing.materials));
 }
 
+/** The chosen variations of a row, so the form shows them again. The price is already in the rate. */
+function chosenOptions(row) {
+  const options = asArray(row.options).filter((o) => o && text(o.id)).slice(0, 50)
+    .map((o) => ({ id: text(o.id), group: text(o.group), name: text(o.name) }));
+  return options.length ? { options } : {};
+}
+
 function cleanCosting(raw, lineQuantity, jobName) {
   const version = num(raw.version) === 2 ? 2 : 1;
   const quantity = version === 2 ? 1 : lineQuantity;
@@ -64,6 +71,7 @@ function cleanCosting(raw, lineQuantity, jobName) {
     const row = {
       productId: text(m.productId),
       variationId: text(m.variationId),
+      ...chosenOptions(m),
       name: text(m.name),
       ...(own ? { unit: 'own', unitLabel: text(m.unitLabel, 40) } : {}),
       ...(m.stocked === false ? { stocked: false } : {}),
@@ -87,6 +95,7 @@ function cleanCosting(raw, lineQuantity, jobName) {
     return {
       ...(text(s.productId) ? { productId: text(s.productId) } : {}),
       name: text(s.name),
+      ...chosenOptions(s),
       basis,
       ...(basis === 'job' ? { quantity: count } : {}),
       rate: positive(s.rate),

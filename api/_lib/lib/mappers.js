@@ -1,5 +1,6 @@
 const { num, truthy, dateKey } = require('./util');
 const { asArray, uniqueStrings, parseImages, isBlocked, invoiceStatusFromPaid, customerPhoto, stripPhotoFromNotes, isWebsiteCatalogReady } = require('./helpers');
+const { optionView } = require('./productOptions');
 const { shareCode, withoutPictures } = require('./purchaseOrders');
 
 function mapCustomer(row) {
@@ -75,6 +76,7 @@ function mapProduct(row) {
   if (!row) return null;
   const rate = num(row.rate);
   const salePrice = num(row.sale_price);
+  const options = optionView(asArray(row.variations), { rate, salePrice });
   const images = parseImages(row.images, row.image || '');
   const img = images[0] || row.image || '';
   const catalogReady = isWebsiteCatalogReady({ images, description: row.description, fullDescription: row.full_description, image: img });
@@ -90,7 +92,8 @@ function mapProduct(row) {
     basePrice: rate,
     rate,
     salePrice,
-    effectivePrice: salePrice > 0 ? salePrice : rate,
+    effectivePrice: options.effectivePrice,
+    regularPrice: options.regularPrice,
     unit: row.unit || '',
     description: row.description || '',
     fullDescription: row.full_description || '',
@@ -104,12 +107,12 @@ function mapProduct(row) {
     image: img,
     photo: img,
     images,
-    variations: Array.isArray(row.variations) ? row.variations : asArray(row.variations),
+    variations: options.variations,
+    optionGroups: options.optionGroups,
     active: String(row.status || 'Active').toLowerCase() !== 'inactive',
     showOnWebsite,
     showOnTop: showOnWebsite && !!row.show_on_top,
     catalogReady,
-    offsetPricing: row.offset_pricing || null,
   };
 }
 

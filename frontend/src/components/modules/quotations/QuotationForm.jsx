@@ -1,5 +1,7 @@
 import { todayKey } from '@/utils/today';
 import ProductPicker from '@/components/shared/ProductPicker';
+import { LineOptions } from '@/components/shared/ProductOptionPicker';
+import { catalogFieldsForOrderLine } from '@/utils/productImage';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -88,6 +90,9 @@ const QuotationForm = ({ printMode = false }) => {
         ? q.products.map((p, i) => ({
             _key: p._key || p.id || `l_${i}_${Date.now()}`,
             productId: p.productId || '',
+            variationId: p.variationId || '',
+            variationName: p.variationName || '',
+            options: p.options || [],
             name: p.name || '',
             quantity: Number(p.quantity) || 1,
             rate: Number(p.rate) || 0,
@@ -144,6 +149,23 @@ const QuotationForm = ({ printMode = false }) => {
     });
   };
 
+  /** What the catalog fills in on a line, for the first variation or the chosen ones. */
+  const lineFields = (product, line, picked = catalogFieldsForOrderLine(product)) => ({
+    productId: String(product.id),
+    variationId: picked.variationId,
+    variationName: picked.variationName,
+    options: picked.options,
+    name: picked.name || line.name,
+    rate: picked.rate || Number(line.rate) || 0,
+    size: picked.size || line.size || '',
+    material: picked.material || line.material || '',
+  });
+
+  const applyOptions = (index, picked) => setForm((prev) => ({
+    ...prev,
+    products: prev.products.map((line, i) => (i === index ? { ...line, ...lineFields({ id: picked.productId }, line, picked) } : line)),
+  }));
+
   const pickProduct = (index, productId) => {
     const p = catalog.find((x) => String(x.id) === String(productId));
     if (!p) return;
@@ -152,11 +174,7 @@ const QuotationForm = ({ printMode = false }) => {
         i === index
           ? {
               ...line,
-              productId: String(p.id),
-              name: p.name || line.name,
-              rate: Number(p.rate ?? p.basePrice ?? line.rate) || 0,
-              size: p.size || line.size || '',
-              material: p.material || line.material || '',
+              ...lineFields(p, line),
             }
           : line
       ));
@@ -184,8 +202,11 @@ const QuotationForm = ({ printMode = false }) => {
     customerAddress: form.customerAddress,
     remarks: form.remarks,
     status: form.status,
-    products: form.products.map(({ productId, name, quantity, rate, size, material, notes }) => ({
+    products: form.products.map(({ productId, variationId, variationName, options, name, quantity, rate, size, material, notes }) => ({
       productId: productId || '',
+      variationId: variationId || '',
+      variationName: variationName || '',
+      options: options || [],
       name,
       quantity: Number(quantity) || 0,
       rate: Number(rate) || 0,
@@ -625,6 +646,7 @@ const QuotationForm = ({ printMode = false }) => {
                     </Button>
                   </div>
                 </div>
+                <LineOptions product={catalog.find((p) => String(p.id) === catalogValueFor(line))} line={line} testId={`line-options-${index}`} onChange={(picked) => applyOptions(index, picked)} />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   <div>
                     <Label className="text-xs">Size</Label>

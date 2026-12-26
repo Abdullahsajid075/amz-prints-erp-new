@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { productMatchesQuery } from '@/utils/productSearch';
 import { productImageSrc, catalogFieldsForOrderLine } from '@/utils/productImage';
+import { hasChoice } from '@/utils/productOptions';
 import { tracksInventory } from '@/utils/inventoryTrack';
 import { slipMoney } from '@/utils/slipMoney';
 
@@ -26,7 +27,7 @@ const ProductTile = memo(function ProductTile({ product, inCart, onPick, onBook 
   const tracked = tracksInventory(product);
   const out = tracked && stock <= 0;
   const { rate } = catalogFieldsForOrderLine(product);
-  const several = (product.variations || []).length > 1;
+  const several = hasChoice(product);
   return (
     <button
       type="button"

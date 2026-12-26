@@ -78,6 +78,7 @@ const { dispatch } = require('../routes/dispatch');
 const { clearCache } = require('../lib/memoCache');
 
 const { makeToken } = require('../lib/auth');
+const { issueToken } = require('../lib/signedToken');
 
 const tokenFor = (id) => makeToken({ id });
 
@@ -121,6 +122,14 @@ function mailOn() {
   process.env.SMTP_PASSWORD = 'abcd efgh';
 }
 
+const shirt = () => ({
+  name: 'Shirt', category: 'Shirts', description: 'Cotton shirt', images: ['https://example.com/shirt.jpg'],
+  basePrice: 600, salePrice: 500, costPrice: 300, unit: 'per piece', trackInventory: false, showOnWebsite: true,
+  optionGroups: [
+    { id: 'size', name: 'Size', type: 'buttons', required: true, full: false, stock: false, choices: [{ id: 'm', name: 'M', price: 50 }, { id: 'xl', name: 'XL', price: 150 }] },
+    { id: 'extras', name: 'Extras', type: 'check', required: false, full: false, stock: false, choices: [{ id: 'logo', name: 'Logo', price: 200 }, { id: 'bag', name: 'Gift bag', price: 80 }] },
+  ],
+});
 const lines = (rate) => [{ name: 'Card', quantity: 1, rate }];
 const customer = { customerId: 'c1', customerName: 'Test', customerPhone: '03000000001' };
 const newOrder = (total, advance = 0, extra = {}) => ok('POST', '/orders', {
@@ -889,6 +898,56 @@ const tests = {
         assert.equal(server.costing.services[1].vendorTotal, screen.vendorCost);
       }
     }
+  },
+  // ---------- Products with variations ----------
+
+  'variations and the purchase price are saved, and customers never get the purchase price': async () => {
+    const made = await ok('POST', '/products', shirt());
+    assert.equal(made.costPrice, 300);
+    assert.equal(made.effectivePrice, 550, 'the first size is added to the discount price');
+    assert.equal(made.regularPrice, 650);
+    assert.deepEqual(made.optionGroups.map((g) => [g.name, g.type, g.required, g.choices.length]), [['Size', 'buttons', true, 2], ['Extras', 'check', false, 2]]);
+    assert.equal((await ok('GET', '/products'))[0].costPrice, 300);
+    const feed = JSON.stringify([await ok('GET', '/public/products', {}, ''), await ok('GET', '/public/settings', {}, '').catch(() => '')]);
+    assert.ok(feed.includes('optionGroups'));
+    assert.ok(!/costPrice|product_costs/.test(feed));
+  },
+
+  'a page still open on the older form keeps the variations and the purchase price': async () => {
+    const { id } = await ok('POST', '/products', shirt());
+    const { optionGroups, costPrice, ...older } = shirt();
+    const saved = await ok('PUT', `/products/${id}`, { ...older, name: 'New name', variations: [] });
+    assert.deepEqual([saved.name, saved.optionGroups.length, saved.costPrice], ['New name', 2, 300]);
+  },
+
+  'the settings page cannot put back older purchase prices': async () => {
+    const { id } = await ok('POST', '/products', shirt());
+    const before = await ok('GET', '/settings');
+    await ok('PUT', `/products/${id}`, { ...shirt(), costPrice: 350 });
+    clearCache();
+    await ok('PUT', '/settings', before);
+    clearCache();
+    assert.equal((await ok('GET', `/products/${id}`)).costPrice, 350);
+  },
+
+  'a product with a wrong variation is refused': async () => {
+    const product = shirt();
+    product.optionGroups[0].choices = [];
+    assert.match((await refused(400, 'POST', '/products', product)).message, /Size/);
+    assert.equal(tables.products.length, 0);
+  },
+
+  'a website order is priced by the chosen variations': async () => {
+    const { id } = await ok('POST', '/products', shirt());
+    const token = issueToken('customer', { id: 'c1', exp: Date.now() + 60000 });
+    const order = (productId, status = 200) => call('POST', '/public/orders', {
+      token, acceptPolicy: true, products: [{ productId, quantity: 2, rate: 1 }],
+    }, '').then((answer) => { assert.equal(answer._status || 200, status, answer.message); return answer.order?.products[0]; });
+    const line = await order(`${id}~xl~logo`);
+    assert.deepEqual([line.name, line.rate, line.amount, line.variationName], ['Shirt — XL, Logo', 850, 1700, 'XL, Logo']);
+    assert.equal((await order(id)).rate, 550, 'a quick add takes the first size');
+    await order(`${id}~logo`, 400);
+    await order(`${id}~gone`, 400);
   },
 };
 

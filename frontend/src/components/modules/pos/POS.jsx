@@ -30,6 +30,7 @@ import { isWalkIn, settleTender } from '@/utils/posSale';
 import { readHeldSales, writeHeldSales } from '@/utils/heldSales';
 import { slipMoney } from '@/utils/slipMoney';
 import POSCatalog from './POSCatalog';
+import { choiceImage, hasChoice, lineChoices } from '@/utils/productOptions';
 import POSCart, { POSKeypad, lineKeyOf } from './POSCart';
 import POSCustomer from './POSCustomer';
 import POSCheckout from './POSCheckout';
@@ -227,21 +228,21 @@ const POS = () => {
     return true;
   };
 
-  const addProduct = (product, variation = null, { scanned = false } = {}) => {
+  const addProduct = (product, choiceIds = null, { scanned = false } = {}) => {
     if (!registerOpen) {
       if (registerReady) setDialog({ type: 'open' });
       return;
     }
-    const variations = Array.isArray(product.variations) ? product.variations : [];
-    if (variations.length > 1 && !variation) {
+    if (!choiceIds && hasChoice(product)) {
       setDialog({ type: 'variation', product, scanned });
       return;
     }
-    const fields = catalogFieldsForOrderLine(product, variation || variations[0] || null);
+    const fields = catalogFieldsForOrderLine(product, null, choiceIds);
     const line = {
       productId: product.id,
       variationId: fields.variationId,
       variationName: fields.variationName,
+      options: fields.options,
       productType: product.productType,
       trackInventory: tracksInventory(product),
       name: fields.name,
@@ -249,7 +250,7 @@ const POS = () => {
       size: fields.size || product.size || '',
       material: fields.material || product.material || '',
       sku: fields.sku,
-      image: variation?.image || productImageSrc(product),
+      image: choiceImage(product, lineChoices(fields)) || productImageSrc(product),
     };
     const key = lineKeyOf(line);
     const existing = cartRef.current.find((c) => lineKeyOf(c) === key);
@@ -268,7 +269,12 @@ const POS = () => {
     if (posCfg.barcodeScan === false) return false;
     const hit = findProductByBarcode(products, code);
     if (!hit) return false;
-    addProduct(hit.product, hit.variation, { scanned: true });
+    // A sticker names one choice. When the product asks for more, the window opens with it chosen.
+    const groups = hit.product.optionGroups || [];
+    if (hit.variation && groups.length > 1) {
+      if (registerOpen) setDialog({ type: 'variation', product: hit.product, scanned: true, chosen: lineChoices(catalogFieldsForOrderLine(hit.product, hit.variation)) });
+      else addProduct(hit.product);
+    } else addProduct(hit.product, hit.variation ? [hit.variation.id] : null, { scanned: true });
     setSearch('');
     return true;
   };
@@ -672,9 +678,9 @@ const POS = () => {
       {dialog?.type === 'customer' && <NewCustomerDialog initial={dialog.typed || ''} busy={busy} onClose={() => setDialog(null)} onSubmit={addCustomer} />}
       {dialog?.type === 'held' && <HeldSalesDialog sales={held} onClose={() => setDialog(null)} onResume={resumeSale} onRemove={(sale) => saveHeld(held.filter((other) => other.id !== sale.id))} />}
       {dialog?.type === 'variation' && (
-        <VariationDialog product={dialog.product} onClose={() => setDialog(null)}
+        <VariationDialog product={dialog.product} chosen={dialog.chosen} onClose={() => setDialog(null)}
           onCloseAutoFocus={(event) => { if (!mobile) event.preventDefault(); }}
-          onPick={(variation) => { setDialog(null); addProduct(dialog.product, variation, { scanned: dialog.scanned }); if (dialog.scanned) focusSearch(); }} />
+          onPick={(ids) => { setDialog(null); addProduct(dialog.product, ids, { scanned: dialog.scanned }); if (dialog.scanned) focusSearch(); }} />
       )}
     </div>
   );

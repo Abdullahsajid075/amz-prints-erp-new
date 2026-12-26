@@ -2,6 +2,7 @@ import { printHtml, openPrintWindow, printOnLoadScript, documentFileName } from 
 import { formatCurrency } from './helpers.js';
 import { isServiceItem } from './inventoryTrack.js';
 import { productBarcodeCode } from './productBarcode.js';
+import { catalogFieldsForOrderLine } from './productImage.js';
 
 export { productBarcodeCode };
 
@@ -14,6 +15,7 @@ function escapeHtml(value) {
 }
 
 function sellingPrice(product, variation) {
+  if (product.optionGroups?.length) return catalogFieldsForOrderLine(product, variation).rate;
   if (variation && variation.price != null && variation.price !== '') {
     const n = Number(variation.price);
     if (Number.isFinite(n) && n > 0) return n;

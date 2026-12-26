@@ -1,3 +1,4 @@
+import { lineChoices } from '@/utils/productOptions';
 import React, { useEffect, useRef, useState } from 'react';
 import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, closestCenter } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
@@ -6,7 +7,7 @@ import { Delete, GripVertical, Minus, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { slipMoney } from '@/utils/slipMoney';
 
-export const lineKeyOf = (item) => `${item.productId}::${item.variationId || ''}`;
+export const lineKeyOf = (item) => [item.productId, ...lineChoices(item).sort()].join('::');
 
 /**
  * Quantity box. A new item is focused with its quantity selected, so typing 500

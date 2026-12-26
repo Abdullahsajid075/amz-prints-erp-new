@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
+import ProductOptionPicker from '@/components/shared/ProductOptionPicker';
+import { defaultChoices, selectionFields } from '@/utils/productOptions';
 import { slipMoney } from '@/utils/slipMoney';
 
 const rs = (amount) => `Rs ${slipMoney(amount)}`;
@@ -108,22 +110,36 @@ export function NewCustomerDialog({ initial, busy, onClose, onSubmit }) {
   );
 }
 
-export function VariationDialog({ product, onClose, onPick, onCloseAutoFocus }) {
+export function VariationDialog({ product, chosen, onClose, onPick, onCloseAutoFocus }) {
+  const groups = product.optionGroups;
+  const [ids, setIds] = useState(() => chosen || defaultChoices(groups));
+  // One thing to choose is one tap. With more, the price follows the choices and Add confirms.
+  const single = groups.length === 1 && groups[0].required && groups[0].type !== 'check';
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-md" onCloseAutoFocus={onCloseAutoFocus}>
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }} guard={false}>
+      <DialogContent className="max-h-[92dvh] max-w-md overflow-y-auto" onCloseAutoFocus={onCloseAutoFocus} data-testid="pos-variation-dialog">
         <DialogHeader>
           <DialogTitle>{product.name}</DialogTitle>
-          <DialogDescription>Which one?</DialogDescription>
+          <DialogDescription>{single ? `Choose the ${groups[0].name}` : 'Choose what the customer wants'}</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-2">
-          {product.variations.map((v) => (
-            <Button key={v.id} type="button" variant="outline" className="h-12 justify-between text-[15px]" onClick={() => onPick(v)}>
-              <span>{v.name || [v.size, v.color, v.material].filter(Boolean).join(' / ') || 'Variation'}</span>
-              <span className="tabular-nums">{v.price ? rs(v.price) : 'Base price'}</span>
+        {single ? (
+          <div className="grid gap-2">
+            {groups[0].choices.map((choice) => (
+              <Button key={choice.id} type="button" variant="outline" className="h-12 justify-between text-[15px]" onClick={() => onPick([choice.id])}>
+                <span>{choice.name}</span>
+                <span className="tabular-nums">{rs(selectionFields(product, [choice.id]).rate)}</span>
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <>
+            <ProductOptionPicker groups={groups} value={ids} onChange={setIds} testId="pos-options" />
+            <Button type="button" className="h-12 w-full justify-between px-5 text-[15px] font-bold" onClick={() => onPick(ids)} disabled={groups.some((group) => group.required && !group.choices.some((choice) => ids.includes(choice.id)))} data-testid="pos-options-add">
+              <span>Add to sale</span>
+              <span className="tabular-nums">{rs(selectionFields(product, ids).rate)}</span>
             </Button>
-          ))}
-        </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );
