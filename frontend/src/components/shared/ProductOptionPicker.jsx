@@ -3,7 +3,7 @@ import { Check } from 'lucide-react';
 import { useMarkUnsaved } from '@/components/ui/unsaved-guard';
 import { formatCurrency } from '@/utils/helpers';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
-import { hasChoice, lineChoices, toggleChoice } from '@/utils/productOptions';
+import { choiceColour, hasChoice, lineChoices, toggleChoice } from '@/utils/productOptions';
 
 function priceNote(group, choice) {
   const amount = Number(choice.price) || 0;
@@ -66,6 +66,9 @@ export default function ProductOptionPicker({ groups = [], value = [], onChange,
                         <span className={`grid h-4 w-4 shrink-0 place-items-center border ${many ? 'rounded' : 'rounded-full'} ${on ? 'border-[#c84208] bg-[#c84208] text-white' : 'border-gray-400 bg-white'}`}>
                           {on && (many ? <Check className="h-3 w-3" strokeWidth={3} /> : <span className="h-1.5 w-1.5 rounded-full bg-white" />)}
                         </span>
+                      )}
+                      {group.type === 'color' && choiceColour(choice) && (
+                        <span className="h-5 w-5 shrink-0 rounded-full border border-black/20" style={{ backgroundColor: choiceColour(choice) }} />
                       )}
                       <span className={row ? 'min-w-0 flex-1' : ''}>{choice.name}</span>
                       {note && <span className="shrink-0 text-xs font-normal tabular-nums text-gray-600">{note}</span>}

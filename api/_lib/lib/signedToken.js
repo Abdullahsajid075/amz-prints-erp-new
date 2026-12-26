@@ -32,4 +32,7 @@ function readToken(kind, token) {
   }
 }
 
-module.exports = { issueToken, readToken };
+/** A short code that only this server can make for `text`, safe to put in a link. */
+const sealCode = (kind, text, length) => createHmac('sha256', secret).update(`${kind}.${text}`).digest('hex').slice(0, length);
+
+module.exports = { issueToken, readToken, sealCode };

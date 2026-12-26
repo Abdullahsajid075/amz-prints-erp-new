@@ -125,7 +125,7 @@ function showProductOptions(byId, tools) {
     } else {
       var items = document.createElement('div');
       var many = group.type === 'check';
-      items.className = 'amz-opt__items' + (group.type === 'buttons' ? '' : ' amz-opt__items--rows');
+      items.className = 'amz-opt__items' + (group.type === 'buttons' || group.type === 'color' ? '' : ' amz-opt__items--rows');
       group.choices.forEach(function (choice) {
         var label = document.createElement('label');
         var input = document.createElement('input');
@@ -135,7 +135,14 @@ function showProductOptions(byId, tools) {
         input.value = choice.id;
         input.checked = chosen.indexOf(choice.id) >= 0;
         name.textContent = choice.name;
-        label.append(input, name);
+        label.append(input);
+        if (group.type === 'color' && choice.color) {
+          var dot = document.createElement('i');
+          dot.style.cssText = 'width:1.4rem;height:1.4rem;border-radius:50%;border:1px solid rgba(0,0,0,.25);flex:none';
+          dot.style.backgroundColor = choice.color;
+          label.append(dot);
+        }
+        label.append(name);
         var text = note(group, choice);
         if (text) {
           var extra = document.createElement('em');

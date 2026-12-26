@@ -244,7 +244,6 @@ const Products = () => {
             showOnTop: showOnWebsite && !!formData.showOnTop,
             optionGroups,
             costPrice,
-            offsetPricing: null,
           }
         : {
             name: formData.name,
@@ -271,7 +270,6 @@ const Products = () => {
             showOnTop: showOnWebsite && !!formData.showOnTop,
             optionGroups,
             costPrice,
-            offsetPricing: formData.offsetPricing || null,
           };
       const save = (body) => (editingProduct
         ? productsAPI.update(editingProduct.id, body)
@@ -325,7 +323,6 @@ const Products = () => {
         showOnWebsite: !!visible,
         showOnTop: visible ? !!product.showOnTop : false,
         optionGroups: product.optionGroups || [],
-        offsetPricing: product.offsetPricing || null,
         trackInventory: product.trackInventory,
       });
       try { await productsAPI.publishWebsite(); } catch { /* listing refresh is enough */ }
@@ -582,6 +579,7 @@ const Products = () => {
             form={formData}
             onChange={(patch) => setFormData((previous) => ({ ...previous, ...patch }))}
             editing={editingProduct}
+            products={products}
             catalogOptions={catalogOptions}
             allowManualStock={allowManualStock}
             isReady={isCatalogReady}

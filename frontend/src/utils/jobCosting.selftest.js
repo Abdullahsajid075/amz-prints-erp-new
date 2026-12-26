@@ -31,7 +31,40 @@ eq(/note/.test(jobProblem({ ...job, name: ' ' })), true, 'note asked');
 
 const saved = jobForSave(job);
 eq([saved.costing.services.length, saved.material, '_key' in saved.costing.materials[0]], [3, '', false], 'saved line');
-eq(jobForSave(jobFromSaved(saved)), saved, 'edit and save again');
+const reopened = jobFromSaved({ ...saved, size: 'A4', notes: '20 pages' });
+eq([reopened.name, reopened.size, reopened.notes], ['Customized book printing, 20 pages', 'A4', ''], 'one note line');
+eq([jobTotals(reopened.costing, 5).price, priceJob(reopened).rate], [2870, 574], 'older job keeps its price');
+eq(jobTotals(reopened.costing, 5).vendorCost, 300, 'older job keeps its vendor bill');
+
+const own = {
+  ...emptyJob(),
+  name: 'Panaflex, 2 designs',
+  quantity: '4',
+  size: '3x5 ft',
+  costing: {
+    version: 2,
+    materials: [{ _key: 'm', productId: 'flex', name: 'Panaflex', unit: 'own', unitLabel: 'sq ft', sheetsPerPack: 1, sheetsPerPiece: '12.5', rate: 60 }],
+    services: [{ _key: 'a', productId: 's1', name: 'Designing', basis: 'job', quantity: '2', rate: 800, outside: true, vendorId: 'v1', vendorName: 'Studio', vendorRate: 300 }],
+    finalPrice: null,
+  },
+};
+const ownTotals = jobTotals(own.costing, own.quantity);
+eq([ownTotals.materialAmount, ownTotals.serviceAmount, ownTotals.price, ownTotals.vendorCost], [750, 1600, 2350, 600], 'products and services at their own quantity');
+eq(jobProblem(own), '', 'complete print job');
+eq(/quantity of Panaflex/.test(jobProblem({ ...own, costing: { ...own.costing, materials: [{ ...own.costing.materials[0], sheetsPerPiece: '' }] } })), true, 'quantity asked');
+const ownSaved = jobForSave(own);
+eq([ownSaved.quantity, ownSaved.size, ownSaved.rate], [4, '3x5 ft', 587.5], 'items share the job total');
+eq(jobForSave(jobFromSaved(ownSaved)).rate, 587.5, 'edit and save again');
+const withDiscount = (discount, finalPrice = null) => ({ ...own, costing: { ...own.costing, discount, finalPrice } });
+const discounted = jobForSave(withDiscount('350'));
+eq([discounted.rate * discounted.quantity, discounted.costing.discount], [2000, 350], 'discount comes off the job total');
+eq(jobTotals(jobFromSaved(discounted).costing, 4).price, 2000, 'discount is kept');
+eq(/discount must be less/.test(jobProblem(withDiscount('2350'))), true, 'discount below the total');
+const lower = jobFromSaved(jobForSave(withDiscount(0, '2000'))).costing;
+eq([lower.discount, lower.finalPrice, jobTotals(lower, 4).price], [350, null, 2000], 'a lower typed total opens as a discount');
+const higher = jobFromSaved(jobForSave(withDiscount(0, '3000'))).costing;
+eq([higher.discount, jobTotals(higher, 4).price], [0, 3000], 'a higher typed total stays');
+eq(/quantity of items/.test(jobProblem({ ...own, quantity: '' })), true, 'number of items asked');
 
 const order = { id: 'o1', orderId: 'ORD-1', products: [{ ...saved, costing: { ...saved.costing, materials: [{ ...saved.costing.materials[0], sheets: 110, taken: 60 }] } }] };
 eq(openJobMaterials(order).map((m) => m.missing), [50], 'sheets still needed');

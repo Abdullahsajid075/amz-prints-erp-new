@@ -40,6 +40,7 @@ export const ordersAPI = {
   delete: (id) => syncing('orders')(gasRequest('DELETE', `/orders/${id}`, withToken())),
   duplicate: (id) => syncing('orders')(gasRequest('POST', `/orders/${id}/duplicate`, withToken())),
   updateStatus: (id, status) => syncing('orders')(gasRequest('PATCH', `/orders/${id}/status`, withToken({ data: { status } }))),
+  approveJob: (id, productId, approved) => syncing('orders')(gasRequest('PATCH', `/orders/${id}/job-approval`, withToken({ data: { productId, approved } }))),
   deliver: (id) => syncing('orders')(gasRequest('POST', `/orders/${id}/deliver`, withToken({ data: {} }))),
   restoreAutoDeliveries: () => syncing('orders')(gasRequest('POST', '/orders/restore-auto-deliveries', withToken({ data: {} }))),
   pay: (id, data) => syncing('orders')(gasRequest('POST', `/orders/${id}/payment`, withToken({ data }))),
@@ -230,6 +231,10 @@ export const trackPublic = (id) =>
 
 export const trackDeliverPublic = (id) =>
   gasRequest('POST', `/public/track/${encodeURIComponent(String(id || '').trim())}/deliver`, withToken({ data: {} }));
+
+/** The purchase order a vendor opens from the link or the QR, without signing in. */
+export const getPublicPurchase = (shareToken) =>
+  gasRequest('GET', `/public/purchase/${encodeURIComponent(String(shareToken || '').trim())}`);
 
 export const verifyPublic = (id) =>
   gasRequest('GET', `/public/verify/${encodeURIComponent(String(id || '').trim())}`);

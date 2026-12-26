@@ -19,9 +19,11 @@ export default function ProductPicker({
   required = false,
   filterFn,
   onAddNew,
+  addNewLabel = 'Add new product',
   allowCreate = false,
   allowClear = true,
   inlineSuggestions = false,
+  renderHint,
 }) {
   const [query, setQuery] = useState('');
   const [listOpen, setListOpen] = useState(false);
@@ -132,7 +134,7 @@ export default function ProductPicker({
               }}
             >
               <Plus className="h-4 w-4" />
-              Add new product{query.trim() ? ` “${query.trim()}”` : ''}
+              {addNewLabel}{query.trim() ? ` “${query.trim()}”` : ''}
             </button>
           ) : null}
           {filtered.map((p) => {
@@ -151,6 +153,7 @@ export default function ProductPicker({
                   {isSvc ? 'Svc · ' : ''}
                   {p.name}
                 </span>
+                {renderHint?.(p)}
               </button>
             );
           })}

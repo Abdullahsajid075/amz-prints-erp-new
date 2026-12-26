@@ -321,7 +321,7 @@ const PrintingCostCalculator = () => {
             <div>
               <h1 className="text-2xl font-bold" style={{ color: '#24211e' }}>Printing Cost Calculator</h1>
               <p className="text-sm text-gray-600">
-                Custom jobs from your own stock and services, and offset printing by ream rate
+                Print jobs from your own stock and services, and offset printing by ream rate
               </p>
             </div>
           </div>
@@ -331,7 +331,7 @@ const PrintingCostCalculator = () => {
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 max-w-5xl">
-          <TabsTrigger value="job">Custom job</TabsTrigger>
+          <TabsTrigger value="job">Print job</TabsTrigger>
           <TabsTrigger value="materials">Material stock</TabsTrigger>
           <TabsTrigger value="full">Offset costing</TabsTrigger>
           <TabsTrigger value="rates">Paper Rates</TabsTrigger>

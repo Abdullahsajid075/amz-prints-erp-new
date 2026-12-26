@@ -1,5 +1,6 @@
 /** Wording shared by every WhatsApp message, and the messages that are not editable in Settings. */
 import { formatDate } from './helpers.js';
+import { purchaseLineName, purchaseQuantity } from './purchaseOrder.js';
 import { slipMoney } from './slipMoney.js';
 
 const COMPANY = 'Amazon Printing Services';
@@ -103,13 +104,17 @@ export function quotationFollowUpMessage({ name, quoteNo, total, companyName } =
   ], companyName);
 }
 
-export function orderReminderMessage(type, { name, orderNo, total, balance, companyName } = {}) {
+export function orderReminderMessage(type, { name, orderNo, total, balance, companyName, jobs = [] } = {}) {
   const order = `Order No: *${orderNo}*`;
   const paragraphs = {
     approval: [
       'Your order is waiting for your approval.',
       order,
-      'Please review the design proof and reply *Approved*, or send us your changes. We will start printing after your confirmation.',
+      jobs.length > 0 && ['*Waiting for approval*', ...fitLines(jobs.map((job, i) => (
+        `${i + 1}. ${[job.name, Number(job.quantity) > 0 && `quantity ${job.quantity}`, job.size && `size ${job.size}`].filter(Boolean).join(', ')}`
+      )), 1200)],
+      jobs.length > 1 ? 'Please review the design proof of each one and reply *Approved* with its number, or send us your changes. We will start printing each one after your confirmation.'
+        : 'Please review the design proof and reply *Approved*, or send us your changes. We will start printing after your confirmation.',
     ],
     documents: [
       'We need some files or information from you to continue your order.',
@@ -129,9 +134,9 @@ export function orderReminderMessage(type, { name, orderNo, total, balance, comp
   return paragraphs ? compose(name || 'Customer', paragraphs, companyName) : '';
 }
 
-export function purchaseOrderMessage(purchase, { reminder = false, companyName } = {}) {
+export function purchaseOrderMessage(purchase, { reminder = false, companyName, link = '' } = {}) {
   const list = purchase.items || [];
-  const items = list.slice(0, 8).map((item, i) => `${i + 1}. ${item.name || 'Item'} × ${item.quantity || 0}`);
+  const items = list.slice(0, 8).map((item, i) => `${i + 1}. ${purchaseLineName(item)} × *${purchaseQuantity(item)}*`);
   if (list.length > 8) items.push(`and ${list.length - 8} more`);
   const orderedOn = formatDate(purchase.date);
   const dueOn = formatDate(purchase.expectedDeliveryDate);
@@ -143,11 +148,12 @@ export function purchaseOrderMessage(purchase, { reminder = false, companyName }
     [
       number && `PO No: *${number}*`,
       !reminder && orderedOn && `PO date: ${orderedOn}`,
-      dueOn && `Expected delivery: *${dueOn}*`,
+      dueOn && `Expected arrival: *${dueOn}*`,
       Number(purchase.totalAmount) > 0 && `Total: ${rupees(purchase.totalAmount)}`,
     ],
     items.length > 0 && ['*Items*', ...items],
-    !reminder && purchase.notes && `Notes: ${purchase.notes}`,
+    !reminder && purchase.notes && `Message: ${purchase.notes}`,
+    link && `${list.some((item) => item.imageId || item.image) ? 'Purchase order with pictures' : 'Purchase order'}: ${link}`,
     reminder
       ? 'Kindly confirm the delivery status.'
       : 'Kindly confirm availability and the delivery date.',

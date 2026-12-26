@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import {
+import { choicesFromText, copyGroups,
   defaultChoices, groupsForSave, groupsProblem, hasChoice, lineChoices, priceChoices, selectionFields, toggleChoice, emptyGroup,
 } from './productOptions.js';
 import { catalogFieldsForOrderLine } from './productImage.js';
@@ -49,4 +49,12 @@ eq(groupsProblem([emptyGroup('Size')]), 'Size: add at least one choice.', 'choic
 eq(groupsForSave([{ ...emptyGroup('Size', ['A4', '']) }])[0].choices.map((c) => [c.name, c.price]), [['A4', 0]], 'blank rows dropped');
 eq(server.groupsFromRows(server.rowsFromGroups(groupsForSave(groups))).map((g) => [g.name, g.type, g.required, g.full, g.stock, g.choices.length]),
   groups.map((g) => [g.name, g.type, g.required, g.full, g.stock, g.choices.length]), 'saved and read back');
+
+eq(choicesFromText(' Small, Medium;Large\n,XL ').map((c) => c.name), ['Small', 'Medium', 'Large', 'XL'], 'many choices typed at once');
+const colours = { ...emptyGroup('Colour', ['Red', 'My own', 'Blue']), type: 'color' };
+colours.choices[2].color = '#010203';
+eq(groupsForSave([colours])[0].choices.map((c) => c.color), ['#d32f2f', '', '#010203'], 'colour by name, or the one picked');
+const copied = copyGroups(groups);
+eq(copied.map((g) => g.choices.map((c) => c.name)), groups.map((g) => g.choices.map((c) => c.name)), 'copied choices');
+eq(copied.flatMap((g) => [g.id, ...g.choices.map((c) => c.id)]).some((id) => groups.some((g) => g.id === id || g.choices.some((c) => c.id === id))), false, 'copies have ids of their own');
 console.log('productOptions ok');

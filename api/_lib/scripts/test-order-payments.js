@@ -170,7 +170,41 @@ const job = ({ quantity = 5, sheetsPerPack = 100, sheetsPerPiece = 20, extraShee
 });
 const bookJob = () => ok('POST', '/orders', { ...customer, products: [job()], totalAmount: 2000, status: 'Order Received', docType: 'Order' });
 
+const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
+const OTHER_PICTURE = 'data:image/jpeg;base64,/9j/4AAQ';
+
 const tests = {
+  async 'a purchase order keeps its pictures and the vendor sees only their copy'() {
+    tables.vendors = [{ id: 'v1', name: 'Paper House', phone: '0300', address: 'Lahore', notes: 'pays late' }];
+    const line = { productId: 'p1', name: 'Art paper', quantity: 20, rate: 50, unit: 'pack' };
+    const made = await ok('POST', '/purchases', {
+      vendorId: 'v1', vendorName: 'Paper House', status: 'Submitted', paidAmount: 100, linkedOrderId: 'ORD-9',
+      expectedDeliveryDate: '2027-01-02', notes: 'Pack well', items: [{ ...line, image: PICTURE }, line],
+    });
+    const { imageId } = made.items[0];
+    assert.ok(imageId && made.items[0].image === undefined && !made.items[1].imageId);
+    assert.equal(JSON.stringify(await ok('GET', '/purchases')).includes('base64'), false);
+    const full = await ok('GET', `/purchases/${made.id}`);
+    assert.deepEqual([full.items[0].image, full.vendorAddress], [PICTURE, 'Lahore']);
+
+    // Saving what a list gives, as "Mark received" does, keeps the picture.
+    await ok('PUT', `/purchases/${made.id}`, { ...made, status: 'Received' });
+    assert.equal(row('purchases', made.id).items[0].image, PICTURE);
+    const copy = await call('GET', `/public/purchase/${made.shareToken}`, {}, '');
+    assert.deepEqual([copy.items[0].image, copy.items[0].quantity, copy.expectedDeliveryDate, copy.notes], [PICTURE, 20, '2027-01-02', 'Pack well']);
+    assert.equal(/ORD-9|paid|pays late/i.test(JSON.stringify(copy)), false);
+    for (const bad of [made.id, `${made.id}-${'0'.repeat(16)}`, `x${made.shareToken}`, '']) {
+      assert.equal((await call('GET', `/public/purchase/${bad}`, {}, ''))._status, 404, bad);
+    }
+
+    // A new picture replaces the old one, and a removed one is gone.
+    const changed = await ok('PUT', `/purchases/${made.id}`, { ...made, items: [{ ...line, imageId, image: OTHER_PICTURE }] });
+    assert.notEqual(changed.items[0].imageId, imageId);
+    assert.equal(row('purchases', made.id).items[0].image, OTHER_PICTURE);
+    await ok('PUT', `/purchases/${made.id}`, { ...made, items: [line] });
+    assert.equal(row('purchases', made.id).items[0].image, undefined);
+    await refused(400, 'PUT', `/purchases/${made.id}`, { ...made, items: [{ ...line, image: 'data:image/svg+xml;base64,PHN2Zz4=' }] });
+  },
   async 'only a session signed by this server is accepted'() {
     const [text, signature] = tokenFor('boss').split('.');
     const forged = Buffer.from(JSON.stringify({ id: 'boss', exp: Date.now() + 1e6 })).toString('base64url');
@@ -235,6 +269,28 @@ const tests = {
     const fresh = await ok('POST', '/public/customer/register', { ...join, phone: '03110000000' }, '');
     assert.equal((await ok('POST', '/public/customer/me', { token: fresh.token }, '')).orders.length, 0);
     await refused(400, 'POST', '/public/customer/register', { ...join, phone: '03110000000', email: 'y@example.com' }, '');
+  },
+  async 'every website lead shows in the CRM with its request'() {
+    const board = async () => (await ok('GET', '/customers')).filter((c) => c.inCrm);
+    assert.equal((await board()).length, 0);
+    const request = { name: 'New Person', phone: '03110000000', product: 'Cards', quantity: '1000', neededBy: 'Friday', details: 'Matt' };
+    const fresh = await ok('POST', '/public/lead', request, '');
+    assert.deepEqual((await board()).map((c) => [c.id, c.name, c.stage]), [[fresh.customerId, 'New Person', 'lead']]);
+    const [note] = await ok('GET', `/customers/${fresh.customerId}/notes`);
+    for (const text of ['New Person', '03110000000', 'Cards', '1000', 'Friday', 'Matt']) assert.ok(note.note.includes(text), text);
+
+    // A saved customer who was not in the CRM, then one whose earlier query was closed.
+    const known = { name: 'Someone', phone: '+92 300 0000001', email: 'x@example.com', address: 'Elsewhere' };
+    assert.equal((await ok('POST', '/public/lead', known, '')).customerId, 'c1');
+    assert.equal((await board()).length, 2);
+    await ok('PUT', '/customers/c1/stage', { stage: 'won' });
+    await ok('POST', '/public/lead', { ...known, details: 'Again' }, '');
+    const now = row('customers', 'c1');
+    assert.deepEqual([now.name, now.phone, now.email, now.address, now.stage], ['Test', '03000000001', undefined, undefined, 'lead']);
+    const notes = await ok('GET', '/customers/c1/notes');
+    assert.equal(notes.length, 2);
+    assert.ok(notes.some((n) => n.note.includes('Again') && n.note.includes('Stage before this request: won')));
+    assert.equal(tables.customers.length, 2);
   },
   async 'a new invoice leaves older dues on their own bill'() {
     await ok('POST', '/invoices', { ...customer, items: lines(1000), totalAmount: 1000 });
@@ -681,7 +737,7 @@ const tests = {
     await refused(409, 'DELETE', `/purchases/${vendorBill.id}`);
     assert.equal(row('products', 'paper').stock, 1.9);
     // The first job fills in the pack size for the next one.
-    assert.deepEqual((await ok('GET', '/job-materials')).paper, { sheetsPerPack: 100, rate: 12, packCost: 800 });
+    assert.deepEqual((await ok('GET', '/job-materials')).paper, { sheetsPerPack: 100, rate: 0, packCost: 800 });
     await ok('POST', `/orders/${order.id}/invoice`);
     assert.equal(tables.invoices[0].items[0].name, 'Customized book printing');
     assert.ok(!JSON.stringify(tables.invoices).match(/costing|vendor|Photo paper/i));
@@ -768,6 +824,67 @@ const tests = {
     assert.equal(row('products', 'paper').stock, 0.8);
     assert.equal(row('orders', copy.id).products[0].costing.materials[0].taken, 110);
     assert.equal(tables.purchases.length, 2);
+  },
+  async 'each job of an order is approved on its own, and tracking shows jobs without rates'() {
+    jobShop();
+    const products = [job(), { ...job({ outside: false }), productId: 'calc_2', name: 'Wedding cards', approval: { by: 'typed in' } }];
+    const body = { ...customer, products, totalAmount: 4000, docType: 'Order' };
+    const order = await ok('POST', '/orders', { ...body, status: 'Proof Approval' });
+    const approved = () => row('orders', order.id).products.map((line) => line.approval?.by || '');
+    assert.deepEqual(approved(), ['', '']);
+    await ok('PATCH', `/orders/${order.id}/job-approval`, { productId: 'calc_1' });
+    assert.deepEqual(approved(), ['Boss', '']);
+    await refused(404, 'PATCH', `/orders/${order.id}/job-approval`, { productId: 'calc_9' });
+    // Saving the form, which sends no approvals, keeps them.
+    await ok('PUT', `/orders/${order.id}`, { ...body, status: 'Proof Approval' });
+    assert.deepEqual(approved(), ['Boss', '']);
+    const printing = await setStage(order, 'Printing');
+    assert.match(printing.jobNotice, /Not approved by the customer yet: Wedding cards$/);
+    await ok('PATCH', `/orders/${order.id}/job-approval`, { productId: 'calc_2' });
+    await ok('PATCH', `/orders/${order.id}/job-approval`, { productId: 'calc_1', approved: false });
+    assert.deepEqual(approved(), ['', 'Boss']);
+
+    const copy = await ok('POST', `/orders/${order.id}/duplicate`);
+    assert.ok(row('orders', copy.id).products.every((line) => !line.approval));
+
+    const track = await call('GET', `/public/track/${row('orders', order.id).tracking_number}`, {}, '');
+    assert.deepEqual(track.products, [
+      { name: 'Customized book printing', quantity: 5, size: 'A4' },
+      { name: 'Wedding cards', quantity: 5, size: 'A4' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(track), /"rate"|costing|Binding|paper|"approval"/i);
+    await setStage(order, 'Cancelled');
+    await refused(409, 'PATCH', `/orders/${order.id}/job-approval`, { productId: 'calc_1' });
+  },
+  async 'a print job counts products in their own unit and services by quantity'() {
+    jobShop();
+    tables.products.push({ id: 'print', name: 'Color print', stock: 0, rate: 25, product_type: 'Product', track_inventory: false, variations: [] });
+    const { jobForSave, emptyJob, jobTotals } = await import('../../../frontend/src/utils/jobCosting.js');
+    const line = (packs) => jobForSave({
+      ...emptyJob(),
+      name: 'Photo album',
+      quantity: 2,
+      costing: {
+        version: 2,
+        discount: 100,
+        materials: [
+          { productId: 'paper', name: 'Photo paper 200g', unit: 'own', unitLabel: 'pack', sheetsPerPack: 1, sheetsPerPiece: packs, rate: 1200 },
+          { productId: 'print', name: 'Color print', unit: 'own', unitLabel: 'page', stocked: false, sheetsPerPack: 1, sheetsPerPiece: 40, rate: 25 },
+        ],
+        services: [{ name: 'Binding', basis: 'job', quantity: 3, rate: 100, outside: true, vendorId: 'v1', vendorName: 'Binder', vendorRate: 60 }],
+      },
+    });
+    assert.equal(jobTotals(line(1.5).costing, 1).price, 3000);
+    const order = await ok('POST', '/orders', { ...customer, products: [line(1.5)], totalAmount: 3000, status: 'Order Received', docType: 'Order' });
+    assert.equal(row('products', 'paper').stock, 1.5);
+    assert.equal(tables.purchases[0].total, 180);
+    const kept = row('orders', order.id).products[0].costing;
+    assert.deepEqual([kept.version, kept.discount, kept.materials[0].taken, kept.materials[1].taken, kept.services[0].quantity], [2, 100, 1.5, 0, 3]);
+    assert.equal((await ok('GET', '/job-materials')).paper, undefined);
+    await ok('PUT', `/orders/${order.id}`, { ...row('orders', order.id), products: [line(5)], totalAmount: 7200 });
+    assert.equal(row('products', 'paper').stock, 0);
+    await ok('PATCH', `/orders/${order.id}/status`, { status: 'Cancelled' });
+    assert.equal(row('products', 'paper').stock, 3);
   },
   async 'the screen and the server work out the same sheets and vendor bill'() {
     const { jobTotals, jobForSave } = await import('../../../frontend/src/utils/jobCosting.js');

@@ -70,6 +70,12 @@ checkText(balanceMessage({ name: 'Ali', outstanding: 500, reference: 'ORD-1' }),
 ['approval', 'documents', 'advance'].forEach((type) => {
   checkText(orderReminderMessage(type, { name: 'Ali', orderNo: 'ORD-1', total: 900, balance: 900 }), type);
 });
+const jobsMessage = orderReminderMessage('approval', {
+  name: 'Ali', orderNo: 'ORD-1', jobs: [{ name: 'Book printing', quantity: 7, size: 'A4', rate: 990 }, { name: 'Wedding cards', quantity: 200 }],
+});
+checkText(jobsMessage, 'approval of each job');
+assert(jobsMessage.includes('1. Book printing, quantity 7, size A4\n2. Wedding cards, quantity 200'), 'jobs waiting for approval');
+assert(!jobsMessage.includes('990'), 'no rate in the approval message');
 assert(orderReminderMessage('other', {}) === '', 'unknown reminder');
 checkText(quotationFollowUpMessage({ name: 'Ali', quoteNo: 'Q-1', total: 0 }), 'follow-up');
 checkText(vendorPaymentMessage({ name: 'Paper House', amount: 1500, date: '2026-12-25' }), 'vendor payment');
@@ -82,6 +88,9 @@ const po = { vendorName: 'Paper House', poNumber: 'PO-7', items: many, totalAmou
 checkText(purchaseOrderMessage(po), 'purchase order');
 checkText(purchaseOrderMessage(po, { reminder: true }), 'delivery reminder');
 assert(purchaseOrderMessage(po).includes('and 52 more'), 'long purchase order');
+const pictured = purchaseOrderMessage({ ...po, items: [{ name: 'Art paper', variationName: 'A4', quantity: 1200, unit: 'pack', imageId: 'img_1' }] }, { link: 'https://erp.amzprints.com/po/x-1' });
+checkText(pictured, 'purchase order with a picture');
+assert(pictured.includes('1. Art paper (A4) × *1,200 pack*') && pictured.includes('with pictures: https://erp.amzprints.com/po/x-1'), 'quantity and link');
 
 const ledger = ledgerMessage({ name: 'Ali', billed: 1, paid: 0, outstanding: 1, statement: many });
 checkText(ledger, 'ledger');

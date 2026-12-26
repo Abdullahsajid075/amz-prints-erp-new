@@ -1,7 +1,6 @@
 const {
   COSTS_KEY, lineForSelection, productCosts, splitSelection, variationRowsFromBody,
 } = require('../lib/productOptions');
-const { cleanOffsetPricing, publicOffsetPricing, quoteOffset } = require('../lib/offsetPricing');
 const { randomBytes, randomInt } = require('node:crypto');
 const { supabase } = require('../db');
 const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache, isActiveUser } = require('../lib/auth');
@@ -76,7 +75,7 @@ const {
   jobShortages,
   materialSetup,
   planJobBills,
-  prepareJobLines,
+  approvalNotice, approveJob, prepareJobLines,
   saveJobBills,
   settleJobStock,
   withoutCosting,
@@ -107,6 +106,7 @@ const {
   syncLinkedOrderBalances,
   updateLinkedInvoice,
 } = require('../lib/orderPayments');
+const { linesOf, linesToSave, purchaseIdFromCode, vendorCopy, withoutPictures } = require('../lib/purchaseOrders');
 const { findDuplicateContact, duplicateContactMessage } = require('../lib/duplicateGuard');
 
 function expenseIsApproved(row) {
@@ -273,7 +273,7 @@ async function syncWebsiteCatalogFlags(rows) {
   return { hidden: hide.length, published: list.filter((row) => isListedOnWebsite(mapProduct(row))).length };
 }
 
-const PRODUCT_COLS = 'id,name,category,rate,unit,description,status,product_type,designer,stock,material,size,min_quantity,sale_price,show_on_top,show_on_website,full_description,variations,track_inventory,offset_pricing,created_at';
+const PRODUCT_COLS = 'id,name,category,rate,unit,description,status,product_type,designer,stock,material,size,min_quantity,sale_price,show_on_top,show_on_website,full_description,variations,track_inventory,created_at';
 const CUSTOMER_COLS = 'id,name,phone,email,address,city,in_crm,stage,stage_updated_at,notify_whatsapp,notify_email,customer_code,blocked,block_reason,blocked_at,blocked_by,credit_balance,portal_password,created_at';
 
 /** Photos of these ids, or of the same rows a full list reads. */
@@ -297,8 +297,7 @@ async function getProductsRaw() {
 async function getPublicProducts() {
   try {
     const rows = await getProductsRaw();
-    const products = rows.map(mapProduct).filter(isListedOnWebsite)
-      .map((product) => ({ ...product, offsetPricing: publicOffsetPricing(product.offsetPricing) }));
+    const products = rows.map(mapProduct).filter(isListedOnWebsite);
     products.sort((a, b) => Number(!!b.showOnTop) - Number(!!a.showOnTop) || String(a.name).localeCompare(String(b.name)));
     if (rows !== savedCatalogRows) {
       savedCatalogRows = rows;
@@ -747,13 +746,13 @@ async function settleJobs(saved, row, { deleting = false } = {}) {
   };
 }
 
-/** The first job that uses a paper also fills in its pack size, so nobody types it twice. */
+/** The first job that uses a paper also fills in its pack size, so nobody types it twice. Its rate may be for that order only. */
 async function rememberMaterials(products) {
   const setup = materialSetup(await getSettingsObject());
   const fresh = {};
   eachMaterial(products).forEach((m) => {
-    if (!setup[m.productId] && !fresh[m.productId]) {
-      fresh[m.productId] = cleanMaterialSetup({ ...m, packCost: num(m.cost) * num(m.sheetsPerPack) });
+    if (m.unit !== 'own' && !setup[m.productId] && !fresh[m.productId]) {
+      fresh[m.productId] = cleanMaterialSetup({ ...m, rate: 0, packCost: num(m.cost) * num(m.sheetsPerPack) });
     }
   });
   if (Object.keys(fresh).length) await saveSettingsObject({ [MATERIALS_KEY]: { ...setup, ...fresh } });
@@ -803,6 +802,21 @@ function purchaseFromBody(b = {}, rid) {
     status: b.status || 'Draft',
     notes: b.notes || '',
   };
+}
+
+const PURCHASE_COLS = 'id,purchase_no,date,vendor_id,vendor_name,vendor_invoice_number,expected_delivery_date,actual_delivery_date,linked_order_id,total,paid_amount,status,notes,created_at';
+
+/** Every purchase, without the pictures: those are read with one order at a time. */
+async function listPurchases() {
+  const load = photosOf('purchases');
+  return withPhotos('purchases', await dbSelect('purchases', PURCHASE_COLS, newestFirst),
+    async (columns, ids) => (await load(columns, ids)).map((row) => ({ ...row, items: withoutPictures(row.items) })));
+}
+
+async function vendorOf(purchase) {
+  if (!purchase.vendor_id) return null;
+  const { data } = await supabase.from('vendors').select('id,name,phone,address').eq('id', purchase.vendor_id).maybeSingle();
+  return data;
 }
 
 async function applyPurchaseInventoryTransition(existing, row, user) {
@@ -1794,6 +1808,14 @@ async function dispatch(req, res) {
         }
         return send(res, { ...invoice, linkedOrderProgress });
       }
+      if (method === 'GET' && path.startsWith('/public/purchase/')) {
+        const purchaseId = purchaseIdFromCode(decodeURIComponent(path.replace('/public/purchase/', '')));
+        if (!purchaseId) return sendError(res, 'Purchase order not found', 404);
+        const { data, error } = await supabase.from('purchases').select('*').eq('id', purchaseId).maybeSingle();
+        if (error) throw error;
+        if (!data) return sendError(res, 'Purchase order not found', 404);
+        return send(res, vendorCopy(data, await vendorOf(data), { serviceBill: isJobBill(purchaseId) }));
+      }
       if (method === 'POST' && /^\/public\/track\/.+\/deliver$/.test(path)) {
         const staffTok = token || String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
         const staff = await validateToken(staffTok);
@@ -1846,7 +1868,9 @@ async function dispatch(req, res) {
           status: api.status,
           cancelled,
           customerName: privateDetails ? api.customerName : '',
-          products: privateDetails ? (api.products || []).map((p) => ({ name: p.name || '' })).filter((p) => p.name) : [],
+          // What was ordered, never its rate or what a job is made of.
+          products: (api.products || []).filter((p) => p.name)
+            .map((p) => ({ name: p.name, quantity: num(p.quantity), size: p.size || '' })),
           timeline,
           trackCode: api.trackingNumber || api.orderId || api.id,
           hasInvoice: !!holder,
@@ -1928,16 +1952,6 @@ async function dispatch(req, res) {
         }
         return send(res, { products, generatedAt: new Date().toISOString() });
       }
-      if (method === 'POST' && path === '/public/offset-quote') {
-        const productId = String(body.productId || '').trim();
-        const { data: row, error } = await supabase.from('products').select('*').eq('id', productId).maybeSingle();
-        if (error) throw error;
-        const product = mapProduct(row);
-        if (!product || !product.offsetPricing?.enabled || !isListedOnWebsite(product)) {
-          return sendError(res, 'Offset product not available.', 404);
-        }
-        return send(res, quoteOffset(product.offsetPricing, body.quantity, body.selections));
-      }
       if (method === 'GET' && path.startsWith('/public/products/')) {
         const pid = decodeURIComponent(path.replace('/public/products/', '')).trim();
         const { products, live } = await getPublicProducts();
@@ -1949,41 +1963,62 @@ async function dispatch(req, res) {
         return send(res, pub);
       }
       if (method === 'POST' && path === '/public/lead') {
-        const notes = [body.product || body.service || '', body.quantity || '', body.details || body.message || '']
-          .filter(Boolean).join(' | ');
-        const name = String(body.name || '').trim().slice(0, 150);
-        const phone = String(body.phone || '').trim().slice(0, 40);
+        const field = (value, max) => String(value ?? '').trim().slice(0, max);
+        const name = field(body.name, 150);
+        const phone = field(body.phone, 40);
+        const email = field(body.email, 150);
         if (!name && !phone) return sendError(res, 'Name or phone is required', 400);
-        let cust = customerWithPhone(await readAll('customers', 'id,phone,in_crm'), phone);
+        const request = [
+          ['Item', body.product || body.service],
+          ['Quantity', body.quantity],
+          ['Needed by', body.neededBy],
+          ['Details', body.details || body.message],
+        ].map(([label, value]) => [label, field(value, 1200)]).filter(([, value]) => value)
+          .map(([label, value]) => `${label}: ${value}`);
+        const sender = [
+          ['Name', name], ['Phone', phone], ['Email', email],
+          ['Company', field(body.company, 150)], ['Address', field(body.address, 500)],
+          ['From', field(body.source, 60)],
+        ].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`);
+
+        const saved = customerWithPhone(await readAll('customers', 'id,phone,in_crm,stage'), phone);
         const lead = { in_crm: true, stage: 'lead', stage_updated_at: new Date().toISOString() };
-        if (!cust) {
-          cust = {
-            id: id('cust'),
+        const customerId = saved ? saved.id : id('cust');
+        if (saved) {
+          // Anyone can send this form, so only the CRM stage changes, never the customer's own details.
+          const { error: leadError } = await supabase.from('customers').update(lead).eq('id', customerId);
+          if (leadError) throw leadError;
+        } else {
+          await dbWrite('customers', {
+            id: customerId,
             name: name || 'Customer',
             phone,
-            email: String(body.email || '').trim().slice(0, 150),
-            address: String(body.address || '').trim().slice(0, 500),
-            notes: notes.slice(0, 2000),
+            email,
+            address: field(body.address, 500),
+            notes: request.join(' | ').slice(0, 2000),
             notify_whatsapp: true,
             notify_email: true,
             ...lead,
-          };
-          await dbWrite('customers', cust, { mode: 'insert' });
-        } else if (!cust.in_crm) {
-          // Anyone can send this form, so a saved customer's own details are never changed by it.
-          await supabase.from('customers').update(lead).eq('id', cust.id);
+          }, { mode: 'insert' });
         }
-        if (notes) {
-          const { error: noteError } = await supabase.from('crm_notes').insert({
-            id: id('note'),
-            customer_id: cust.id,
-            note: `Website lead${name ? ` (${name})` : ''}: ${notes}`.slice(0, 2000),
-            created_at: new Date().toISOString(),
-            created_by: 'website',
-          });
-          if (noteError) throw noteError;
-        }
-        return send(res, { ok: true, stage: 'lead' });
+        // The board must show the lead at once, not after the shared list runs out.
+        clearCache('customers:list');
+
+        const oldStage = saved?.in_crm ? String(saved.stage || 'lead') : '';
+        const { error: noteError } = await supabase.from('crm_notes').insert({
+          id: id('note'),
+          customer_id: customerId,
+          note: [
+            'Website lead',
+            ...sender,
+            ...request,
+            oldStage && oldStage !== 'lead' ? `Stage before this request: ${oldStage}` : '',
+          ].filter(Boolean).join('\n').slice(0, 4000),
+          created_at: new Date().toISOString(),
+          created_by: 'website',
+        });
+        if (noteError) throw noteError;
+        return send(res, { ok: true, customerId, stage: 'lead' });
       }
       if (method === 'POST' && path === '/public/customer/register') {
         const regName = String(body.name || '').trim();
@@ -2103,7 +2138,7 @@ async function dispatch(req, res) {
         }
         const linesIn = Array.isArray(body.products) ? body.products : (Array.isArray(body.items) ? body.items : []);
         if (!linesIn.length) return sendError(res, 'Cart is empty', 400);
-        const catalog = await dbSelect('products', 'id,name,product_type,rate,sale_price,status,offset_pricing,show_on_website,variations');
+        const catalog = await dbSelect('products', 'id,name,product_type,rate,sale_price,status,variations');
         const products = [];
         let subtotal = 0;
         for (const line of linesIn) {
@@ -2116,25 +2151,15 @@ async function dispatch(req, res) {
           if (!match) return sendError(res, `Product not found: ${line.name || pid || 'unknown'}`, 400);
           const api = mapProduct(match);
           if (!api || api.active === false) return sendError(res, `Product not available: ${api && api.name ? api.name : 'item'}`, 400);
-          let offset = null;
-          if (api.offsetPricing?.enabled) {
-            if (match.show_on_website === false) return sendError(res, 'Offset product not available.', 400);
-            offset = quoteOffset(api.offsetPricing, line.quantity, line.offsetSelections);
-          }
-          const chosen = offset ? { name: api.name, rate: offset.rate } : lineForSelection(api, choiceIds);
-          const { rate } = chosen;
-          const amount = offset ? offset.total : rate * qty;
+          const chosen = lineForSelection(api, choiceIds);
+          const amount = chosen.rate * qty;
           subtotal += amount;
           products.push({
             productId: api.id,
             productType: api.productType,
             ...chosen,
-            quantity: offset ? offset.quantity : qty,
+            quantity: qty,
             amount,
-            ...(offset ? {
-              offsetOptions: offset.options,
-              notes: offset.options.map((item) => item.group + ': ' + item.choice).join(' � '),
-            } : {}),
           });
         }
         const paymentMethodRaw = String(body.paymentMethod || body.payment_method || 'Cash on Delivery').trim();
@@ -3028,7 +3053,6 @@ async function dispatch(req, res) {
           allowManualStock: await allowManualInventoryStock(),
         });
         if (!row.id) row.id = id('prod');
-        if (Object.hasOwn(body, 'offsetPricing')) row.offset_pricing = cleanOffsetPricing(body.offsetPricing);
         await saveProductRow(row, { mode: 'insert', replaceMedia: body.replaceMedia === true });
         const { data: created } = await supabase.from('products').select('*').eq('id', row.id).maybeSingle();
         await syncWebsiteCatalogFlags(created ? [created] : [row]);
@@ -3062,7 +3086,6 @@ async function dispatch(req, res) {
           allowManualStock: await allowManualInventoryStock(),
         });
         delete row.id;
-        if (Object.hasOwn(body, 'offsetPricing')) row.offset_pricing = cleanOffsetPricing(body.offsetPricing);
         if (body.replaceMedia === true) {
           if (Object.hasOwn(existing, 'image')) row.image = '';
           if (Object.hasOwn(existing, 'photo')) row.photo = '';
@@ -3187,11 +3210,20 @@ async function dispatch(req, res) {
       }
       if (path === '/purchases' && method === 'POST') {
         const row = purchaseFromBody(body);
+        row.items = linesToSave(row.items);
         await applyPurchaseInventoryTransition(null, row, user);
         await dbWrite('purchases', row, { mode: 'insert' });
         return send(res, mapPurchase(row));
       }
+      if (path === '/purchases' && method === 'GET') return send(res, (await listPurchases()).map(mapPurchase));
       const purId = path.split('/')[2];
+      if (purId && method === 'GET') {
+        const { data, error } = await supabase.from('purchases').select('*').eq('id', purId).maybeSingle();
+        if (error) throw error;
+        if (!data) return sendError(res, 'Not found', 404);
+        const vendor = await vendorOf(data);
+        return send(res, { ...mapPurchase(data), items: linesOf(data), vendorPhone: vendor?.phone || '', vendorAddress: vendor?.address || '' });
+      }
       if (isJobBill(purId) && (method === 'PUT' || method === 'DELETE')) {
         const { data: jobBill } = await supabase.from('purchases').select('*').eq('id', purId).maybeSingle();
         if (jobBill && await loadOrderByRef(jobBill.linked_order_id)) {
@@ -3203,6 +3235,7 @@ async function dispatch(req, res) {
         if (!existing) return sendError(res, 'Not found', 404);
         const row = purchaseFromBody(body, purId);
         delete row.id;
+        row.items = linesToSave(row.items, existing.items);
         await applyPurchaseInventoryTransition(existing, row, user);
         await dbWrite('purchases', row, { mode: 'update', id: purId });
         const { data } = await supabase.from('purchases').select('*').eq('id', purId).maybeSingle();
@@ -3591,10 +3624,20 @@ async function dispatch(req, res) {
           await jobs.undo();
           throw statusError;
         }
-        const jobNotice = await jobs.finish();
+        const jobNotice = [await jobs.finish(), approvalNotice(existing.status, jobRow)].filter(Boolean).join(' ');
         const { data } = await supabase.from('orders').select('*').eq('id', existing.id).maybeSingle();
         await emailStageChange({ ...existing, status }, existing.status);
         return send(res, { ...(await withInvoiceMeta(mapOrder(data))), invoiceSync, jobNotice, emailNotice: waitingEmail(existing.id) });
+      }
+      if (action === 'job-approval' && (method === 'PATCH' || method === 'POST')) {
+        if (isCancelledStatus(existing.status) || isDeliveredStatus(existing.status)) {
+          return sendError(res, 'This order is closed. Its approvals cannot be changed.', 409);
+        }
+        const products = approveJob(existing.products, body.productId, body.approved === false
+          ? null : { by: userLabel(user), at: `${today()} ${nowTime()}` });
+        const { error: approvalError } = await supabase.from('orders').update({ products }).eq('id', existing.id);
+        if (approvalError) throw approvalError;
+        return send(res, await withInvoiceMeta(mapOrder({ ...existing, products })));
       }
       if (action === 'deliver' && (method === 'PATCH' || method === 'POST')) {
         try {
@@ -3731,7 +3774,7 @@ async function dispatch(req, res) {
           .eq('id', existing.id).select('*').maybeSingle();
         if (orderError) throw orderError;
         undoJobs = null;
-        const jobNotice = await jobs.finish();
+        const jobNotice = [await jobs.finish(), approvalNotice(existing.status, row)].filter(Boolean).join(' ');
         // Delivery was emailed above, inside confirmManualDelivery.
         if (!isDeliveredStatus(row.status)) await emailStageChange(row, existing.status);
         const emailNotice = waitingEmail(existing.id);

@@ -1,5 +1,5 @@
 /**
- * Photos are saved inside the products and customers tables, so reading a table
+ * Photos are saved inside the products, customers and purchases tables, so reading a table
  * with its photos moves megabytes, and Supabase stops a project that sends out
  * more than its egress quota. This keeps the photos here: lists read only the
  * small columns each time, and a photo is read again only after it changed.
@@ -15,7 +15,8 @@ const { createHash } = require('node:crypto');
 
 const MAX_AGE = 12 * 60 * 60 * 1000;
 // A customer's photo is also written into the notes (see withCustomerPhoto).
-const PHOTO_COLUMNS = { products: ['image', 'images'], customers: ['photo', 'image', 'notes'] };
+// The pictures of a purchase order are inside its lines.
+const PHOTO_COLUMNS = { products: ['image', 'images'], customers: ['photo', 'image', 'notes'], purchases: ['items'] };
 
 const stores = new Map(); // table -> { at, stamp, rows: Map(id -> photo columns) }
 const changes = new Map(); // table -> how many times photos were dropped

@@ -1,6 +1,7 @@
 const { num, truthy, dateKey } = require('./util');
 const { asArray, uniqueStrings, parseImages, isBlocked, invoiceStatusFromPaid, customerPhoto, stripPhotoFromNotes, isWebsiteCatalogReady } = require('./helpers');
 const { optionView } = require('./productOptions');
+const { shareCode, withoutPictures } = require('./purchaseOrders');
 
 function mapCustomer(row) {
   if (!row) return null;
@@ -112,7 +113,6 @@ function mapProduct(row) {
     showOnWebsite,
     showOnTop: showOnWebsite && !!row.show_on_top,
     catalogReady,
-    offsetPricing: row.offset_pricing || null,
   };
 }
 
@@ -264,7 +264,8 @@ function mapPurchase(row) {
     expectedDeliveryDate: dateKey(row.expected_delivery_date),
     actualDeliveryDate: dateKey(row.actual_delivery_date),
     linkedOrderId: row.linked_order_id || '',
-    items: Array.isArray(row.items) ? row.items : asArray(row.items),
+    items: withoutPictures(row.items),
+    shareToken: shareCode(row.id),
     total,
     totalAmount: total,
     paidAmount,

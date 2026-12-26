@@ -7,6 +7,7 @@ export const OPTION_TYPES = [
   { value: 'select', label: 'Drop-down' },
   { value: 'list', label: 'List' },
   { value: 'buttons', label: 'Buttons' },
+  { value: 'color', label: 'Colours' },
   { value: 'check', label: 'Tick marks (many)' },
 ];
 
@@ -17,6 +18,30 @@ export const emptyChoice = (name = '') => ({ id: newId('c'), name, price: '', si
 export const emptyGroup = (name = '', choices = ['']) => ({
   id: newId('g'), name, type: 'select', required: true, full: false, stock: false, choices: choices.map(emptyChoice),
 });
+
+const COLOURS = {
+  black: '#1f1f1f', white: '#ffffff', grey: '#8a8a8a', gray: '#8a8a8a', silver: '#c0c0c0', red: '#d32f2f', maroon: '#7b1c2e', orange: '#f57c00',
+  yellow: '#fbc02d', golden: '#c9a227', gold: '#c9a227', green: '#2e7d32', blue: '#1565c0', navy: '#1b2a4e', 'sky blue': '#64b5f6',
+  purple: '#6a1b9a', pink: '#ec6fa3', brown: '#6d4c41', beige: '#e8dcc4', cream: '#f6efdc',
+};
+
+/** The colour of a choice as #rrggbb: the one picked, or the one its name says. */
+export function choiceColour(choice) {
+  if (/^#[0-9a-f]{6}$/i.test(choice.color || '')) return choice.color;
+  return COLOURS[String(choice.name || '').trim().toLowerCase()] || '';
+}
+
+/** "Small, Medium, Large" typed or pasted at once becomes three choices. */
+export function choicesFromText(text) {
+  return String(text || '').split(/[,;\n]+/).map((name) => name.trim()).filter(Boolean).map((name) => emptyChoice(name));
+}
+
+/** Another product's variations with ids of their own. Stock and barcodes stay with that product. */
+export function copyGroups(groups = []) {
+  return groups.map((group) => ({
+    ...group, id: newId('g'), choices: group.choices.map((choice) => ({ ...choice, id: newId('c'), sku: '', stock: 0 })),
+  }));
+}
 
 export function defaultChoices(groups = []) {
   return groups.filter((group) => group.required && group.choices.length).map((group) => group.choices[0].id);
@@ -100,6 +125,6 @@ export function groupsForSave(groups = []) {
     ...group,
     name: group.name.trim(),
     choices: group.choices.filter((choice) => String(choice.name || '').trim())
-      .map((choice) => ({ ...choice, name: choice.name.trim(), price: Number(choice.price) || 0, stock: Number(choice.stock) || 0 })),
+      .map((choice) => ({ ...choice, color: group.type === 'color' ? choiceColour(choice) : choice.color, name: choice.name.trim(), price: Number(choice.price) || 0, stock: Number(choice.stock) || 0 })),
   }));
 }

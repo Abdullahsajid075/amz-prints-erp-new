@@ -66,7 +66,7 @@ export const GUIDE_SECTIONS = [
       'Advance payment reduces the order balance. Remaining balance is what the customer still owes on that job until it is covered by an invoice payment or customer credit.',
       'Status flow (typical): Order Received → Designing / Proof → Printing → Ready for Delivery → Delivered. Cancelled jobs drop out of receivables.',
       'Assign a designer when artwork is needed. Update status as work moves — dashboard pipeline and WhatsApp templates depend on the current status.',
-      'Tracking number can be sent to the customer. Delivery slip is printable from the order.',
+      'Tracking number can be sent to the customer. Delivery slips are visiting card size, 10 on one A4 page: open one from the order, or use Delivery slips on the Orders page to print several together.',
     ],
   },
   {
@@ -136,6 +136,7 @@ export const GUIDE_SECTIONS = [
     body: [
       'Vendors are suppliers. Outstanding payable is the sum of unpaid / partial purchase orders for that vendor.',
       'Create a PO with lines, vendor invoice number, and expected delivery. Status moves Draft → Submitted → Received. Reversed and Cancelled stop payables and do not add stock. Dates saved on the PO load again when you edit it. Type to search and select a catalog product on each line.',
+      'Paste a screenshot (Ctrl+V) or choose a photo for each item. “Open purchase order” shows the PO in the invoice design for print or PDF. The WhatsApp message to the vendor lists quantities and the expected arrival, and carries a link to the same page with the pictures. The QR on the PO opens that page, so anyone can check it is genuine.',
       'Pay against the PO; a payment slip prints and a WhatsApp message opens for the vendor. The form shows previous payable (other open POs for this vendor), this PO payment, remaining, and total payable. Cancelled or reversed POs do not count as payables.',
       'Link a PO to a customer order when the purchase is job-specific (outsourced print, special material).',
     ],

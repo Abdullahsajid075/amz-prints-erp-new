@@ -31,12 +31,13 @@ export function useCostingLists() {
     return () => { gone = true; };
   }, []);
 
+  const addProduct = useCallback((product) => setLists((l) => ({ ...l, catalog: [product, ...l.catalog.filter((p) => p.id !== product.id)] })), []);
   const addVendor = useCallback((vendor) => setLists((l) => ({ ...l, vendors: [vendor, ...l.vendors] })), []);
   const saveMaterial = useCallback(async (id, entry) => {
     const { data } = await jobMaterialsAPI.save(id, entry);
     setLists((l) => ({ ...l, setup: { ...l.setup, [id]: data } }));
   }, []);
-  return { ...lists, addVendor, saveMaterial };
+  return { ...lists, addVendor, addProduct, saveMaterial };
 }
 
 export function JobCalculator({ lists }) {
@@ -56,11 +57,11 @@ export function JobCalculator({ lists }) {
   return (
     <Card className="mx-auto max-w-4xl border-orange-100/80 shadow-sm rounded-2xl">
       <CardHeader className="py-3">
-        <CardTitle className="text-base">Custom job price</CardTitle>
-        <p className="text-xs text-gray-600">Add the paper and services, see the price, then make the order. Stock is cut only when the order is saved.</p>
+        <CardTitle className="text-base">Print job price</CardTitle>
+        <p className="text-xs text-gray-600">Add the products and services, see the price, then make the order. Stock is cut only when the order is saved.</p>
       </CardHeader>
       <CardContent className="space-y-4 pt-0">
-        <JobCostingEditor job={job} onChange={setJob} catalog={lists.catalog} vendors={lists.vendors} onVendorAdded={lists.addVendor} setup={lists.setup} />
+        <JobCostingEditor job={job} onChange={setJob} catalog={lists.catalog} vendors={lists.vendors} onVendorAdded={lists.addVendor} onProductAdded={lists.addProduct} setup={lists.setup} />
         <div className="flex flex-wrap gap-2">
           {canAccessModule('orders') && (
             <Button type="button" className="text-white" style={{ backgroundColor: '#c84208' }} onClick={makeOrder} data-testid="job-make-order">

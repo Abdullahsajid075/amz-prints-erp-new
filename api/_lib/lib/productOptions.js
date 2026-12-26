@@ -7,7 +7,7 @@
  * required group whose prices replace the product's price.
  *
  * Group: { id, name, type, required, full, stock, choices: [{ id, name, price, ... }] }
- *   type   how it is chosen: select, list, buttons (one choice) or check (any number)
+ *   type   how it is chosen: select, list, buttons, color (one choice) or check (any number)
  *   full   the choice's price replaces the product's price; otherwise it is added to it
  *   stock  on-hand is counted for each choice
  *
@@ -17,7 +17,7 @@
  */
 const { num } = require('./util');
 
-const OPTION_TYPES = ['select', 'list', 'buttons', 'check'];
+const OPTION_TYPES = ['select', 'list', 'buttons', 'color', 'check'];
 const OLD_GROUP_ID = 'main';
 const MAX_GROUPS = 10;
 const MAX_CHOICES = 60;

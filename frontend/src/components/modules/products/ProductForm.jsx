@@ -14,7 +14,6 @@ import { basePrice, defaultChoices, groupsForSave, priceChoices } from '@/utils/
 import { productImagesList, productMediaKind, MAX_PRODUCT_IMAGES } from '@/utils/productImage';
 import { Plus, Save } from 'lucide-react';
 import { toast } from 'sonner';
-import OffsetPricingEditor from './OffsetPricingEditor';
 import VariationsEditor from './VariationsEditor';
 
 const UNITS = [['per piece', 'Per piece'], ['per sq ft', 'Per sq ft'], ['per sq meter', 'Per sq meter'], ['per 100', 'Per 100'], ['per 1000', 'Per 1000']];
@@ -65,7 +64,7 @@ function Preview({ form }) {
   );
 }
 
-export default function ProductForm({ form, onChange, editing, catalogOptions, allowManualStock, isReady, saving, onSubmit }) {
+export default function ProductForm({ form, onChange, editing, products = [], catalogOptions, allowManualStock, isReady, saving, onSubmit }) {
   const markUnsaved = useMarkUnsaved();
   const isService = String(form.productType || '').toLowerCase() === 'service';
   const [links, setLinks] = useState(() => Math.max(2, (form.mediaLinks || []).length));
@@ -77,6 +76,10 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
   const discount = Number(form.salePrice) || 0;
   const cost = Number(form.costPrice) || 0;
   const starting = priceChoices(basePrice(form), groups, defaultChoices(groups));
+  const most = priceChoices(basePrice(form), groups, groups.flatMap((group) => {
+    if (group.type === 'check') return group.choices.map((choice) => choice.id);
+    return [...group.choices].sort((a, b) => Number(b.price) - Number(a.price)).slice(0, 1).map((choice) => choice.id);
+  }));
   const profit = starting - cost;
   const unit = isService ? '' : ` ${form.unit || 'per piece'}`;
   const ready = isReady({ ...form, images: form.mediaLinks?.some(Boolean) ? form.mediaLinks : form.images });
@@ -152,7 +155,7 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
         )}
         {starting > 0 && (
           <p className="mt-1 rounded-lg bg-stone-50 px-3 py-2 text-sm text-gray-700" data-testid="price-summary">
-            Customer pays <b className="tabular-nums">{formatCurrency(starting)}</b>{unit}{groups.length ? ' with the first variation' : ''}.
+            Customer pays <b className="tabular-nums">{formatCurrency(starting)}</b>{unit}{groups.length ? ' with the first variation' : ''}{most > starting && <>, up to <b className="tabular-nums">{formatCurrency(most)}</b> with the most expensive choices</>}.
             {cost > 0 && <> Your profit is <b className={`tabular-nums ${profit < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{formatCurrency(profit)}</b>.</>}
           </p>
         )}
@@ -160,11 +163,9 @@ export default function ProductForm({ form, onChange, editing, catalogOptions, a
 
       <FormSection title="Variations" data-testid="variations-section"
         hint={groups.length ? 'The first choice of each required variation is selected at the start, and its price shows.' : 'Leave this empty to sell at the price above.'}>
-        <VariationsEditor groups={groups} onChange={(optionGroups) => onChange({ optionGroups })} tracked={tracked} manualStock={allowManualStock} />
+        <VariationsEditor groups={groups} onChange={(optionGroups) => onChange({ optionGroups })} tracked={tracked} manualStock={allowManualStock}
+          copyFrom={products.filter((product) => product.optionGroups?.length && product.id !== editing?.id)} />
         <Preview form={form} />
-        {form.offsetPricing && !isService && (
-          <div className="mt-1"><OffsetPricingEditor value={form.offsetPricing} onChange={(offsetPricing) => onChange({ offsetPricing })} /></div>
-        )}
       </FormSection>
 
       {!isService && (

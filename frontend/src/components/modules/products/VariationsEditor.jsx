@@ -5,12 +5,13 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useMarkUnsaved } from '@/components/ui/unsaved-guard';
 import { ArrowUp, ChevronDown, Plus, Trash2 } from 'lucide-react';
-import { OPTION_TYPES, emptyChoice, emptyGroup } from '@/utils/productOptions';
+import { OPTION_TYPES, choiceColour, choicesFromText, copyGroups, emptyChoice, emptyGroup } from '@/utils/productOptions';
 
 const STARTERS = [
   { label: 'Size', name: 'Size' },
-  { label: 'Colour', name: 'Colour' },
+  { label: 'Colour', name: 'Colour', type: 'color' },
   { label: 'Material', name: 'Material' },
+  { label: 'Lamination', name: 'Lamination', choices: ['Gloss', 'Matte'] },
   { label: 'Printing side', name: 'Printing side', choices: ['Single side', 'Double side'] },
   { label: 'Other', name: '' },
 ];
@@ -25,7 +26,10 @@ function ChoiceRow({ group, choice, index, showStock, manualStock, onChange, onR
   return (
     <li className="rounded-lg bg-stone-50 p-2" data-testid={`choice-${index}`}>
       <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
-        <Input aria-label={`Choice ${index + 1} name`} className="h-9 min-w-0 basis-full bg-white sm:flex-1 sm:basis-0" placeholder={`Choice ${index + 1}`} value={choice.name} onChange={set('name')} />
+        {group.type === 'color' && (
+          <input type="color" aria-label={`Choice ${index + 1} colour`} className="h-9 w-9 shrink-0 cursor-pointer rounded-md border border-input bg-white p-1" value={choiceColour(choice) || '#cccccc'} onChange={set('color')} />
+        )}
+        <Input aria-label={`Choice ${index + 1} name`} className={`h-9 min-w-0 bg-white sm:flex-1 sm:basis-0 ${group.type === 'color' ? 'flex-1 basis-[calc(100%-2.75rem)]' : 'basis-full'}`} placeholder={`Choice ${index + 1}`} value={choice.name} onChange={set('name')} />
         <div className="relative min-w-0 flex-1 sm:w-36 sm:flex-none">
           <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-500">{group.full ? 'Rs' : '+ Rs'}</span>
           <Input aria-label={`Choice ${index + 1} price`} className={`h-9 bg-white tabular-nums ${group.full ? 'pl-8' : 'pl-11'}`} type="number" min="0" step="0.01" placeholder={group.full ? 'Same' : '0'} value={choice.price} onChange={set('price')} />
@@ -60,8 +64,30 @@ function ChoiceRow({ group, choice, index, showStock, manualStock, onChange, onR
   );
 }
 
+/** Adds one choice, or many at once when they are typed with commas between them. */
+function AddChoices({ index, onAdd }) {
+  const [text, setText] = useState('');
+  const add = () => {
+    onAdd(text.trim() ? choicesFromText(text) : [emptyChoice()]);
+    setText('');
+  };
+  return (
+    <div className="mt-1.5 flex items-center gap-1.5">
+      <Input aria-label="Add choices" className="h-9 min-w-0 flex-1 border-dashed bg-white" placeholder="Add choices: A, B, C" value={text}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={() => { if (text.trim()) add(); }}
+        onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (text.trim()) add(); } }}
+        data-testid={`add-choices-text-${index}`} />
+      {/* The box keeps the cursor, so leaving it does not add the same text twice. */}
+      <Button type="button" variant="outline" size="sm" className="h-9 shrink-0 text-[#a73206]" onMouseDown={(event) => event.preventDefault()} onClick={add} data-testid={`add-choice-${index}`}>
+        <Plus className="mr-1 h-4 w-4" />Add choice
+      </Button>
+    </div>
+  );
+}
+
 /** Groups of variations, each with its own choices, prices and way of choosing. */
-export default function VariationsEditor({ groups = [], onChange, tracked = false, manualStock = false }) {
+export default function VariationsEditor({ groups = [], onChange, copyFrom = [], tracked = false, manualStock = false }) {
   const markUnsaved = useMarkUnsaved();
   const change = (next) => { markUnsaved?.(); onChange(next); };
   const edit = (index, patch) => change(groups.map((group, i) => {
@@ -124,19 +150,30 @@ export default function VariationsEditor({ groups = [], onChange, tracked = fals
                   onUp={() => setChoices(index, moveUp(group.choices, i))} />
               ))}
             </ul>
-            <Button type="button" variant="ghost" size="sm" className="mt-1 text-[#a73206] hover:bg-orange-50 hover:text-[#a73206]" onClick={() => setChoices(index, [...group.choices, emptyChoice()])} data-testid={`add-choice-${index}`}>
-              <Plus className="mr-1 h-4 w-4" />Add choice
-            </Button>
+            <AddChoices index={index} onAdd={(added) => setChoices(index, [...group.choices.filter((choice) => added.length < 2 || choice.name || choice.price), ...added])} />
           </div>
         );
       })}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-sm text-gray-600">{groups.length ? 'Add another' : 'Add a variation'}</span>
         {STARTERS.map((starter) => (
-          <Button key={starter.label} type="button" variant="outline" size="sm" className="h-8 rounded-full" disabled={groups.length >= 10} onClick={() => change([...groups, emptyGroup(starter.name, starter.choices)])} data-testid={`add-variation-${starter.label.toLowerCase().replace(' ', '-')}`}>
+          <Button key={starter.label} type="button" variant="outline" size="sm" className="h-8 rounded-full" disabled={groups.length >= 10} onClick={() => change([...groups, { ...emptyGroup(starter.name, starter.choices), ...(starter.type ? { type: starter.type } : {}) }])} data-testid={`add-variation-${starter.label.toLowerCase().replace(' ', '-')}`}>
             <Plus className="mr-1 h-3.5 w-3.5" />{starter.label}
           </Button>
         ))}
+        {copyFrom.length > 0 && (
+          <select aria-label="Copy variations from another product" className="h-8 max-w-full rounded-full border border-input bg-white px-3 text-sm" value="" data-testid="copy-variations"
+            onChange={(event) => {
+              const source = copyFrom.find((product) => String(product.id) === event.target.value);
+              const added = copyGroups(source?.optionGroups);
+              // Only one variation can hold the full price, and only one can count stock.
+              const taken = (field) => groups.some((group) => group[field]);
+              change([...groups, ...added.map((group) => ({ ...group, full: group.full && !taken('full'), stock: group.stock && !taken('stock') }))].slice(0, 10));
+            }}>
+            <option value="">Copy from another product</option>
+            {copyFrom.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+          </select>
+        )}
       </div>
     </div>
   );
