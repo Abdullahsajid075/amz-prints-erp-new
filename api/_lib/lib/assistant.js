@@ -1,35 +1,36 @@
 /**
- * The ERP's AI assistant: one call to Claude per request.
+ * The ERP's AI assistant: one step of a chat with Google Gemini per request.
  *
  * The browser keeps the conversation and calls again until `done`, so no single
  * request runs long. Lookups read the ERP through its own routes. Nothing is saved
  * here: a prepare_* tool only checks the details and returns a card, and the ERP
  * saves it through the normal route when the person taps Save.
  *
- * SYSTEM and the tool list must stay the same during a conversation: Claude's earlier
- * thinking is tied to them. Anything that changes, such as the date, goes in a message.
+ * Gemini signs its turns (thoughtSignature), so they go back exactly as they came.
+ * It is called over plain HTTP because Google's library needs a newer Node than the server has.
  */
-const Anthropic = require('@anthropic-ai/sdk');
 const { id, today, num } = require('./util');
 const { isAdminRole, isServiceProduct, productTracksInventory } = require('./helpers');
 const { lineForSelection } = require('./productOptions');
 const { findDuplicateContact, normName, normPhone } = require('./duplicateGuard');
 
-const MODEL = () => String(process.env.ASSISTANT_MODEL || '').trim() || 'claude-opus-5-6';
+const env = (name) => String(process.env[name] || '').trim();
+const API = () => env('GEMINI_API_URL') || 'https://generativelanguage.googleapis.com/v1beta';
+const MODEL = () => env('ASSISTANT_MODEL') || 'gemini-3.5-flash-lite';
 const MAX_STEPS = 12;
 const MAX_TEXT = 8000;
 const MAX_IMAGES = 3;
 const IMAGE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 
 const badRequest = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
-/** A message for Claude about its own tool call, so it can correct it or ask the person. */
+/** A message for the AI about its own tool call, so it can correct it or ask the person. */
 class ToolProblem extends Error {}
 const fail = (message) => { throw new ToolProblem(message); };
 
 const text = (value, max = 300) => String(value ?? '').trim().slice(0, max);
 const money = (value) => Number(num(value).toFixed(2));
 const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
-const isConfigured = () => !!String(process.env.ANTHROPIC_API_KEY || '').trim();
+const isConfigured = () => !!env('GEMINI_API_KEY');
 
 const SYSTEM = `You are the assistant inside the ERP of a printing and advertising company in Pakistan. Staff type, speak or send pictures, and you look things up or prepare entries for them.
 
@@ -598,85 +599,97 @@ function userMessage({ message, images, saved }, user, isFirst) {
   if (said.length > MAX_TEXT) throw badRequest('The message is too long. Send it in parts.');
   if (!said && !pictures.length) throw badRequest('Write a message or add a picture.');
   if (pictures.length > MAX_IMAGES) throw badRequest(`Add up to ${MAX_IMAGES} pictures at a time.`);
-  const content = pictures.map((picture) => {
+  const parts = pictures.map((picture) => {
     const [, mediaType, data] = String(picture).match(IMAGE) || [];
     if (!data) throw badRequest('A picture could not be read. Add it again as JPG or PNG.');
-    return { type: 'image', source: { type: 'base64', media_type: mediaType, data } };
+    return { inlineData: { mimeType: mediaType, data } };
   });
   const notes = (Array.isArray(saved) ? saved : []).slice(0, 20).map((note) => `[ERP] ${text(note, 200)}`);
   notes.push(`[ERP] Today is ${today()}.${isFirst ? ` You are helping ${text(user.name || user.username, 80) || 'a staff member'}.` : ''}`);
-  content.push({ type: 'text', text: notes.join('\n') });
-  if (said) content.push({ type: 'text', text: said });
-  return { role: 'user', content };
+  parts.push({ text: notes.join('\n') });
+  if (said) parts.push({ text: said });
+  return { role: 'user', parts };
 }
 
 function readHistory(raw) {
   if (raw == null) return [];
-  const valid = Array.isArray(raw) && raw.every((m) => m && ['user', 'assistant'].includes(m.role) && Array.isArray(m.content));
+  const valid = Array.isArray(raw) && raw.every((m) => m && ['user', 'model'].includes(m.role) && Array.isArray(m.parts));
   if (!valid) throw badRequest('This chat could not be read. Start a new chat.');
-  return raw.map(({ role, content }) => ({ role, content }));
+  return raw.map(({ role, parts }) => ({ role, parts }));
 }
 
-const isToolResult = (message) => message.role === 'user' && message.content.some((block) => block.type === 'tool_result');
+const isToolResult = (message) => message.role === 'user' && message.parts.some((part) => part.functionResponse);
 
 function stepsSinceQuestion(messages) {
   let steps = 0;
-  for (let i = messages.length - 1; i >= 0 && (messages[i].role === 'assistant' || isToolResult(messages[i])); i -= 1) {
-    if (messages[i].role === 'assistant') steps += 1;
+  for (let i = messages.length - 1; i >= 0 && (messages[i].role === 'model' || isToolResult(messages[i])); i -= 1) {
+    if (messages[i].role === 'model') steps += 1;
   }
   return steps;
 }
 
-const withoutThinking = (messages) => messages.map((m) => (m.role === 'assistant'
-  ? { ...m, content: m.content.filter((block) => !/thinking$/.test(block.type)) }
-  : m)).filter((m) => m.content.length);
-
-async function askClaude(client, tools, messages) {
-  const request = (history) => client.messages.create({
-    model: MODEL(),
-    max_tokens: 16000,
-    system: SYSTEM,
-    tools,
-    output_config: { effort: 'medium' },
-    cache_control: { type: 'ephemeral' },
-    messages: history,
+async function post(request) {
+  const response = await fetch(`${API()}/models/${encodeURIComponent(MODEL())}:generateContent`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': env('GEMINI_API_KEY') },
+    body: JSON.stringify(request),
+    signal: AbortSignal.timeout(60000),
   });
-  try {
-    return await request(messages);
-  } catch (err) {
-    // An ERP update or a change of permissions during a chat makes Claude's earlier thinking unusable; the rest still is.
-    const rejected = err instanceof Anthropic.BadRequestError && /thinking/i.test(err.message);
-    if (!rejected || !messages.some((m) => m.content.some((block) => /thinking$/.test(block.type)))) throw err;
-    return request(withoutThinking(messages));
+  const body = await response.json().catch(() => ({}));
+  if (response.ok) return body;
+  throw Object.assign(new Error(body.error?.message || `Gemini answered ${response.status}`), {
+    status: response.status,
+    reason: (body.error?.details || []).map((detail) => detail.reason).filter(Boolean).join(' '),
+  });
+}
+
+/** Returns { finish, parts }. Google's passing failures and unusable answers get one more try. */
+async function askGemini(tools, messages) {
+  const request = {
+    systemInstruction: { parts: [{ text: SYSTEM }] },
+    contents: messages,
+    tools: tools.length ? [{ functionDeclarations: tools.map(({ name, description, input_schema: schema }) => ({ name, description, parametersJsonSchema: schema })) }] : undefined,
+    generationConfig: { maxOutputTokens: 16000, thinkingConfig: { thinkingLevel: 'medium' } },
+  };
+  for (let lastTry = false; ; lastTry = true) {
+    try {
+      const body = await post(request);
+      const { finishReason, content } = body.candidates?.[0] || {};
+      const answer = { finish: finishReason || body.promptFeedback?.blockReason || '', parts: content?.parts || [] };
+      const unusable = /MALFORMED|TOOL_CALL/.test(answer.finish) || (answer.finish === 'STOP' && !answer.parts.some((part) => part.text || part.functionCall));
+      if (lastTry || !unusable) return answer;
+    } catch (err) {
+      const passing = err.status >= 500 || (!err.status && err.name !== 'TimeoutError');
+      if (lastTry || !passing) throw err;
+    }
   }
 }
 
-/** What went wrong at Claude, in words for staff. Never a 401: the ERP reads that as its own session ending. */
-function claudeError(err) {
-  console.error('assistant', err.status || '', err.message);
-  if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-    return badRequest('The assistant’s API key was not accepted. An admin has to check ANTHROPIC_API_KEY on the server.', 503);
+/** What went wrong at Google, in words for staff. Never a 401: the ERP reads that as its own session ending. */
+function geminiError(err) {
+  console.error('assistant', err.status || err.name, err.reason || '', err.message);
+  if ([401, 403].includes(err.status) || /API_KEY/.test(err.reason)) {
+    return badRequest('The assistant’s API key was not accepted. An admin has to check GEMINI_API_KEY on the server.', 503);
   }
-  if (err.status === 402 || /credit balance|billing/i.test(err.message)) {
-    return badRequest('The assistant’s API account has no credit left. An admin has to add credit in the Claude Console.', 503);
-  }
-  if (err instanceof Anthropic.RateLimitError || err.status === 529) return badRequest('The assistant is busy. Try again in a minute.', 503);
-  if (err instanceof Anthropic.APIConnectionError) return badRequest('The assistant could not be reached. Try again.', 503);
+  if (err.status === 402) return badRequest('The assistant’s Google account has no credit left. An admin has to add credit in Google AI Studio.', 503);
+  if (err.status === 429) return badRequest('The assistant has reached its limit at Google. Try again in a minute. If it stays like this, an admin has to check the limits in Google AI Studio.', 503);
+  if (err.status === 503) return badRequest('The assistant is busy. Try again in a minute.', 503);
+  if (!err.status) return badRequest('The assistant could not be reached. Try again.', 503);
   return badRequest('The assistant could not answer. Try again, or start a new chat.', 502);
 }
 
 async function runTool(call, tools, context) {
-  const result = { type: 'tool_result', tool_use_id: call.id };
+  const answer = (response) => ({ functionResponse: { ...(call.id ? { id: call.id } : {}), name: call.name, response } });
   try {
     if (!tools.some((tool) => tool.name === call.name)) fail('This person has no access to that part of the ERP.');
-    const input = call.input && typeof call.input === 'object' ? call.input : {};
-    if (LOOKUPS[call.name]) return { result: { ...result, content: JSON.stringify(await LOOKUPS[call.name](input, context)) } };
-    const card = { id: call.id, replaces: input.replaces_card === true, ...await CARDS[call.name](input, context) };
+    const input = call.args && typeof call.args === 'object' ? call.args : {};
+    if (LOOKUPS[call.name]) return { result: answer({ output: await LOOKUPS[call.name](input, context) }) };
+    const card = { id: id('card'), replaces: input.replaces_card === true, ...await CARDS[call.name](input, context) };
     const { save, newVendor, ...shown } = card;
-    return { card, result: { ...result, content: JSON.stringify({ card_shown: true, saved: false, card: shown }) } };
+    return { card, result: answer({ output: { card_shown: true, saved: false, card: shown } }) };
   } catch (err) {
     if (!(err instanceof ToolProblem)) console.error('assistant tool', call.name, err);
-    return { result: { ...result, is_error: true, content: err instanceof ToolProblem ? err.message : 'The ERP could not read this right now.' } };
+    return { result: answer({ error: err instanceof ToolProblem ? err.message : 'The ERP could not read this right now.' }) };
   }
 }
 
@@ -688,7 +701,7 @@ async function runTool(call, tools, context) {
  */
 async function assistantStep(body, user, context) {
   if (!canUse(user, 'assistant')) throw badRequest('You do not have access to the assistant. Ask an admin.', 403);
-  if (!isConfigured()) throw badRequest('The assistant is not set up yet. An admin has to add ANTHROPIC_API_KEY on the server.', 503);
+  if (!isConfigured()) throw badRequest('The assistant is not set up yet. An admin has to add GEMINI_API_KEY on the server.', 503);
   const history = readHistory(body.history);
   const append = [];
   if (body.message != null || body.images != null) append.push(userMessage(body, user, !history.length));
@@ -696,24 +709,24 @@ async function assistantStep(body, user, context) {
   if (stepsSinceQuestion([...history, ...append]) >= MAX_STEPS) throw badRequest('This took too many steps. Ask for a smaller part of it.');
 
   const tools = toolsFor(user);
-  let response;
+  let answer;
   try {
-    response = await askClaude(new Anthropic({ timeout: 90000, maxRetries: 1 }), tools, [...history, ...append]);
+    answer = await askGemini(tools, [...history, ...append]);
   } catch (err) {
-    throw claudeError(err);
+    throw geminiError(err);
   }
-  const reply = response.content.filter((block) => block.type === 'text').map((block) => block.text).join('\n').trim();
-  const calls = response.content.filter((block) => block.type === 'tool_use');
-  if (response.stop_reason === 'refusal') throw badRequest('The assistant could not help with this. Say it in another way, or start a new chat.');
-  if (response.stop_reason !== 'tool_use') {
+  const { finish, parts } = answer;
+  const reply = parts.filter((part) => part.text && !part.thought).map((part) => part.text).join('').trim();
+  const calls = parts.filter((part) => part.functionCall).map((part) => part.functionCall);
+  if (/SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION|OTHER/.test(finish)) throw badRequest('The assistant could not help with this. Say it in another way, or start a new chat.');
+  if (finish !== 'STOP' || !calls.length) {
     // A call cut off here must neither run nor stay in the history without its result.
-    const content = response.content.filter((block) => block.type !== 'tool_use');
     if (!reply) throw badRequest('The assistant gave no answer. Try again.', 502);
-    append.push({ role: 'assistant', content });
+    append.push({ role: 'model', parts: parts.filter((part) => !part.functionCall) });
     return { append, reply, cards: [], done: true };
   }
   const done = await Promise.all(calls.map((call) => runTool(call, tools, context)));
-  append.push({ role: 'assistant', content: response.content }, { role: 'user', content: done.map(({ result }) => result) });
+  append.push({ role: 'model', parts }, { role: 'user', parts: done.map(({ result }) => result) });
   return { append, reply, cards: done.map(({ card }) => card).filter(Boolean), done: false };
 }
 
