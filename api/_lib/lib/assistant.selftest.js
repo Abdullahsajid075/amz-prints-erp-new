@@ -28,7 +28,11 @@ const DATA = {
   '/customers': [{ id: 'c1', name: 'Ali Traders', phone: '0300-1234567', outstanding: 900, creditBalance: 0 }, { id: 'c2', name: 'Blocked Co', phone: '0300-7654321', blocked: true, outstanding: 0 }],
   '/vendors': [{ id: 'v1', name: 'Paper House', phone: '0321-1111111' }],
   '/purchases': [{ vendorId: 'v1', vendorInvoiceNumber: 'B-7', poNumber: 'PO-1', status: 'Received' }],
-  '/orders': [],
+  '/orders': [
+    { id: 'o1', orderId: 'ORD-0012ONL', customerName: 'Ali Traders', customerPhone: '0300-1234567', status: 'Ready', docType: 'Order', products: [], totalAmount: 100 },
+    { id: 'o2', orderId: 'ORD-0013ONL', customerName: 'Ali Traders', customerPhone: '0300-1234567', status: 'Closed', docType: 'Order', products: [], totalAmount: 100 },
+    { id: 'o3', orderId: 'ORD-0014ONL', customerName: 'Sana', customerPhone: '0321-1212121', customerEmail: 'sana@example.com', status: 'Designing', docType: 'Order', products: [], totalAmount: 100 },
+  ],
 };
 let countAllowed = false;
 const context = { read: async (path) => DATA[path], stockCountAllowed: async () => countAllowed };
@@ -48,7 +52,7 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   await assert.rejects(assistantStep({ message: 'hi' }, { role: 'Staff', permissions: ['all'] }, context), (e) => e.statusCode === 403);
 
   // Staff are offered only the tools of the screens they may open.
-  assert.deepEqual(toolsFor({ role: 'Staff', permissions: ['assistant', 'orders'] }).map((t) => t.name), ['find_products', 'find_customers', 'find_orders', 'prepare_order']);
+  assert.deepEqual(toolsFor({ role: 'Staff', permissions: ['assistant', 'orders'] }).map((t) => t.name), ['find_products', 'find_customers', 'find_orders', 'prepare_order', 'prepare_order_status']);
 
   const card = async (name, input, user = admin) => {
     answers = [call(name, input)];
@@ -97,6 +101,25 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   assert.deepEqual(goods.card.lines.map((l) => [l.before, l.after]), [[5, 15], [4, 10]]);
   await refused('prepare_stock_in', { vendor_id: 'v1', bill_number: 'b7', items: [{ product_id: 'p1', quantity: 1, rate: 1 }] }, /already saved as PO-1/);
   await refused('prepare_stock_in', { vendor_id: 'v1', items: [{ product_id: 'p2', quantity: 1, rate: 1 }] }, /choice_id/);
+
+  // Orders are found by number or name, whatever filler words come along, and by today's names of the stages.
+  const find = async (query, status) => {
+    answers = [call('find_orders', { query, status })];
+    return (await assistantStep({ message: 'x' }, admin, context)).append[2].parts[0].functionResponse.response.output.orders;
+  };
+  assert.deepEqual((await find('order 12')).map((o) => o.order), ['ORD-0012ONL']);
+  assert.deepEqual((await find('Ali ka order')).map((o) => o.status), ['Ready for Delivery', 'Delivered']);
+  assert.deepEqual((await find('0300 1234567'.replace(' ', ''), 'Open')).map((o) => o.order), ['ORD-0012ONL']);
+  assert.equal((await find()).length, 3);
+  const moved = await card('prepare_order_status', { order: 'ord-0014onl', status: 'Printing' });
+  assert.deepEqual(moved.card.save, { orderId: 'o3', status: 'Printing', confirmsWebsiteOrder: false });
+  assert.match(moved.card.note, /email/);
+  assert.match((await card('prepare_order_status', { order: 'ORD-0012ONL', status: 'Cancelled' })).card.note, /invoice/);
+  await refused('prepare_order_status', { order: 'ORD-0012ONL', status: 'Ready for Delivery' }, /already at/);
+  await refused('prepare_order_status', { order: 'ORD-0012ONL', status: 'Delivered' }, /no invoice/);
+  await refused('prepare_order_status', { order: 'ORD-0013ONL', status: 'Printing' }, /is Delivered/);
+  await refused('prepare_order_status', { order: 'Ali', status: 'Printing' }, /no order/);
+  await refused('prepare_order_status', { order: 'ORD-0014ONL', status: 'Printing' }, /no access/, { role: 'Staff', permissions: ['assistant', 'warehouse'] });
 
   await refused('prepare_stock_count', { items: [{ product_id: 'p1', new_quantity: 3 }] }, /Inventory Mode/);
   countAllowed = true;

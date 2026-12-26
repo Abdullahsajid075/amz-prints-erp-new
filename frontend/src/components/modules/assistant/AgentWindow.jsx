@@ -12,6 +12,7 @@ import { deleteChats, newChat, openChat, useAssistantChat } from './assistantCha
 
 const EXAMPLES = [
   { module: 'orders', text: 'Ali Traders ka order: 1000 visiting cards, delivery Monday' },
+  { module: 'orders', text: 'Ali Traders ke order ka status batao' },
   { module: 'purchases', text: 'Yeh vendor ka bill hai, maal stock mein daal do' },
   { module: 'warehouse', text: 'Naya item add karo: A4 glossy paper, price 1,800' },
   { module: 'warehouse', text: 'Kaun se items khatam hone wale hain?' },

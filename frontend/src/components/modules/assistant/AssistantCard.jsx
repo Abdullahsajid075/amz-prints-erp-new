@@ -1,13 +1,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Loader2, PackageCheck, PackagePlus, Scale, ShoppingCart } from 'lucide-react';
+import { Check, ListChecks, Loader2, PackageCheck, PackagePlus, Scale, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import WhatsAppIcon from '@/components/shared/WhatsAppIcon';
 import { notifyOrderEvent } from '@/services/notifications';
 import { formatCurrency } from '@/utils/helpers';
 import { confirmCard, dismissCard } from './assistantChat';
 
-const ICONS = { order: ShoppingCart, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
+const ICONS = { order: ShoppingCart, order_status: ListChecks, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
 
 function Line({ line, kind }) {
   const counted = line.quantity != null;
@@ -65,7 +65,7 @@ export default function AssistantCard({ item }) {
           ))}
         </dl>
       )}
-      <ul className="divide-y divide-gray-100">{card.lines.map((line, index) => <Line key={index} line={line} kind={card.kind} />)}</ul>
+      {card.lines.length > 0 && <ul className="divide-y divide-gray-100">{card.lines.map((line, index) => <Line key={index} line={line} kind={card.kind} />)}</ul>}
       {card.total != null && (
         <div className="space-y-0.5 border-t border-gray-200 px-3 py-2">
           <p className="flex justify-between text-base font-bold"><span>Total</span><span data-testid="assistant-card-total">{formatCurrency(card.total)}</span></p>
@@ -79,7 +79,7 @@ export default function AssistantCard({ item }) {
             <p className="flex items-center gap-1.5 font-semibold text-emerald-800" data-testid="assistant-card-saved"><Check className="h-4 w-4" />{result.done}</p>
             <Link to={result.link} className="font-medium text-[#a73206] underline max-md:py-2">{result.linkText}</Link>
             {result.order && (
-              <Button type="button" size="sm" variant="outline" onClick={() => notifyOrderEvent({ event: 'created', order: result.order, sendEmail: false })}>
+              <Button type="button" size="sm" variant="outline" onClick={() => notifyOrderEvent({ event: result.event || 'created', order: result.order, sendEmail: false })}>
                 <WhatsAppIcon className="mr-1.5 h-4 w-4" />Tell customer
               </Button>
             )}
