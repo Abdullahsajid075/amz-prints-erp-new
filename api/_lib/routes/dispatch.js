@@ -73,7 +73,7 @@ const {
   jobShortages,
   materialSetup,
   planJobBills,
-  prepareJobLines,
+  approvalNotice, approveJob, prepareJobLines,
   saveJobBills,
   settleJobStock,
   withoutCosting,
@@ -1827,7 +1827,9 @@ async function dispatch(req, res) {
           status: api.status,
           cancelled,
           customerName: privateDetails ? api.customerName : '',
-          products: privateDetails ? (api.products || []).map((p) => ({ name: p.name || '' })).filter((p) => p.name) : [],
+          // What was ordered, never its rate or what a job is made of.
+          products: (api.products || []).filter((p) => p.name)
+            .map((p) => ({ name: p.name, quantity: num(p.quantity), size: p.size || '' })),
           timeline,
           trackCode: api.trackingNumber || api.orderId || api.id,
           hasInvoice: !!holder,
@@ -3586,10 +3588,20 @@ async function dispatch(req, res) {
           await jobs.undo();
           throw statusError;
         }
-        const jobNotice = await jobs.finish();
+        const jobNotice = [await jobs.finish(), approvalNotice(existing.status, jobRow)].filter(Boolean).join(' ');
         const { data } = await supabase.from('orders').select('*').eq('id', existing.id).maybeSingle();
         await emailStageChange({ ...existing, status }, existing.status);
         return send(res, { ...(await withInvoiceMeta(mapOrder(data))), invoiceSync, jobNotice, emailNotice: waitingEmail(existing.id) });
+      }
+      if (action === 'job-approval' && (method === 'PATCH' || method === 'POST')) {
+        if (isCancelledStatus(existing.status) || isDeliveredStatus(existing.status)) {
+          return sendError(res, 'This order is closed. Its approvals cannot be changed.', 409);
+        }
+        const products = approveJob(existing.products, body.productId, body.approved === false
+          ? null : { by: userLabel(user), at: `${today()} ${nowTime()}` });
+        const { error: approvalError } = await supabase.from('orders').update({ products }).eq('id', existing.id);
+        if (approvalError) throw approvalError;
+        return send(res, await withInvoiceMeta(mapOrder({ ...existing, products })));
       }
       if (action === 'deliver' && (method === 'PATCH' || method === 'POST')) {
         try {
@@ -3726,7 +3738,7 @@ async function dispatch(req, res) {
           .eq('id', existing.id).select('*').maybeSingle();
         if (orderError) throw orderError;
         undoJobs = null;
-        const jobNotice = await jobs.finish();
+        const jobNotice = [await jobs.finish(), approvalNotice(existing.status, row)].filter(Boolean).join(' ');
         // Delivery was emailed above, inside confirmManualDelivery.
         if (!isDeliveredStatus(row.status)) await emailStageChange(row, existing.status);
         const emailNotice = waitingEmail(existing.id);

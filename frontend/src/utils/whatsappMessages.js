@@ -103,13 +103,17 @@ export function quotationFollowUpMessage({ name, quoteNo, total, companyName } =
   ], companyName);
 }
 
-export function orderReminderMessage(type, { name, orderNo, total, balance, companyName } = {}) {
+export function orderReminderMessage(type, { name, orderNo, total, balance, companyName, jobs = [] } = {}) {
   const order = `Order No: *${orderNo}*`;
   const paragraphs = {
     approval: [
       'Your order is waiting for your approval.',
       order,
-      'Please review the design proof and reply *Approved*, or send us your changes. We will start printing after your confirmation.',
+      jobs.length > 0 && ['*Waiting for approval*', ...fitLines(jobs.map((job, i) => (
+        `${i + 1}. ${[job.name, Number(job.quantity) > 0 && `quantity ${job.quantity}`, job.size && `size ${job.size}`].filter(Boolean).join(', ')}`
+      )), 1200)],
+      jobs.length > 1 ? 'Please review the design proof of each one and reply *Approved* with its number, or send us your changes. We will start printing each one after your confirmation.'
+        : 'Please review the design proof and reply *Approved*, or send us your changes. We will start printing after your confirmation.',
     ],
     documents: [
       'We need some files or information from you to continue your order.',

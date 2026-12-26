@@ -9,7 +9,8 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import JobCostingSummary from '@/components/modules/orders/JobCostingSummary';
-import { isJobLine } from '@/utils/jobCosting';
+import JobApproval, { JobApprovalCount } from './JobApproval';
+import { isJobLine, jobApprovals } from '@/utils/jobCosting';
 import { ordersAPI, settingsAPI, invoicesAPI, productsAPI } from '@/services/api';
 import { openInvoicesForCustomer } from '@/utils/invoiceOrders';
 import { formatCardCurrency, formatCurrency, formatDate, getStatusColor, invoiceBalanceDue } from '@/utils/helpers';
@@ -67,10 +68,12 @@ function hasAdvanceReceived(order) {
   return Number(order?.advancePayment || 0) > 0;
 }
 
-/** Design/proof already approved — hide Approval + Docs reminders. */
+/** Design/proof already approved — hide Approval + Docs reminders. An order with jobs waits until each job is approved. */
 function isDesignApproved(order) {
   const s = String(order?.status || '').trim().toLowerCase();
   if (!s) return false;
+  const { jobs, waiting } = jobApprovals(order);
+  if (jobs.length && !['ready', 'delivered', 'complete', 'cancel'].some((stage) => s.startsWith(stage))) return !waiting.length;
   if (/design\s*approved|proof\s*approved|approved/.test(s) && !/proof\s*approval/.test(s)) return true;
   // Past Proof Approval stage
   return ['printing', 'finishing', 'packing', 'ready', 'delivered', 'completed', 'complete'].some(
@@ -257,6 +260,24 @@ const OrdersList = () => {
     } catch (err) {
       showStatus(order.status);
       toast.error(err?.response?.data?.message || 'Could not update status');
+    } finally {
+      setStatusBusyId('');
+    }
+  };
+
+  const approveJob = async (order, job, approved) => {
+    setStatusBusyId(order.id);
+    try {
+      const res = await ordersAPI.approveJob(order.id, job.productId, approved);
+      const { products } = res.data;
+      setOrders((prev) => prev.map((o) => (String(o.id) === String(order.id) ? { ...o, products } : o)));
+      setViewOrder((prev) => (prev && String(prev.id) === String(order.id) ? { ...prev, products } : prev));
+      const { waiting } = jobApprovals({ products });
+      toast.success(approved ? 'Job approved' : 'Approval taken back', {
+        description: waiting.length ? `${waiting.length} still waiting for approval` : 'Every job of this order is approved.',
+      });
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not save the approval');
     } finally {
       setStatusBusyId('');
     }
@@ -457,7 +478,7 @@ const OrdersList = () => {
       const advance = Number(full.advancePayment || 0);
       const balance = Math.max(0, total - advance);
       const msg = orderReminderMessage(type, {
-        name: full.customerName, orderNo: oid, total, balance, companyName: company?.name,
+        name: full.customerName, orderNo: oid, total, balance, companyName: company?.name, jobs: jobApprovals(full).waiting,
       });
       if (!msg) {
         toast.error('Unknown reminder type');
@@ -737,6 +758,7 @@ const OrdersList = () => {
               <p className="text-xs font-bold text-ink">{formatCardCurrency(orderBalanceDue(order))}</p>
             </div>
           </div>
+          <JobApprovalCount order={order} />
           {isPendingWebsiteOrder(order) && (
             <Button
               size="sm"
@@ -979,6 +1001,14 @@ const OrdersList = () => {
                           <p className="text-sm text-gray-600">{product.quantity} × {formatCurrency(product.rate)}</p>
                           <p className="font-bold" style={{ color: '#c84208' }}>{formatCurrency(product.quantity * product.rate)}</p>
                         </div>
+                        {isJobLine(product) && (
+                          <JobApproval
+                            job={product}
+                            locked={isLockedOrder(viewOrder)}
+                            busy={!!statusBusyId}
+                            onChange={(approved) => approveJob(viewOrder, product, approved)}
+                          />
+                        )}
                         {isJobLine(product) && <JobCostingSummary line={product} />}
                       </div>
                     ))}

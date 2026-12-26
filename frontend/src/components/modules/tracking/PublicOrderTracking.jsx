@@ -16,7 +16,7 @@ import { toast } from 'sonner';
 
 /**
  * Public order tracking — no ERP login.
- * Shows only: customer name, order status, item names (no prices / balance).
+ * Shows only: customer name, order status, items with quantity and size (no prices / balance).
  */
 const PublicOrderTracking = () => {
   const { code: routeCode } = useParams();
@@ -108,12 +108,9 @@ const PublicOrderTracking = () => {
     }
   };
 
-  const itemNames = useMemo(() => {
-    if (!Array.isArray(order?.products)) return [];
-    return order.products
-      .map((p) => String(p?.name || '').trim())
-      .filter(Boolean);
-  }, [order]);
+  const items = useMemo(() => (
+    (Array.isArray(order?.products) ? order.products : []).filter((p) => String(p?.name || '').trim())
+  ), [order]);
 
   return (
     <div className="min-h-screen" style={{ background: 'linear-gradient(180deg, #FFF7F2 0%, #F5F7FB 38%, #F5F7FB 100%)' }} data-testid="public-order-tracking">
@@ -227,17 +224,27 @@ const PublicOrderTracking = () => {
                 <p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold mb-2 flex items-center gap-1">
                   <Package className="h-3.5 w-3.5" style={{ color: accent }} /> Items
                 </p>
-                {itemNames.length === 0 ? (
+                {items.length === 0 ? (
                   <p className="text-sm text-gray-400">No items listed</p>
                 ) : (
                   <ul className="space-y-2">
-                    {itemNames.map((name, i) => (
+                    {items.map((item, i) => (
                       <li
-                        key={`${name}-${i}`}
-                        className="rounded-xl bg-gray-50 border border-gray-100 px-4 py-3 text-sm font-semibold"
+                        key={`${item.name}-${i}`}
+                        data-testid={`track-item-${i}`}
+                        className="flex items-center justify-between gap-4 rounded-xl bg-gray-50 border border-gray-100 px-4 py-3 text-sm font-semibold"
                         style={{ color: '#24211e' }}
                       >
-                        {name}
+                        <span className="min-w-0 break-words">
+                          {item.name}
+                          {item.size && <span className="block text-xs font-normal text-gray-600">Size: {item.size}</span>}
+                        </span>
+                        {Number(item.quantity) > 0 && (
+                          <span className="shrink-0 text-right">
+                            <span className="block text-xs font-normal text-gray-600">Quantity</span>
+                            {item.quantity}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>

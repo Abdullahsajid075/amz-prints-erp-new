@@ -70,6 +70,12 @@ checkText(balanceMessage({ name: 'Ali', outstanding: 500, reference: 'ORD-1' }),
 ['approval', 'documents', 'advance'].forEach((type) => {
   checkText(orderReminderMessage(type, { name: 'Ali', orderNo: 'ORD-1', total: 900, balance: 900 }), type);
 });
+const jobsMessage = orderReminderMessage('approval', {
+  name: 'Ali', orderNo: 'ORD-1', jobs: [{ name: 'Book printing', quantity: 7, size: 'A4', rate: 990 }, { name: 'Wedding cards', quantity: 200 }],
+});
+checkText(jobsMessage, 'approval of each job');
+assert(jobsMessage.includes('1. Book printing, quantity 7, size A4\n2. Wedding cards, quantity 200'), 'jobs waiting for approval');
+assert(!jobsMessage.includes('990'), 'no rate in the approval message');
 assert(orderReminderMessage('other', {}) === '', 'unknown reminder');
 checkText(quotationFollowUpMessage({ name: 'Ali', quoteNo: 'Q-1', total: 0 }), 'follow-up');
 checkText(vendorPaymentMessage({ name: 'Paper House', amount: 1500, date: '2026-12-25' }), 'vendor payment');

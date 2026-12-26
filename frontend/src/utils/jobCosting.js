@@ -151,6 +151,12 @@ export function jobFromSaved(line) {
   };
 }
 
+/** An order's jobs, and those the customer has not approved yet. */
+export function jobApprovals(order) {
+  const jobs = (Array.isArray(order?.products) ? order.products : []).filter(isJobLine);
+  return { jobs, waiting: jobs.filter((job) => !job.approval) };
+}
+
 /** Material rows of an order's jobs that stock has not covered yet. */
 export function openJobMaterials(order) {
   return (Array.isArray(order?.products) ? order.products : []).filter(isJobLine).flatMap((line) => (
