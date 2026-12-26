@@ -1,0 +1,189 @@
+/* The AI Agent: the button in the corner and its chat window. Same look as the website's chat. */
+
+.erp-agent-orb {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 22%, #ffd9bd 0, #ff8a33 26%, #ff6d00 52%, #b93700 100%);
+  box-shadow: inset 0 2px 3px rgb(255 255 255 / 75%), inset 0 -5px 9px rgb(142 42 0 / 45%), 0 5px 14px rgb(255 109 0 / 30%);
+}
+.erp-agent-orb svg { width: 66%; height: 66%; }
+
+.erp-agent-button {
+  position: fixed;
+  right: 1.1rem;
+  bottom: 1.1rem;
+  z-index: 43;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 58px;
+  padding: 0 20px 0 8px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff, #fff0e5) padding-box, linear-gradient(115deg, #524b46, #ff6d00 35%, #f4f1ee 55%, #524b46) border-box;
+  box-shadow: 0 10px 28px rgb(23 22 21 / 24%);
+  color: #171615;
+  font-size: 16px;
+  font-weight: 800;
+  transition: transform .2s;
+}
+.erp-agent-button:hover { transform: translateY(-2px); }
+.erp-agent-button:active { transform: scale(.97); }
+.erp-agent-news {
+  position: absolute;
+  top: 0;
+  left: 40px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #15803d;
+}
+.erp-agent-news[data-busy] { background: #ff6d00; animation: erp-agent-pulse 1.2s ease-in-out infinite; }
+/* The guided tour's button makes room. */
+.erp-shell:has(> .erp-agent-button) .erp-survey-launch { right: 11.25rem; bottom: 1.85rem; }
+
+.erp-agent-window {
+  position: fixed;
+  right: 1.1rem;
+  bottom: 1.1rem;
+  z-index: 49;
+  display: flex;
+  flex-direction: column;
+  width: 430px;
+  height: min(700px, calc(100dvh - var(--erp-topbar-height) - 2rem));
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #fff8f2, #fffdfb 40%, #fff1e6) padding-box, linear-gradient(115deg, #524b46, #ff6d00 35%, #f4f1ee 55%, #524b46) border-box;
+  box-shadow: 0 20px 60px rgb(23 22 21 / 30%);
+  animation: erp-agent-in .2s cubic-bezier(.2, .8, .2, 1);
+  transform-origin: bottom right;
+}
+.erp-agent-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: .25rem;
+  padding: .6rem .6rem .6rem .75rem;
+  border-bottom: 1px solid #eadfd6;
+}
+.erp-agent-head > .erp-agent-orb { margin-right: .4rem; }
+.erp-agent-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+.erp-agent-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  color: #3a3633;
+}
+.erp-agent-icon:hover { background: #ffe9da; }
+.erp-agent-icon:disabled { opacity: .45; }
+.erp-agent-icon[data-on] { background: #b91c1c; color: #fff; animation: erp-agent-pulse 1.4s ease-in-out infinite; }
+
+.erp-agent-bubble {
+  width: fit-content;
+  max-width: 88%;
+  padding: .6rem .85rem;
+  border-radius: 6px 16px 16px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(23 22 21 / 10%);
+  color: #171615;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.erp-agent-bubble[data-mine] { margin-left: auto; border-radius: 16px 16px 6px; background: #ffe3d0; }
+.erp-agent-bubble img + img, .erp-agent-bubble > div + p { margin-top: .5rem; }
+.erp-agent-chip {
+  min-height: 44px;
+  padding: .5rem .9rem;
+  border: 1px solid #f0d5c2;
+  border-radius: 16px;
+  background: #fff;
+  color: #3a3633;
+  font-size: 14px;
+  text-align: left;
+}
+.erp-agent-chip:hover { border-color: #c84208; }
+
+.erp-agent-composer {
+  flex: none;
+  margin: 0 .6rem .6rem;
+  padding: .4rem;
+  border: 2px solid #ff8a33;
+  border-radius: 20px;
+  background: #fff;
+}
+.erp-agent-composer:focus-within { border-color: #c84208; }
+.erp-agent-composer textarea {
+  display: block;
+  width: 100%;
+  max-height: 9.5rem;
+  padding: .35rem .5rem;
+  background: none;
+  font-size: 16px;
+  line-height: 1.45;
+  outline: none;
+  resize: none;
+}
+.erp-agent-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #cc4405, #a83200);
+  color: #fff;
+}
+.erp-agent-send:disabled { opacity: .45; }
+
+.erp-agent-dots { display: inline-flex; gap: 4px; }
+.erp-agent-dots i { width: 7px; height: 7px; border-radius: 50%; background: #ff6d00; animation: erp-agent-dot 1.1s ease-in-out infinite; }
+.erp-agent-dots i:nth-child(2) { animation-delay: .15s; }
+.erp-agent-dots i:nth-child(3) { animation-delay: .3s; }
+
+@keyframes erp-agent-in { from { opacity: 0; transform: translateY(16px) scale(.97); } }
+@keyframes erp-agent-dot { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+@keyframes erp-agent-pulse { 50% { opacity: .65; } }
+
+@media screen and (max-width: 767px) {
+  .erp-agent-button {
+    right: .75rem;
+    bottom: calc(var(--erp-phone-tabs) + var(--erp-safe-bottom) + .75rem);
+    width: 54px;
+    height: 54px;
+    padding: 0;
+    justify-content: center;
+  }
+  .erp-agent-name { display: none; }
+  .erp-agent-news { left: auto; right: 0; }
+  /* The last row of a screen can be scrolled clear of the button. */
+  .erp-shell:has(> .erp-agent-button) .erp-content { padding-bottom: calc(var(--erp-phone-tabs) + var(--erp-safe-bottom) + 5rem); }
+  .erp-agent-window {
+    inset: 0;
+    width: auto;
+    height: 100dvh;
+    padding: var(--erp-safe-top) 0 var(--erp-safe-bottom);
+    border: 0;
+    border-radius: 0;
+    background: linear-gradient(180deg, #fff8f2, #fffdfb 40%, #fff1e6);
+  }
+  .erp-agent-icon { width: 44px; height: 44px; }
+}
+/* The keyboard is open on the screen behind it. */
+@media screen and (max-width: 767px) and (max-height: 480px) and (orientation: portrait) {
+  .erp-agent-button { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .erp-agent-window, .erp-agent-news, .erp-agent-icon, .erp-agent-dots i { animation: none !important; }
+}

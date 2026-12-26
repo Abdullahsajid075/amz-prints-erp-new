@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
 import AppSurvey from './AppSurvey';
+import AgentDock from '@/components/modules/assistant/AgentDock';
 import PhoneTopBar from './phone/PhoneTopBar';
 import PhoneTabBar from './phone/PhoneTabBar';
 import { isPhoneFormPath, phoneTabs } from './navItems';
@@ -139,6 +140,7 @@ const MainLayout = () => {
           startSignal={tourSignal}
         />
       )}
+      {!isPos && !(phone && isPhoneFormPath(location.pathname)) && canAccessModule('assistant') && <AgentDock />}
       {showTabs && <PhoneTabBar tabs={tabs} reload={newVersion} onTour={() => setTourSignal((n) => n + 1)} />}
     </div>
   );

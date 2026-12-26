@@ -367,7 +367,9 @@ const Settings = () => {
   const selectAllModules = () => {
     setUserForm((prev) => ({
       ...prev,
-      permissions: ASSIGNABLE_MODULES.map((m) => m.key),
+      // The AI Agent costs money per question, so it is only ticked by hand.
+      permissions: ASSIGNABLE_MODULES.map((m) => m.key)
+        .filter((key) => key !== 'assistant' || normalizePermissions(prev.permissions).includes(key)),
     }));
   };
 

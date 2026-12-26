@@ -7,35 +7,73 @@ const PROBLEMS = {
   'service-not-allowed': 'Allow the microphone for this site in the browser, then try again.',
   'audio-capture': 'No microphone was found.',
   network: 'Speech needs an internet connection.',
-  'language-not-supported': 'This browser cannot understand Urdu speech. Type the message instead.',
+  'language-not-supported': 'This browser cannot understand this language. Try the other one, or type.',
 };
 
-/** Turns speech into text with the browser's own recogniser. onText gets everything heard since start. */
-export default function useDictation({ lang = 'ur-PK', onText, onProblem }) {
+/**
+ * Turns speech into text with the browser's own recogniser, sentence after sentence,
+ * until stop() or a silence. onHearing gets the unfinished sentence, onHeard the finished one.
+ */
+export default function useDictation({ lang, onHearing, onHeard, onProblem }) {
   const [listening, setListening] = useState(false);
   const active = useRef(null);
-  const handlers = useRef({});
-  handlers.current = { onText, onProblem };
+  const wanted = useRef(false);
+  const latest = useRef({});
+  latest.current = { lang, onHearing, onHeard, onProblem };
 
-  const stop = useCallback(() => active.current?.stop(), []);
-  const start = useCallback(() => {
-    if (!Recognition || active.current) return;
+  // One sentence per recogniser: phones repeat words when one keeps running.
+  const listen = useCallback(() => {
     const recognition = new Recognition();
-    recognition.lang = lang;
+    let heard = '';
+    recognition.lang = latest.current.lang;
     recognition.interimResults = true;
-    recognition.continuous = false;
-    recognition.onresult = (event) => handlers.current.onText([...event.results].map((result) => result[0].transcript).join(' ').trim());
-    recognition.onerror = (event) => { if (PROBLEMS[event.error]) handlers.current.onProblem(PROBLEMS[event.error]); };
-    recognition.onend = () => { active.current = null; setListening(false); };
+    recognition.onresult = (event) => {
+      if (active.current !== recognition) return;
+      heard = event.results[event.results.length - 1][0].transcript.trim();
+      latest.current.onHearing(heard);
+    };
+    recognition.onerror = (event) => {
+      if (event.error === 'aborted') return;
+      wanted.current = false;
+      if (PROBLEMS[event.error]) latest.current.onProblem(PROBLEMS[event.error]);
+    };
+    recognition.onend = () => {
+      if (active.current !== recognition) return;
+      active.current = null;
+      if (heard) latest.current.onHeard(heard);
+      if (wanted.current && heard) listen();
+      else { wanted.current = false; setListening(false); }
+    };
     active.current = recognition;
-    setListening(true);
     try {
       recognition.start();
     } catch {
       recognition.onend();
     }
-  }, [lang]);
+  }, []);
 
-  useEffect(() => () => active.current?.abort(), []);
-  return { supported: !!Recognition, listening, start, stop };
+  const start = useCallback(() => {
+    if (!Recognition || wanted.current) return;
+    wanted.current = true;
+    setListening(true);
+    if (!active.current) listen();
+  }, [listen]);
+
+  /** Finishes the sentence being heard, then stops. */
+  const stop = useCallback(() => {
+    wanted.current = false;
+    active.current?.stop();
+  }, []);
+
+  /** Forgets the sentence being heard. With keepOn it goes on listening for the next one. */
+  const drop = useCallback((keepOn) => {
+    const old = active.current;
+    active.current = null;
+    old?.abort();
+    if (keepOn && wanted.current) listen();
+    else { wanted.current = false; setListening(false); }
+  }, [listen]);
+
+  useEffect(() => () => { wanted.current = false; const old = active.current; active.current = null; old?.abort(); }, []);
+  return { supported: !!Recognition, listening, start, stop, drop };
 }

@@ -45,6 +45,8 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   process.env.GEMINI_API_KEY = 'test-key';
   await assert.rejects(assistantStep({ message: 'hi' }, { role: 'Staff', permissions: ['orders'] }, context), (e) => e.statusCode === 403);
 
+  await assert.rejects(assistantStep({ message: 'hi' }, { role: 'Staff', permissions: ['all'] }, context), (e) => e.statusCode === 403);
+
   // Staff are offered only the tools of the screens they may open.
   assert.deepEqual(toolsFor({ role: 'Staff', permissions: ['assistant', 'orders'] }).map((t) => t.name), ['find_products', 'find_customers', 'find_orders', 'prepare_order']);
 

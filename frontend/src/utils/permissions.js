@@ -14,7 +14,7 @@ export const APP_MODULES = [
   { key: 'tasks', label: 'Internal Tasks', always: true },
   { key: 'acknowledgments', label: 'Acknowledgments', always: true },
   { key: 'calculator', label: 'Cost Calculator' },
-  { key: 'assistant', label: 'AI Assistant' },
+  { key: 'assistant', label: 'AI Agent' },
   { key: 'accounts', label: 'Accounts' },
   { key: 'vendors', label: 'Vendors' },
   { key: 'reports', label: 'Reports' },
@@ -68,6 +68,8 @@ export function canAccessModule(user, moduleKey) {
   const perms = normalizePermissions(user.permissions);
   if (!perms.length) return false;
   if (perms.includes(key)) return true;
+  // Every question to the AI Agent costs money, so it has to be given by name.
+  if (key === 'assistant') return false;
   if (perms.includes('*') || perms.includes('all')) return true;
 
   // Aliases
@@ -101,7 +103,6 @@ export function moduleForPath(pathname) {
   if (path.startsWith('/broadcasts') || path.startsWith('/announcements')) return 'dashboard';
   if (path.startsWith('/acknowledgments') || path.startsWith('/acknowledgements')) return 'acknowledgments';
   if (path.startsWith('/calculator')) return 'calculator';
-  if (path.startsWith('/assistant')) return 'assistant';
   if (path.startsWith('/accounts') || path.startsWith('/payments') || path.startsWith('/expenses')) {
     return 'accounts';
   }
