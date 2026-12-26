@@ -167,7 +167,7 @@ export function titleForPath(pathname) {
 const INNER_TITLES = [
   [/^\/orders\/new$/, 'New order'],
   [/^\/orders\/[^/]+\/edit$/, 'Edit order'],
-  [/^\/orders\/[^/]+\/delivery-slip$/, 'Delivery ticket'],
+  [/^\/orders\/(delivery-slips|[^/]+\/delivery-slip)$/, 'Delivery slips'],
   [/^\/quotations\/new$/, 'New quotation'],
   [/^\/quotations\/[^/]+\/edit$/, 'Edit quotation'],
   [/^\/quotations\/[^/]+\/print$/, 'Print quotation'],

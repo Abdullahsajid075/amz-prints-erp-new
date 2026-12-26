@@ -1,189 +1,226 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { ordersAPI } from '@/services/api';
-import { formatDate } from '@/utils/helpers';
-import { barcodeBlock, printHtml, printOnLoadScript, documentFileName } from '@/utils/printHelpers';
+import PageHeader, { PagePanel } from '@/components/shared/PageHeader';
+import { customersAPI, ordersAPI } from '@/services/api';
+import { printHtml } from '@/utils/printHelpers';
 import { blackQrPng, verifyUrlForSlip } from '@/utils/slipQr';
+import { buildDeliveryCardsHtml, deliveryCards, CARDS_PER_SHEET } from '@/utils/deliveryCards';
+import { customerDisplayCode } from '@/utils/customerHelpers';
+import { isReadyForDeliveryStatus } from '@/utils/deliveryRules';
 import { useBrand } from '@/context/BrandContext';
-import { ArrowLeft, Printer, Save } from 'lucide-react';
+import { useLiveOrderData } from '@/context/LiveOrdersContext';
+import { ArrowLeft, Minus, Plus, Printer, Save } from 'lucide-react';
 import { toast } from 'sonner';
 
-const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-}[character]));
+const MAX_COPIES = 50;
+const SHEET_W = 794; // A4 in CSS pixels
+const SHEET_H = 1123;
+
+const savedAddress = (order) => order.deliveryAddress || order.customerAddress || '';
+
+/** The A4 sheets exactly as they print, scaled to the space there is. */
+function SheetPreview({ html, sheets }) {
+  const box = useRef(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
+  const scale = Math.min(1, width / SHEET_W);
+  return (
+    <div ref={box} className="overflow-hidden bg-white shadow-sm ring-1 ring-black/10" style={{ height: SHEET_H * sheets * scale }}>
+      <iframe
+        title="Delivery slip preview"
+        srcDoc={html}
+        sandbox=""
+        tabIndex={-1}
+        className="pointer-events-none origin-top-left border-0"
+        style={{ width: SHEET_W, height: SHEET_H * sheets, transform: `scale(${scale})` }}
+        data-testid="delivery-slip-preview"
+      />
+    </div>
+  );
+}
 
 const DeliverySlip = () => {
   const { orderId } = useParams();
   const navigate = useNavigate();
   const { company } = useBrand();
-  const [order, setOrder] = useState(null);
-  const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await ordersAPI.getById(orderId);
-      const o = res.data;
-      setOrder(o);
-      setDeliveryAddress(o.deliveryAddress || o.customerAddress || '');
-    } catch (err) {
-      console.error(err);
-      toast.error('Failed to load order');
-    } finally {
-      setLoading(false);
-    }
-  }, [orderId]);
+  const { orders, loading } = useLiveOrderData();
+  // Order id → number of cards, in the order they were picked.
+  const [picked, setPicked] = useState(() => new Map(orderId ? [[String(orderId), 1]] : []));
+  const [addresses, setAddresses] = useState({});
+  const [codes, setCodes] = useState(null);
+  const [qrs, setQrs] = useState({});
+  const [savingId, setSavingId] = useState('');
+  const [printing, setPrinting] = useState(false);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    customersAPI.getAll()
+      .then((res) => setCodes(new Map((res.data || []).map((c) => [String(c.id), customerDisplayCode(c)]))))
+      .catch(() => setCodes(new Map()));
+  }, []);
 
-  const saveAddress = async () => {
-    if (!order) return;
-    setSaving(true);
+  const choices = useMemo(() => {
+    const opened = orders.filter((o) => String(o.id) === String(orderId));
+    return [...opened, ...orders.filter((o) => String(o.id) !== String(orderId) && isReadyForDeliveryStatus(o.status))];
+  }, [orders, orderId]);
+
+  const chosen = useMemo(
+    () => [...picked].map(([id, copies]) => ({ order: choices.find((o) => String(o.id) === id), copies })).filter((row) => row.order),
+    [picked, choices],
+  );
+
+  const qrFor = async (order) => qrs[order.id]
+    || blackQrPng(verifyUrlForSlip({ trackingNumber: order.trackingNumber || order.orderId || order.id })).catch(() => '');
+
+  useEffect(() => {
+    const missing = chosen.filter(({ order }) => !qrs[order.id]);
+    if (!missing.length) return undefined;
+    let stale = false;
+    Promise.all(missing.map(async ({ order }) => [order.id, await qrFor(order)])).then((made) => {
+      const drawn = made.filter(([, qr]) => qr);
+      if (!stale && drawn.length) setQrs((prev) => ({ ...prev, ...Object.fromEntries(drawn) }));
+    });
+    return () => { stale = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosen, qrs]);
+
+  const addressOf = (order) => addresses[order.id] ?? savedAddress(order);
+  const codeOf = (order) => {
+    const id = String(order.customerId || '');
+    return !id || id === 'cust_walkin' ? '' : codes?.get(id) || id;
+  };
+  const cardsWith = (qrOf) => deliveryCards(chosen.map(({ order, copies }) => ({
+    order, copies, address: addressOf(order), customerCode: codeOf(order), qr: qrOf(order),
+  })));
+
+  const cards = cardsWith((order) => qrs[order.id]);
+  const sheets = Math.max(1, Math.ceil(cards.length / CARDS_PER_SHEET));
+
+  const setCopies = (id, copies) => setPicked((prev) => {
+    const next = new Map(prev);
+    if (copies > 0) next.set(String(id), Math.min(MAX_COPIES, copies));
+    else next.delete(String(id));
+    return next;
+  });
+
+  const allPicked = choices.length > 0 && choices.every((o) => picked.has(String(o.id)));
+  const toggleAll = () => setPicked((prev) => (
+    allPicked ? new Map() : new Map(choices.map((o) => [String(o.id), prev.get(String(o.id)) || 1]))
+  ));
+
+  const saveAddress = async (order) => {
+    setSavingId(order.id);
     try {
-      await ordersAPI.update(order.id, { deliveryAddress });
+      await ordersAPI.update(order.id, { deliveryAddress: addressOf(order) });
       toast.success('Delivery address saved');
-      setOrder({ ...order, deliveryAddress });
     } catch (err) {
       console.error(err);
       toast.error('Failed to save address');
     } finally {
-      setSaving(false);
+      setSavingId('');
     }
   };
 
-  const printDeliveryTicket = async () => {
-    if (!order) return;
-    const orderNumber = order.orderId || order.trackingNumber || order.id;
-    const barcode = `OUT-${orderNumber}`;
-    const tracking = order.trackingNumber || orderNumber;
-    const companyName = company.name || 'Amazon Printing Services';
-    const address = deliveryAddress || order.customerAddress || '';
-    const items = (order.products || []).map((item) => {
-      const details = [item.variationName, item.size, item.material].filter(Boolean).join(' · ');
-      return `<tr><td><strong>${escapeHtml(item.name)}</strong>
-        ${details ? `<small>${escapeHtml(details)}</small>` : ''}</td>
-        <td class="quantity">${escapeHtml(item.quantity ?? 0)}</td></tr>`;
-    }).join('');
-    const title = documentFileName({ docType: 'Delivery Ticket', customerName: order.customerName, orderNumber });
-    let verifyQr;
+  const print = async () => {
+    setPrinting(true);
     try {
-      verifyQr = await blackQrPng(verifyUrlForSlip({ trackingNumber: tracking }));
-      if (!verifyQr) throw new Error('QR code unavailable');
-    } catch {
-      toast.error('Could not generate the verification QR. Please try again.');
-      return;
+      const made = new Map(await Promise.all(chosen.map(async ({ order }) => [order.id, await qrFor(order)])));
+      if ([...made.values()].some((qr) => !qr)) {
+        toast.error('Could not generate the verification QR. Please try again.');
+        return;
+      }
+      const html = buildDeliveryCardsHtml(cardsWith((order) => made.get(order.id)), { company });
+      const res = printHtml(html, { width: 900, height: 1200, fallbackPopup: true });
+      if (!res.ok) toast.error('Print dialog blocked. Allow printing for the delivery slip.');
+    } finally {
+      setPrinting(false);
     }
-
-    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>${escapeHtml(title)}</title>
-<style>
-  @page { size:3in 5in; margin:3mm; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:9pt/1.3 Arial,Helvetica,sans-serif; color:#171717; }
-  .ticket { width:100%; border:1px solid #d6c9c0; border-radius:3mm; }
-  .header { padding:3mm 3.5mm; color:#fff; background-color:#171717;
-    background-image:repeating-linear-gradient(125deg,transparent 0 5mm,#ffffff14 5mm 5.4mm);
-    border-bottom:1.4mm solid #ff6900; border-radius:2.7mm 2.7mm 0 0;
-    print-color-adjust:exact; -webkit-print-color-adjust:exact; }
-  .brand { font-size:8pt; font-weight:700; }
-  h1 { margin:1mm 0 0; font-size:16pt; line-height:1.05; }
-  .order-number { margin-top:1.1mm; font:700 12pt Consolas,monospace; color:#ffb377; overflow-wrap:anywhere; }
-  .details { padding:2.5mm 3.5mm; overflow-wrap:anywhere; }
-  .recipient { font-size:10.5pt; }
-  .address { white-space:pre-line; }
-  .dates { margin-top:1.5mm; color:#4a4541; font-size:8pt; }
-  table { width:100%; border-collapse:collapse; }
-  thead { display:table-header-group; }
-  tr { break-inside:avoid; }
-  th,td { text-align:left; padding:1.3mm 3.5mm; border-bottom:1px solid #ebe3de; overflow-wrap:anywhere; }
-  th { background:#fff0e5; color:#352319; font-size:8pt; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
-  .quantity { text-align:right; width:12mm; }
-  small { display:block; color:#4a4541; font-size:8pt; }
-  .codes { break-inside:avoid; text-align:center; padding:2mm 2mm 2.5mm; margin-top:1mm; background:#fff; }
-  .verification { display:flex; align-items:center; justify-content:center; gap:2mm; margin-bottom:1.5mm; }
-  .verification img { width:23mm; height:23mm; }
-  .verification div { text-align:left; max-width:34mm; overflow-wrap:anywhere; }
-  .barcode-wrap { max-width:60mm; margin:0 auto; padding:0 3mm; background:white; }
-  .barcode-wrap svg { max-width:100%; height:auto; }
-  .code-label { font-weight:800; font-size:8pt; letter-spacing:.07em; text-transform:uppercase; }
-</style></head><body>
-<main class="ticket">
-  <header class="header">
-    <div class="brand">${escapeHtml(companyName)}</div>
-    <h1>Delivery Ticket</h1>
-    <div class="order-number">${escapeHtml(orderNumber)}</div>
-  </header>
-  <section class="details">
-    <strong class="recipient">${escapeHtml(order.customerName)}</strong>
-    ${address ? `<div class="address">${escapeHtml(address)}</div>` : ''}
-    ${order.customerPhone ? `<div>${escapeHtml(order.customerPhone)}</div>` : ''}
-    <div class="dates">Booked ${escapeHtml(formatDate(order.date))}${order.deliveryDate ? ` · Delivery ${escapeHtml(formatDate(order.deliveryDate))}` : ''}</div>
-  </section>
-  <table>
-    <thead><tr><th>Order items</th><th class="quantity">Qty</th></tr></thead>
-    <tbody>${items || '<tr><td colspan="2">No items</td></tr>'}</tbody>
-  </table>
-  <section class="codes">
-    <div class="verification"><img src="${verifyQr}" alt="Scan to verify">
-      <div><strong class="code-label">Scan to Verify</strong><br>${escapeHtml(tracking)}</div>
-    </div>
-    <div class="code-label">Out Delivery</div>
-    ${barcodeBlock(barcode, { height: 38 })}
-  </section>
-</main>
-${printOnLoadScript(60)}
-</body></html>`;
-
-    const res = printHtml(html, { width: 390, height: 720, fallbackPopup: true });
-    if (!res.ok) toast.error('Print dialog blocked. Allow printing for the delivery ticket.');
   };
 
-  if (loading) return <div className="py-16 text-center text-gray-500">Loading delivery slip...</div>;
-  if (!order) return <div className="py-16 text-center text-gray-500">Order not found</div>;
+  if (loading) return <div className="py-16 text-center text-gray-500">Loading delivery slips...</div>;
 
   return (
-    <div className="space-y-4 max-w-3xl mx-auto" data-testid="delivery-slip">
-      <div className="erp-page-banner flex flex-wrap items-center justify-between gap-3 no-print">
-        <Button variant="outline" onClick={() => navigate('/orders')}>
-          <ArrowLeft className="h-4 w-4 mr-2" />Back to Orders
-        </Button>
-        <h1 className="mr-auto">Delivery Ticket</h1>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={saving} onClick={saveAddress}>
-            <Save className="h-4 w-4 mr-2" />{saving ? 'Saving…' : 'Save Address'}
-          </Button>
-          <Button className="bg-black text-white hover:bg-black/90" onClick={printDeliveryTicket}>
-            <Printer className="h-4 w-4 mr-2" />Print Delivery Ticket
-          </Button>
-        </div>
-      </div>
+    <div className="erp-page space-y-4" data-testid="delivery-slip">
+      <PageHeader
+        title="Delivery Slips"
+        subtitle={`Visiting card size · ${CARDS_PER_SHEET} on one A4 page`}
+        actions={(
+          <>
+            <Button variant="outline" onClick={() => navigate('/orders')}>
+              <ArrowLeft className="h-4 w-4" />Back to Orders
+            </Button>
+            <Button disabled={!cards.length || !codes || printing} onClick={print} data-testid="print-delivery-slips">
+              <Printer className="h-4 w-4" />Print {cards.length} {cards.length === 1 ? 'slip' : 'slips'}
+            </Button>
+          </>
+        )}
+      />
 
-      <div className="no-print mb-2">
-        <Label>Delivery Address</Label>
-        <Textarea rows={3} value={deliveryAddress} onChange={(e) => setDeliveryAddress(e.target.value)} />
-        <p className="text-xs text-gray-500 mt-1">3 × 5 inch delivery ticket</p>
-      </div>
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+        <PagePanel
+          title="Orders to print"
+          subtitle="Orders ready for delivery. Slips fill the left side first, then the right."
+          action={choices.length > 1 && (
+            <Button size="sm" variant="outline" onClick={toggleAll} data-testid="pick-all-slips">{allPicked ? 'Clear all' : 'Select all'}</Button>
+          )}
+        >
+          {!choices.length ? (
+            <p className="py-6 text-center text-sm text-gray-500">No orders are ready for delivery.</p>
+          ) : (
+            <ul className="divide-y divide-black/[0.06]">
+              {choices.map((order) => {
+                const copies = picked.get(String(order.id)) || 0;
+                return (
+                  <li key={order.id} className="py-2.5 first:pt-0 last:pb-0" data-testid={`slip-order-${order.id}`}>
+                    <div className="flex items-center gap-3">
+                      <Checkbox id={`slip-${order.id}`} checked={copies > 0} onCheckedChange={(on) => setCopies(order.id, on ? 1 : 0)} />
+                      <Label htmlFor={`slip-${order.id}`} className="min-w-0 flex-1 cursor-pointer">
+                        <span className="block truncate text-sm font-semibold text-ink">{order.customerName}</span>
+                        <span className="block truncate text-xs font-normal text-slate-500">
+                          {order.orderId} · {(order.products || []).map((p) => `${p.name} × ${p.quantity}`).join(', ') || 'No items'}
+                        </span>
+                      </Label>
+                      {copies > 0 && (
+                        <div className="flex shrink-0 items-center gap-1" role="group" aria-label="Copies">
+                          <Button size="icon" variant="outline" className="h-8 w-8" aria-label="One copy less" disabled={copies <= 1} onClick={() => setCopies(order.id, copies - 1)}><Minus className="h-3 w-3" /></Button>
+                          <span className="w-6 text-center text-sm font-semibold" data-testid={`slip-copies-${order.id}`}>{copies}</span>
+                          <Button size="icon" variant="outline" className="h-8 w-8" aria-label="One copy more" disabled={copies >= MAX_COPIES} onClick={() => setCopies(order.id, copies + 1)}><Plus className="h-3 w-3" /></Button>
+                        </div>
+                      )}
+                    </div>
+                    {copies > 0 && (
+                      <div className="mt-2 pl-7">
+                        <Textarea
+                          rows={2}
+                          aria-label="Delivery address"
+                          placeholder="Delivery address"
+                          value={addressOf(order)}
+                          onChange={(e) => setAddresses((prev) => ({ ...prev, [order.id]: e.target.value }))}
+                        />
+                        {addressOf(order) !== savedAddress(order) && (
+                          <Button size="sm" variant="outline" className="mt-1.5" disabled={savingId === order.id} onClick={() => saveAddress(order)}>
+                            <Save className="h-3 w-3" />{savingId === order.id ? 'Saving…' : 'Save address'}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </PagePanel>
 
-      <div className="bg-white border-2 border-black p-6">
-        <div className="flex justify-between border-b-2 border-black pb-3 mb-4">
-          <div>
-            <h1 className="text-xl font-black">{company.name || 'Amazon Printing Services'}</h1>
-            <p className="text-xs">{company.address || 'King Road, Mandi Bahauddin'}</p>
-          </div>
-          <div className="text-right">
-            <p className="text-[10px] font-black tracking-[0.15em] uppercase">Delivery Ticket</p>
-            <p className="text-lg font-black">{order.orderId}</p>
-          </div>
-        </div>
-        <p className="text-sm"><strong>{order.customerName}</strong> · {order.customerPhone}</p>
-        <p className="text-sm whitespace-pre-line mt-1">{deliveryAddress || order.customerAddress || '—'}</p>
+        <PagePanel title="Preview" subtitle={cards.length ? `${cards.length} ${cards.length === 1 ? 'slip' : 'slips'} · ${sheets} A4 ${sheets === 1 ? 'page' : 'pages'}` : 'Select an order to see its slip'}>
+          <SheetPreview html={buildDeliveryCardsHtml(cards, { company, print: false })} sheets={sheets} />
+        </PagePanel>
       </div>
     </div>
   );
