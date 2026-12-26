@@ -404,7 +404,14 @@ code {
 }
 .order-card-3d--priority .order-card-3d-inner::before { background: var(--erp-orange-highlight); }
 .order-card-3d:hover .order-card-3d-inner { border-color: #e9af8a; box-shadow: 0 8px 21px rgb(52 37 27 / 9%); }
-.order-card-3d-body { position: relative; }
+.order-card-3d-body { position: relative; container: order-card / inline-size; }
+/* All six stages open side by side: stack what no longer fits in a narrow card */
+@container order-card (max-width: 190px) {
+  .order-card-wide { display: none; }
+  .order-card-foot { flex-direction: column; align-items: stretch; }
+  .order-card-foot > * { width: 100%; flex: none; }
+  .order-glass-money > div { display: flex; width: 100%; align-items: center; justify-content: space-between; }
+}
 .order-glass-money {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { DndContext, DragOverlay, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from '@dnd-kit/core';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import CardMenu from '@/components/shared/CardMenu';
-import { DraggableOrder, DragPreview, StageColumn, StageCount } from './OrderBoard';
+import { StageColumn, StageTab } from './OrderBoard';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -39,12 +38,6 @@ const ORDER_SORT_OPTS = [
   { value: 'status', label: 'Status' },
   { value: 'totalAmount', label: 'Amount' },
 ];
-
-/** The column under the pointer; near an edge, the one the card overlaps most. */
-const findDropStage = (args) => {
-  const under = pointerWithin(args);
-  return under.length ? under : rectIntersection(args);
-};
 
 const COMPLETED_STATUSES = ['Delivered', 'Cancelled'];
 
@@ -105,12 +98,7 @@ const OrdersList = () => {
   const [paymentOrder, setPaymentOrder] = useState(null);
   const [statusBusyId, setStatusBusyId] = useState('');
   const [addInvoicePick, setAddInvoicePick] = useState(null);
-  const [draggedOrder, setDraggedOrder] = useState(null);
-  // A long press starts a drag on touch, so a normal swipe still scrolls the board.
-  const dragSensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
-  );
+  const [phoneStage, setPhoneStage] = useState('');
   const [addInvoiceBusy, setAddInvoiceBusy] = useState(false);
   const [catalog, setCatalog] = useState([]);
 
@@ -169,8 +157,9 @@ const OrdersList = () => {
     orders: inProgress.filter((order) => normalizeOrderStatus(order.status).toLowerCase() === status.toLowerCase()),
   })), [inProgress]);
 
-  const showColumn = (status) => document.getElementById(`order-column-${status}`)
-    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
+  // A phone shows one stage at a time. If the chosen one empties, move on to a stage that has orders.
+  const shownStage = (columns.find((c) => c.status === phoneStage && c.orders.length)
+    || columns.find((c) => c.orders.length))?.status;
 
   const handleView = useCallback(async (orderId) => {
     try {
@@ -209,14 +198,6 @@ const OrdersList = () => {
     } catch { toast.error('Failed to delete order'); }
   };
 
-  const dropOnStage = ({ active, over }) => {
-    setDraggedOrder(null);
-    const order = allOrders.find((o) => String(o.id) === String(active.id));
-    const stage = over?.data.current?.stage;
-    if (!order || !stage || normalizeOrderStatus(order.status) === stage) return;
-    changeOrderStatus(order, stage);
-  };
-
   /** `isUndo` puts an order back without messaging the customer again. */
   const changeOrderStatus = async (order, status, { isUndo = false } = {}) => {
     if (!order?.id || String(order.status) === String(status)) return;
@@ -237,13 +218,15 @@ const OrdersList = () => {
       if (viewOrder && String(viewOrder.id) === String(order.id)) {
         setViewOrder((prev) => ({ ...prev, status }));
       }
-      toast.success(`${order.orderId || 'Order'} → ${status}`, {
-        description: (!isUndo && emailNoticeText(updated)) || undefined,
+      const emailNotice = (!isUndo && emailNoticeText(updated)) || undefined;
+      const undoToast = {
+        description: emailNotice,
         ...(canUndo && {
           duration: 12000,
           action: { label: 'Undo', onClick: () => changeOrderStatus({ ...order, status }, order.status, { isUndo: true }) },
         }),
-      });
+      };
+      const toastId = toast.success(`${order.orderId || 'Order'} → ${status}`, undoToast);
       if (updated.jobNotice) toast.warning(updated.jobNotice, { duration: 12000 });
       if (isUndo) return;
       if (/cancel/i.test(String(status)) && updated.invoiceSync?.message) {
@@ -261,9 +244,15 @@ const OrdersList = () => {
           openWhatsApp: true,
           sendEmail: false,
         });
-        toast.message(confirmingWebsite
+        const whatsappNotice = confirmingWebsite
           ? 'Confirmation WhatsApp opened — tap Send'
-          : 'Status WhatsApp opened — tap Send');
+          : 'Status WhatsApp opened — tap Send';
+        // Added to the same message, because a second one would cover the Undo button.
+        if (canUndo) {
+          toast.success(`${order.orderId || 'Order'} → ${status}`, {
+            ...undoToast, id: toastId, description: [emailNotice, whatsappNotice].filter(Boolean).join(' · '),
+          });
+        } else toast.message(whatsappNotice);
       }
     } catch (err) {
       showStatus(order.status);
@@ -718,20 +707,20 @@ const OrdersList = () => {
       className={`order-card-3d ${isNotStartedOrder(order) ? 'order-card-3d--priority' : ''}`}
       data-testid={`order-card-${order.id}`}
     >
-      <div className="order-card-3d-inner !p-3">
+      <div className="order-card-3d-inner !p-3 md:!p-2.5">
         <div className="order-card-3d-body">
           <div className="flex items-center gap-1.5">
             <h3 className="min-w-0 truncate font-display text-base font-bold text-ink">{order.orderId}</h3>
             {isWebsiteOrder(order) && (
-              <Badge className="h-4 shrink-0 bg-sky-100 px-1.5 py-0 text-[9px] text-sky-800" data-testid={`website-badge-${order.id}`}>
-                <Globe className="mr-0.5 h-2.5 w-2.5" />Website
+              <Badge title="Website order" className="h-4 shrink-0 bg-sky-100 px-1.5 py-0 text-[9px] text-sky-800" data-testid={`website-badge-${order.id}`}>
+                <Globe className="h-2.5 w-2.5" /><span className="order-card-wide ml-0.5">Website</span>
               </Badge>
             )}
             <div className="-mr-1.5 ml-auto shrink-0">{orderMenu(order)}</div>
           </div>
           <p className="truncate text-sm font-semibold text-ink">{order.customerName}</p>
           <p className="mt-0.5 flex justify-between gap-2 text-[11px] text-slate-500">
-            <span>{formatDate(order.date)}</span>
+            <span className="order-card-wide">{formatDate(order.date)}</span>
             <span>Due {formatDate(order.deliveryDate)}</span>
           </p>
           <div className="order-glass-money !my-2 !flex flex-wrap justify-between !gap-x-1.5 !gap-y-1 !px-2 !py-1.5">
@@ -759,7 +748,7 @@ const OrdersList = () => {
               <CheckCircle2 className="h-3 w-3" />Confirm order
             </Button>
           )}
-          <div className="flex items-center gap-1.5">
+          <div className="order-card-foot flex items-center gap-1.5">
             <StatusSelect order={order} tinted />
             <Button size="sm" className="shrink-0 rounded-lg" onClick={() => handleView(order.id)} data-testid={`view-order-${order.id}`}>
               <Eye className="h-3 w-3" />View
@@ -815,44 +804,27 @@ const OrdersList = () => {
       <div>
         <div className="mb-3">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-700">In Progress ({inProgress.length})</h2>
-          <p className="text-[11px] text-gray-500 mt-0.5"><span className="max-md:hidden">Drag a card to another column to change its stage. On a phone, press and hold the card first.</span><span className="md:hidden">Press and hold a card to move it to another stage.</span></p>
+          <p className="text-[11px] text-gray-500 mt-0.5">Pick a new status on a card to move it to the next stage.<span className="max-md:hidden"> Stages with no orders stay closed.</span></p>
         </div>
         {loading ? (
           <div className="text-center py-8 text-gray-500">Loading...</div>
         ) : inProgress.length === 0 ? (
           <Card><CardContent className="p-8 text-center text-gray-500 text-sm">No in-progress orders.</CardContent></Card>
         ) : (
-          <DndContext
-            sensors={dragSensors}
-            collisionDetection={findDropStage}
-            onDragStart={({ active }) => setDraggedOrder(allOrders.find((o) => String(o.id) === String(active.id)) || null)}
-            onDragEnd={dropOnStage}
-            onDragCancel={() => setDraggedOrder(null)}
-          >
-            <div className="erp-stage-counts mb-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6" data-testid="order-status-counts">
+          <>
+            <div className="erp-stage-counts mb-3 grid grid-cols-2 gap-1.5 md:hidden" data-testid="order-status-counts">
               {columns.map(({ status, orders: list }) => (
-                <StageCount key={status} stage={status} count={list.length} onClick={() => showColumn(status)} />
+                <StageTab key={status} stage={status} count={list.length} active={status === shownStage} onClick={() => setPhoneStage(status)} />
               ))}
             </div>
-            <div className="flex gap-3 overflow-x-auto pb-4" data-testid="order-board">
+            <div className="flex gap-2 md:overflow-x-auto md:pb-3" data-testid="order-board">
               {columns.map(({ status, orders: list }) => (
-                <StageColumn key={status} stage={status} count={list.length}>
-                  {list.map((order) => (
-                    <DraggableOrder key={order.id} id={order.id} disabled={!!statusBusyId}>{renderCard(order)}</DraggableOrder>
-                  ))}
+                <StageColumn key={status} stage={status} count={list.length} shownOnPhone={status === shownStage}>
+                  {list.map(renderCard)}
                 </StageColumn>
               ))}
             </div>
-            <DragOverlay dropAnimation={null}>
-              {draggedOrder && (
-                <DragPreview
-                  title={draggedOrder.orderId}
-                  subtitle={draggedOrder.customerName}
-                  stage={normalizeOrderStatus(draggedOrder.status)}
-                />
-              )}
-            </DragOverlay>
-          </DndContext>
+          </>
         )}
       </div>
 
