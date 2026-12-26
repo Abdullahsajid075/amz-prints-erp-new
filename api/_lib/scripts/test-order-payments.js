@@ -227,6 +227,28 @@ const tests = {
     assert.equal((await ok('POST', '/public/customer/me', { token: fresh.token }, '')).orders.length, 0);
     await refused(400, 'POST', '/public/customer/register', { ...join, phone: '03110000000', email: 'y@example.com' }, '');
   },
+  async 'every website lead shows in the CRM with its request'() {
+    const board = async () => (await ok('GET', '/customers')).filter((c) => c.inCrm);
+    assert.equal((await board()).length, 0);
+    const request = { name: 'New Person', phone: '03110000000', product: 'Cards', quantity: '1000', neededBy: 'Friday', details: 'Matt' };
+    const fresh = await ok('POST', '/public/lead', request, '');
+    assert.deepEqual((await board()).map((c) => [c.id, c.name, c.stage]), [[fresh.customerId, 'New Person', 'lead']]);
+    const [note] = await ok('GET', `/customers/${fresh.customerId}/notes`);
+    for (const text of ['New Person', '03110000000', 'Cards', '1000', 'Friday', 'Matt']) assert.ok(note.note.includes(text), text);
+
+    // A saved customer who was not in the CRM, then one whose earlier query was closed.
+    const known = { name: 'Someone', phone: '+92 300 0000001', email: 'x@example.com', address: 'Elsewhere' };
+    assert.equal((await ok('POST', '/public/lead', known, '')).customerId, 'c1');
+    assert.equal((await board()).length, 2);
+    await ok('PUT', '/customers/c1/stage', { stage: 'won' });
+    await ok('POST', '/public/lead', { ...known, details: 'Again' }, '');
+    const now = row('customers', 'c1');
+    assert.deepEqual([now.name, now.phone, now.email, now.address, now.stage], ['Test', '03000000001', undefined, undefined, 'lead']);
+    const notes = await ok('GET', '/customers/c1/notes');
+    assert.equal(notes.length, 2);
+    assert.ok(notes.some((n) => n.note.includes('Again') && n.note.includes('Stage before this request: won')));
+    assert.equal(tables.customers.length, 2);
+  },
   async 'a new invoice leaves older dues on their own bill'() {
     await ok('POST', '/invoices', { ...customer, items: lines(1000), totalAmount: 1000 });
     await ok('POST', '/invoices', { ...customer, items: lines(500), totalAmount: 500, previousBalance: 1000 });

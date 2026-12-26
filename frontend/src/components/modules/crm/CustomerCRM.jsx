@@ -164,7 +164,7 @@ const CustomerCRM = () => {
       ]);
       const list = Array.isArray(custRes.data) ? custRes.data : [];
       setAllCustomers(list);
-      // Only manually added CRM members — never auto-import directory
+      // Website leads and customers staff added, never the whole directory
       setCustomers(list.filter((c) => c.inCrm === true));
       setStages(resolveCrmStages(setRes.data?.crm));
     } catch (err) {
@@ -380,7 +380,7 @@ const CustomerCRM = () => {
       <div className="erp-page-banner flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold" style={{ color: '#1F2937' }}>Customer CRM</h1>
-          <p className="text-gray-600 mt-1">Only customers you add here — drag stages and keep notes</p>
+          <p className="text-gray-600 mt-1">Website leads and the customers you add — drag stages and keep notes</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <div className="relative min-w-[220px] flex-1 sm:flex-none">

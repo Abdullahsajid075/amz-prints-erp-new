@@ -1930,41 +1930,62 @@ async function dispatch(req, res) {
         return send(res, pub);
       }
       if (method === 'POST' && path === '/public/lead') {
-        const notes = [body.product || body.service || '', body.quantity || '', body.details || body.message || '']
-          .filter(Boolean).join(' | ');
-        const name = String(body.name || '').trim().slice(0, 150);
-        const phone = String(body.phone || '').trim().slice(0, 40);
+        const field = (value, max) => String(value ?? '').trim().slice(0, max);
+        const name = field(body.name, 150);
+        const phone = field(body.phone, 40);
+        const email = field(body.email, 150);
         if (!name && !phone) return sendError(res, 'Name or phone is required', 400);
-        let cust = customerWithPhone(await readAll('customers', 'id,phone,in_crm'), phone);
+        const request = [
+          ['Item', body.product || body.service],
+          ['Quantity', body.quantity],
+          ['Needed by', body.neededBy],
+          ['Details', body.details || body.message],
+        ].map(([label, value]) => [label, field(value, 1200)]).filter(([, value]) => value)
+          .map(([label, value]) => `${label}: ${value}`);
+        const sender = [
+          ['Name', name], ['Phone', phone], ['Email', email],
+          ['Company', field(body.company, 150)], ['Address', field(body.address, 500)],
+          ['From', field(body.source, 60)],
+        ].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`);
+
+        const saved = customerWithPhone(await readAll('customers', 'id,phone,in_crm,stage'), phone);
         const lead = { in_crm: true, stage: 'lead', stage_updated_at: new Date().toISOString() };
-        if (!cust) {
-          cust = {
-            id: id('cust'),
+        const customerId = saved ? saved.id : id('cust');
+        if (saved) {
+          // Anyone can send this form, so only the CRM stage changes, never the customer's own details.
+          const { error: leadError } = await supabase.from('customers').update(lead).eq('id', customerId);
+          if (leadError) throw leadError;
+        } else {
+          await dbWrite('customers', {
+            id: customerId,
             name: name || 'Customer',
             phone,
-            email: String(body.email || '').trim().slice(0, 150),
-            address: String(body.address || '').trim().slice(0, 500),
-            notes: notes.slice(0, 2000),
+            email,
+            address: field(body.address, 500),
+            notes: request.join(' | ').slice(0, 2000),
             notify_whatsapp: true,
             notify_email: true,
             ...lead,
-          };
-          await dbWrite('customers', cust, { mode: 'insert' });
-        } else if (!cust.in_crm) {
-          // Anyone can send this form, so a saved customer's own details are never changed by it.
-          await supabase.from('customers').update(lead).eq('id', cust.id);
+          }, { mode: 'insert' });
         }
-        if (notes) {
-          const { error: noteError } = await supabase.from('crm_notes').insert({
-            id: id('note'),
-            customer_id: cust.id,
-            note: `Website lead${name ? ` (${name})` : ''}: ${notes}`.slice(0, 2000),
-            created_at: new Date().toISOString(),
-            created_by: 'website',
-          });
-          if (noteError) throw noteError;
-        }
-        return send(res, { ok: true, stage: 'lead' });
+        // The board must show the lead at once, not after the shared list runs out.
+        clearCache('customers:list');
+
+        const oldStage = saved?.in_crm ? String(saved.stage || 'lead') : '';
+        const { error: noteError } = await supabase.from('crm_notes').insert({
+          id: id('note'),
+          customer_id: customerId,
+          note: [
+            'Website lead',
+            ...sender,
+            ...request,
+            oldStage && oldStage !== 'lead' ? `Stage before this request: ${oldStage}` : '',
+          ].filter(Boolean).join('\n').slice(0, 4000),
+          created_at: new Date().toISOString(),
+          created_by: 'website',
+        });
+        if (noteError) throw noteError;
+        return send(res, { ok: true, customerId, stage: 'lead' });
       }
       if (method === 'POST' && path === '/public/customer/register') {
         const regName = String(body.name || '').trim();
