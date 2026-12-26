@@ -1,40 +1,114 @@
 /**
- * The assistant's conversation. It lives outside the page, so an answer keeps coming
- * while another screen is open. A reload, or another person signing in, starts afresh.
+ * The assistant's conversation. It lives outside the window, so an answer keeps coming
+ * while the window is closed or another screen is open. Every change is saved (chatStore.js),
+ * so a reload carries on where it stopped.
  */
 import { useSyncExternalStore } from 'react';
 import { assistantAPI } from '@/services/api';
+import { listChats, readChat, removeChats, writeChat } from './chatStore';
 import { saveCard } from './saveCard';
 
 // The server takes 4 MB per request, and the whole conversation travels with each one.
 const MAX_CHAT_CHARS = 3800000;
+const REOPEN_WITHIN = 12 * 3600 * 1000;
 
-const emptyChat = (userId = '') => ({ userId, items: [], history: [], notes: [], busy: false, retry: null });
-let chat = emptyChat();
+const STEPS = {
+  find_products: 'Checking products',
+  find_customers: 'Checking customers',
+  find_vendors: 'Checking vendors',
+  find_orders: 'Checking orders',
+  business_summary: 'Adding up the numbers',
+};
+
 let serial = 0;
+const newId = (prefix) => `${prefix}_${Date.now().toString(36)}_${serial += 1}`;
+const emptyChat = () => ({ id: newId('chat'), title: '', items: [], history: [], notes: [], busy: '', retry: null, typing: '' });
+
+let chat = { userId: '', chats: [], loading: false, ...emptyChat() };
+/** Goes up whenever the running answer is no longer wanted. */
+let turn = 0;
 const listeners = new Set();
 
 function update(patch) {
   chat = { ...chat, ...patch };
   listeners.forEach((listener) => listener());
 }
-const addItem = (item) => update({ items: [...chat.items, { key: `m_${serial += 1}`, ...item }] });
-const changeCard = (cardId, patch) => update({
-  items: chat.items.map((item) => (item.card?.id === cardId ? { ...item, ...patch } : item)),
-});
-
 const subscribe = (listener) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
 export const useAssistantChat = () => useSyncExternalStore(subscribe, () => chat);
 
-export function startChat(userId) {
-  update(emptyChat(userId));
+let warned = false;
+function save() {
+  const { userId, id, title, items, history, notes, retry } = chat;
+  if (!userId || !items.length) return;
+  writeChat({ userId, id, title, items, history, notes, retry, at: Date.now() })
+    .then((chats) => { if (chat.userId === userId) update({ chats }); })
+    .catch((err) => { if (!warned) console.warn('Chats cannot be kept in this browser', err); warned = true; });
 }
-export function openChatFor(userId) {
-  if (chat.userId !== userId) startChat(userId);
+
+const addItem = (item) => {
+  const key = newId('m');
+  update({ items: [...chat.items, { key, ...item }] });
+  return key;
+};
+const changeCard = (cardId, patch) => update({
+  items: chat.items.map((item) => (item.card?.id === cardId ? { ...item, ...patch } : item)),
+});
+
+// ---- Chats ----
+
+export async function openChatsFor(userId) {
+  if (!userId || chat.userId === userId) return;
+  turn += 1;
+  update({ ...emptyChat(), userId, chats: [], loading: true });
+  try {
+    const chats = await listChats(userId);
+    if (chat.userId !== userId) return;
+    update({ chats });
+    if (chats[0] && Date.now() - chats[0].at < REOPEN_WITHIN) await openChat(chats[0].id);
+  } catch (err) {
+    console.warn('Saved chats could not be read', err);
+  } finally {
+    if (chat.userId === userId) update({ loading: false });
+  }
 }
+
+export function newChat() {
+  stop();
+  update(emptyChat());
+}
+
+export async function openChat(id) {
+  if (chat.id === id) return;
+  stop();
+  const { userId } = chat;
+  const mine = turn;
+  const saved = await readChat(userId, id);
+  if (!saved || mine !== turn || chat.userId !== userId) return;
+  update({
+    ...emptyChat(),
+    id,
+    title: saved.title,
+    history: saved.history,
+    notes: saved.notes,
+    retry: saved.retry,
+    items: saved.items.map((item) => (item.state === 'saving'
+      ? { ...item, state: 'failed', problem: 'The page closed while this was being saved. Press Save again; it will not be saved twice.' }
+      : item)),
+  });
+}
+
+/** Deletes the given chats, or all of this person's. */
+export async function deleteChats(ids = chat.chats.map((row) => row.id)) {
+  const { userId } = chat;
+  if (ids.includes(chat.id)) newChat();
+  update({ chats: chat.chats.filter((row) => !ids.includes(row.id)) });
+  await removeChats(userId, ids);
+}
+
+// ---- Asking ----
 
 const isOpenCard = (item) => item.card && (item.state === 'open' || item.state === 'failed');
 
@@ -48,39 +122,61 @@ function addCard(card, files) {
 
 const errorText = (err) => err?.response?.data?.message || err?.message || 'Something went wrong. Try again.';
 
+/** The oldest pictures make room when a long chat no longer fits in one request. */
+function makeFit(body) {
+  let size = JSON.stringify(body).length;
+  if (size <= MAX_CHAT_CHARS) return body;
+  const history = body.history.map((message) => ({
+    ...message,
+    parts: message.parts.map((part) => {
+      if (!part.inlineData || size <= MAX_CHAT_CHARS) return part;
+      size -= part.inlineData.data.length;
+      return { text: '[An earlier picture that is no longer attached]' };
+    }),
+  }));
+  if (size > MAX_CHAT_CHARS) throw new Error('This chat has become too long. Start a new chat.');
+  return { ...body, history };
+}
+
 /** Asks until it is the person's turn again. The server does one short step per call. */
 async function run(question, files) {
-  const mine = chat.userId;
-  let current = chat.history;
+  turn += 1;
+  const mine = turn;
   let next = question;
-  // A chat that was cleared or handed to someone else meanwhile must not get this answer.
-  const gone = () => chat.userId !== mine || chat.history !== current;
-  update({ busy: true, retry: null });
+  update({ busy: question?.images?.length ? 'Looking at the picture' : 'Thinking', retry: { question, files } });
+  save();
   try {
     for (let done = false; !done;) {
-      const body = { history: current, ...next, ...(next ? { saved: chat.notes } : {}) };
-      if (JSON.stringify(body).length > MAX_CHAT_CHARS) throw new Error('This chat has become too long. Start a new chat.');
       const sentNotes = next ? chat.notes : [];
-      const { data } = await assistantAPI.chat(body);
-      if (gone()) return;
+      const { data } = await assistantAPI.chat(makeFit({ history: chat.history, ...next, ...(next ? { saved: sentNotes } : {}) }));
+      if (mine !== turn) return;
       next = null;
       done = data.done;
-      current = [...current, ...data.append];
-      update({ history: current, notes: chat.notes.filter((note) => !sentNotes.includes(note)) });
-      if (data.reply) addItem({ from: 'assistant', text: data.reply });
+      const calls = data.append.flatMap((message) => message.parts).map((part) => part.functionCall?.name).filter(Boolean);
+      update({
+        history: [...chat.history, ...data.append],
+        notes: chat.notes.filter((note) => !sentNotes.includes(note)),
+        busy: done ? '' : (STEPS[calls.at(-1)] || 'Getting it ready'),
+        retry: done ? null : { question: null, files },
+      });
+      if (data.reply) update({ typing: addItem({ from: 'assistant', text: data.reply }) });
       data.cards.forEach((card) => addCard(card, files));
+      save();
     }
-    update({ busy: false });
   } catch (err) {
-    if (gone()) return;
+    if (mine !== turn) return;
     addItem({ from: 'error', text: errorText(err) });
-    update({ busy: false, retry: { question: next, files } });
+    update({ busy: '', retry: { question: next, files } });
+    save();
   }
 }
 
 /** pictures: [{ file, src }], where src is the reduced picture as a data URL. */
 export function ask(message, pictures = []) {
-  if (chat.busy) return;
+  if (chat.busy || chat.loading) return;
+  if (!chat.title) update({ title: message.slice(0, 80) || 'Picture' });
+  // An answer stopped half way still needs its end, so that the turns alternate.
+  if (chat.history.at(-1)?.role === 'user') update({ history: [...chat.history, { role: 'model', parts: [{ text: '(Stopped.)' }] }] });
   addItem({ from: 'user', text: message, pictures: pictures.map((picture) => picture.src) });
   run({ message, images: pictures.map((picture) => picture.src) }, pictures.map((picture) => picture.file));
 }
@@ -92,22 +188,43 @@ export function askAgain() {
   run(retry.question, retry.files);
 }
 
+/** The newest answer has been seen, so it does not play again. */
+export const answerSeen = () => { if (chat.typing) update({ typing: '' }); };
+
+/** Drops the answer that is on its way. The question can be asked again. */
+export function stop() {
+  if (!chat.busy) return;
+  turn += 1;
+  update({ busy: '' });
+  save();
+}
+
+// ---- Cards ----
+
 export async function confirmCard(item) {
   if (!isOpenCard(chat.items.find((other) => other.key === item.key) || {})) return;
   const { id } = item.card;
-  const mine = chat.userId;
+  const mine = chat.id;
   changeCard(id, { state: 'saving', problem: '' });
+  save();
+  let patch;
+  let note;
   try {
     const result = await saveCard(item.card, item.files);
-    if (chat.userId !== mine) return;
-    changeCard(id, { state: 'saved', result });
-    update({ notes: [...chat.notes, result.note] });
+    patch = { state: 'saved', result };
+    note = result.note;
   } catch (err) {
-    changeCard(id, { state: 'failed', problem: errorText(err) });
+    patch = { state: 'failed', problem: errorText(err) };
   }
+  // Another chat is open by now: this card asks to press Save again, which finds the saved row.
+  if (chat.id !== mine) return;
+  changeCard(id, patch);
+  if (note) update({ notes: [...chat.notes, note] });
+  save();
 }
 
 export function dismissCard(item) {
   changeCard(item.card.id, { state: 'dismissed' });
   update({ notes: [...chat.notes, `The person closed the card "${item.card.title}" without saving it.`] });
+  save();
 }

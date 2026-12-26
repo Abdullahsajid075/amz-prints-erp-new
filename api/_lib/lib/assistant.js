@@ -190,6 +190,8 @@ const ALIASES = { warehouse: ['products', 'inventory'], accounts: ['payments', '
 function canUse(user, moduleKey) {
   if (isAdminRole(user)) return true;
   const allowed = user?.permissions || [];
+  // Every question costs money, so the assistant itself has to be given by name.
+  if (moduleKey === 'assistant') return allowed.includes('assistant');
   return [moduleKey, '*', 'all', ...(ALIASES[moduleKey] || [])].some((key) => allowed.includes(key));
 }
 

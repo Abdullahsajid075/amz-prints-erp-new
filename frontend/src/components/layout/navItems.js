@@ -1,5 +1,5 @@
 import {
-  Sparkles, Activity, Quote, ShoppingCart, FileText, Users, Kanban, Store, ClipboardCheck, ShoppingBag, Warehouse, UsersRound, Calculator, ListTodo, CreditCard, BarChart3, Settings, PackageOpen, Boxes, SlidersHorizontal, Building2, Truck, ReceiptText, Wallet, TrendingDown,
+  Activity, Quote, ShoppingCart, FileText, Users, Kanban, Store, ClipboardCheck, ShoppingBag, Warehouse, UsersRound, Calculator, ListTodo, CreditCard, BarChart3, Settings, PackageOpen, Boxes, SlidersHorizontal, Building2, Truck, ReceiptText, Wallet, TrendingDown,
 } from 'lucide-react';
 
 /** Every screen in the main menu, shared by the sidebar and the phone menu. */
@@ -9,7 +9,6 @@ export const menuGroups = [
     label: null,
     items: [
       { icon: Activity, label: 'Dashboard', path: '/overview', module: 'dashboard', testId: 'nav-overview' },
-      { icon: Sparkles, label: 'AI Assistant', path: '/assistant', module: 'assistant', testId: 'nav-assistant' },
     ],
   },
   {
@@ -153,7 +152,6 @@ const TITLE_MAP = [
   { match: '/pos', title: 'POS' },
   { match: '/hr', title: 'HR' },
   { match: '/calculator', title: 'Cost Calculator' },
-  { match: '/assistant', title: 'AI Assistant' },
   { match: '/accounts/payments', title: 'Payments' },
   { match: '/accounts/expenses', title: 'Expenses' },
   { match: '/accounts', title: 'Accounts' },
@@ -196,7 +194,7 @@ export function parentPath(pathname) {
 }
 
 /** Screens with their own bar at the bottom, where the phone's tabs step aside. */
-export const isPhoneFormPath = (pathname) => pathname === '/settings' || pathname === '/assistant'
+export const isPhoneFormPath = (pathname) => pathname === '/settings'
   || /^\/(orders|quotations|invoices)\/(new|[^/]+\/edit)$/.test(pathname);
 
 const TAB_ORDER = ['/orders', '/invoices', '/pos', '/customers', '/crm', '/purchases', '/reports', '/tasks', '/acknowledgments'];
