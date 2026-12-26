@@ -694,7 +694,7 @@ const tests = {
     await refused(409, 'DELETE', `/purchases/${vendorBill.id}`);
     assert.equal(row('products', 'paper').stock, 1.9);
     // The first job fills in the pack size for the next one.
-    assert.deepEqual((await ok('GET', '/job-materials')).paper, { sheetsPerPack: 100, rate: 12, packCost: 800 });
+    assert.deepEqual((await ok('GET', '/job-materials')).paper, { sheetsPerPack: 100, rate: 0, packCost: 800 });
     await ok('POST', `/orders/${order.id}/invoice`);
     assert.equal(tables.invoices[0].items[0].name, 'Customized book printing');
     assert.ok(!JSON.stringify(tables.invoices).match(/costing|vendor|Photo paper/i));

@@ -728,13 +728,13 @@ async function settleJobs(saved, row, { deleting = false } = {}) {
   };
 }
 
-/** The first job that uses a paper also fills in its pack size, so nobody types it twice. */
+/** The first job that uses a paper also fills in its pack size, so nobody types it twice. Its rate may be for that order only. */
 async function rememberMaterials(products) {
   const setup = materialSetup(await getSettingsObject());
   const fresh = {};
   eachMaterial(products).forEach((m) => {
     if (m.unit !== 'own' && !setup[m.productId] && !fresh[m.productId]) {
-      fresh[m.productId] = cleanMaterialSetup({ ...m, packCost: num(m.cost) * num(m.sheetsPerPack) });
+      fresh[m.productId] = cleanMaterialSetup({ ...m, rate: 0, packCost: num(m.cost) * num(m.sheetsPerPack) });
     }
   });
   if (Object.keys(fresh).length) await saveSettingsObject({ [MATERIALS_KEY]: { ...setup, ...fresh } });
