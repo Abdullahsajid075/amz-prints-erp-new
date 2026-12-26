@@ -55,11 +55,14 @@ function Num({ label, className = '', onChange, testId, value, ...props }) {
   );
 }
 
-/** The saved rate is shown, not typed. Only a product or service without a rate asks for one. */
-function Rate({ label, fixed, value, onChange, testId }) {
-  return fixed
-    ? <p className="flex h-8 items-center max-md:h-10 text-sm sm:justify-end" data-testid={testId}>{formatCurrency(value)}</p>
-    : <Num label={label} value={value} onChange={onChange} testId={testId} />;
+/** Shown when the rate was changed for this order; the saved rate itself stays as it is. */
+function SavedRate({ saved, value, onUse, testId }) {
+  if (!(saved > 0) || Number(value) === saved) return null;
+  return (
+    <span className="text-xs text-gray-600" data-testid={testId}>
+      Saved rate {formatCurrency(saved)}. <button type="button" className="font-semibold text-[#a73206] underline" onClick={() => onUse(saved)}>Use it</button>
+    </span>
+  );
 }
 
 function Section({ icon: Icon, title, columns, empty, children, addLabel, onAdd, addTestId }) {
@@ -243,7 +246,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
           const variation = variations.find((v) => String(v.id) === String(material.variationId));
           const own = material.unit === 'own';
           const packKnown = setup[material.productId]?.sheetsPerPack > 0;
-          const fixed = !!product && pricing(product, variation, material.unit === 'own' ? 'own' : 'sheet', material.sheetsPerPack).rate > 0;
+          const savedRate = product ? pricing(product, variation, own ? 'own' : 'sheet', material.sheetsPerPack).rate : 0;
           return (
             <div key={material._key} className={ROW} data-testid={`${testId}-material-${index}`}>
               <Cell label="Product" className="col-span-3 sm:col-span-1">
@@ -262,7 +265,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               </Cell>
               <div className="sm:hidden">{removeButton('materials', index, 'Remove product')}</div>
               <Cell label="Quantity"><Num label="Quantity" value={material.sheetsPerPiece} onChange={(v) => setMaterial(index, { sheetsPerPiece: v })} testId={`${testId}-sheets-${index}`} /></Cell>
-              <Cell label="Rate"><Rate label="Rate" fixed={fixed || !material.productId} value={material.rate} onChange={(rate) => setMaterial(index, { rate })} testId={`${testId}-rate-${index}`} /></Cell>
+              <Cell label="Rate"><Num label="Rate" disabled={!material.productId} value={material.rate} onChange={(rate) => setMaterial(index, { rate })} testId={`${testId}-rate-${index}`} /></Cell>
               <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-8 items-center max-md:h-10 justify-end text-sm font-semibold" data-testid={`${testId}-amount-${index}`}>{formatCurrency(row.amount)}</p></Cell>
               <div className="hidden sm:block">{removeButton('materials', index, 'Remove product')}</div>
               {material.productId && (
@@ -286,6 +289,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
                     </label>
                   )}
                   <StockLine material={material} count={row.sheets} product={product} />
+                  <SavedRate saved={savedRate} value={material.rate} onUse={(rate) => setMaterial(index, { rate })} testId={`${testId}-saved-rate-${index}`} />
                 </div>
               )}
             </div>
@@ -326,7 +330,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               </Cell>
               <div className="sm:hidden">{removeButton('services', index, 'Remove service')}</div>
               <Cell label="Quantity"><Num label="Quantity" value={service.quantity} onChange={(quantity) => setService(index, { quantity })} testId={`${testId}-service-quantity-${index}`} /></Cell>
-              <Cell label="Charge"><Rate label="Charge" fixed={!service.name || (!!product && priceOf(product) > 0)} value={service.rate} onChange={(rate) => setService(index, { rate })} testId={`${testId}-service-rate-${index}`} /></Cell>
+              <Cell label="Charge"><Num label="Charge" disabled={!service.name} value={service.rate} onChange={(rate) => setService(index, { rate })} testId={`${testId}-service-rate-${index}`} /></Cell>
               <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-8 items-center max-md:h-10 justify-end text-sm font-semibold">{formatCurrency(row.amount)}</p></Cell>
               <div className="hidden sm:block">{removeButton('services', index, 'Remove service')}</div>
               {service.name && (
@@ -348,6 +352,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
                     </label>
                   )}
                   {row.vendorTotal > 0 && <span className="text-xs text-gray-600">Vendor bill {formatCurrency(row.vendorTotal)}</span>}
+                  <SavedRate saved={product ? priceOf(product) : 0} value={service.rate} onUse={(rate) => setService(index, { rate })} testId={`${testId}-saved-charge-${index}`} />
                 </div>
               )}
             </div>

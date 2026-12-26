@@ -267,7 +267,9 @@ test('another computer restores the backup exactly and cannot overwrite it by ac
 
 test('the daily file restores, and a damaged one is refused without losing data', async () => {
   let files = [];
-  for (let i = 0; i < 40 && !files.length; i += 1) { await wait(500); files = (await second.status()).files; }
+  let job = null;
+  // The file is listed before the backup that wrote it has ended, and a restore is refused until then.
+  for (let i = 0; i < 40 && (job || !files.length); i += 1) { await wait(500); ({ files, job } = await second.status()); }
   const daily = files.find((f) => f.name.startsWith('daily-'));
   assert.ok(daily);
   const folder = path.join(second.data, 'backups');
