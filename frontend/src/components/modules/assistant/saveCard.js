@@ -1,5 +1,6 @@
 import { ordersAPI, productsAPI, purchasesAPI, vendorsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
+import { emailNoticeText } from '@/utils/orderEmail';
 import { compressGalleryImageFile } from '@/utils/productImage';
 
 /**
@@ -17,6 +18,19 @@ const SAVERS = {
       linkText: 'Open order',
       order: data,
       warning: data.jobNotice,
+    };
+  },
+
+  async order_status({ save }) {
+    const { data } = await ordersAPI.updateStatus(save.orderId, save.status);
+    return {
+      note: `Order ${data.orderId} was moved to ${save.status}.`,
+      done: `${data.orderId} is now ${save.status}`,
+      link: `/orders/${encodeURIComponent(save.orderId)}`,
+      linkText: 'Open order',
+      order: { ...data, status: save.status },
+      event: save.confirmsWebsiteOrder ? 'website_confirmed' : 'status',
+      warning: [data.jobNotice, data.invoiceSync?.message, emailNoticeText(data)].filter(Boolean).join('. '),
     };
   },
 
