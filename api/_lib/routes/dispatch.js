@@ -104,6 +104,7 @@ const {
   syncLinkedOrderBalances,
   updateLinkedInvoice,
 } = require('../lib/orderPayments');
+const { linesOf, linesToSave, purchaseIdFromCode, vendorCopy, withoutPictures } = require('../lib/purchaseOrders');
 const { findDuplicateContact, duplicateContactMessage } = require('../lib/duplicateGuard');
 
 function expenseIsApproved(row) {
@@ -784,6 +785,21 @@ function purchaseFromBody(b = {}, rid) {
     status: b.status || 'Draft',
     notes: b.notes || '',
   };
+}
+
+const PURCHASE_COLS = 'id,purchase_no,date,vendor_id,vendor_name,vendor_invoice_number,expected_delivery_date,actual_delivery_date,linked_order_id,total,paid_amount,status,notes,created_at';
+
+/** Every purchase, without the pictures: those are read with one order at a time. */
+async function listPurchases() {
+  const load = photosOf('purchases');
+  return withPhotos('purchases', await dbSelect('purchases', PURCHASE_COLS, newestFirst),
+    async (columns, ids) => (await load(columns, ids)).map((row) => ({ ...row, items: withoutPictures(row.items) })));
+}
+
+async function vendorOf(purchase) {
+  if (!purchase.vendor_id) return null;
+  const { data } = await supabase.from('vendors').select('id,name,phone,address').eq('id', purchase.vendor_id).maybeSingle();
+  return data;
 }
 
 async function applyPurchaseInventoryTransition(existing, row, user) {
@@ -1774,6 +1790,14 @@ async function dispatch(req, res) {
           }));
         }
         return send(res, { ...invoice, linkedOrderProgress });
+      }
+      if (method === 'GET' && path.startsWith('/public/purchase/')) {
+        const purchaseId = purchaseIdFromCode(decodeURIComponent(path.replace('/public/purchase/', '')));
+        if (!purchaseId) return sendError(res, 'Purchase order not found', 404);
+        const { data, error } = await supabase.from('purchases').select('*').eq('id', purchaseId).maybeSingle();
+        if (error) throw error;
+        if (!data) return sendError(res, 'Purchase order not found', 404);
+        return send(res, vendorCopy(data, await vendorOf(data), { serviceBill: isJobBill(purchaseId) }));
       }
       if (method === 'POST' && /^\/public\/track\/.+\/deliver$/.test(path)) {
         const staffTok = token || String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
@@ -3184,11 +3208,20 @@ async function dispatch(req, res) {
       }
       if (path === '/purchases' && method === 'POST') {
         const row = purchaseFromBody(body);
+        row.items = linesToSave(row.items);
         await applyPurchaseInventoryTransition(null, row, user);
         await dbWrite('purchases', row, { mode: 'insert' });
         return send(res, mapPurchase(row));
       }
+      if (path === '/purchases' && method === 'GET') return send(res, (await listPurchases()).map(mapPurchase));
       const purId = path.split('/')[2];
+      if (purId && method === 'GET') {
+        const { data, error } = await supabase.from('purchases').select('*').eq('id', purId).maybeSingle();
+        if (error) throw error;
+        if (!data) return sendError(res, 'Not found', 404);
+        const vendor = await vendorOf(data);
+        return send(res, { ...mapPurchase(data), items: linesOf(data), vendorPhone: vendor?.phone || '', vendorAddress: vendor?.address || '' });
+      }
       if (isJobBill(purId) && (method === 'PUT' || method === 'DELETE')) {
         const { data: jobBill } = await supabase.from('purchases').select('*').eq('id', purId).maybeSingle();
         if (jobBill && await loadOrderByRef(jobBill.linked_order_id)) {
@@ -3200,6 +3233,7 @@ async function dispatch(req, res) {
         if (!existing) return sendError(res, 'Not found', 404);
         const row = purchaseFromBody(body, purId);
         delete row.id;
+        row.items = linesToSave(row.items, existing.items);
         await applyPurchaseInventoryTransition(existing, row, user);
         await dbWrite('purchases', row, { mode: 'update', id: purId });
         const { data } = await supabase.from('purchases').select('*').eq('id', purId).maybeSingle();

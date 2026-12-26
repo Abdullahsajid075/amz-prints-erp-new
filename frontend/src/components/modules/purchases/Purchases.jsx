@@ -22,13 +22,14 @@ import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import PurchaseSectionNav from './PurchaseSectionNav';
 import purchaseDeadline from '@/utils/purchaseDeadline';
-import { openWhatsAppChat } from '@/services/notifications';
-import { purchaseOrderMessage } from '@/utils/whatsappMessages';
+import { purchaseLineName, purchaseNotes } from '@/utils/purchaseOrder';
+import PurchasePicture, { PasteCatcher } from './PurchasePicture';
+import { sendPurchaseOrder } from './sendPurchaseOrder';
 import { finishPaymentRecording } from '@/utils/paymentActions';
 import { showVendorPaymentNotification } from '@/utils/vendorPaymentMessage';
 import { useBrand } from '@/context/BrandContext';
 import ProductPicker from '@/components/shared/ProductPicker';
-import { Plus, Search, Edit, Trash2, ShoppingBag, PackageCheck, X, Save, FileText, PackagePlus, Building2, Truck, CreditCard, CalendarDays, Clock3, Eye } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, ShoppingBag, PackageCheck, X, Save, FileText, PackagePlus, Building2, Truck, CreditCard, CalendarDays, Clock3, Eye, Printer } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 
@@ -149,6 +150,18 @@ const Purchases = () => {
   const [paying, setPaying] = useState(false);
   const [searchParams] = useSearchParams();
   const ackPrefillDone = useRef(false);
+  // Lists carry no pictures. They are read with one order and kept here by their id.
+  const [pictures, setPictures] = useState({});
+  const pictureOf = (item) => item.image || pictures[item.imageId] || '';
+  const loadPictures = (purchase) => {
+    if (!purchase.items.some((item) => item.imageId && !pictures[item.imageId])) return;
+    purchasesAPI.getById(purchase.id)
+      .then((res) => setPictures((known) => ({
+        ...known,
+        ...Object.fromEntries((res.data?.items || []).filter((item) => item.imageId).map((item) => [item.imageId, item.image])),
+      })))
+      .catch(() => toast.error('The pictures could not be loaded. They stay saved.'));
+  };
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
@@ -265,10 +278,17 @@ const Purchases = () => {
         productId: it.productId || '',
       })),
       paidAmount: row.paidAmount || 0,
+      notes: purchaseNotes(row.notes),
     });
     setDialogOpen(true);
+    loadPictures(row);
   };
-  const openView = (p) => { setViewData(normalizePurchase(p)); setViewOpen(true); };
+  const openView = (p) => {
+    const row = normalizePurchase(p);
+    setViewData(row);
+    setViewOpen(true);
+    loadPictures(row);
+  };
 
   const calcTotal = () => formData.items.reduce((s, i) => s + (Number(i.quantity) * Number(i.rate)), 0);
 
@@ -287,6 +307,11 @@ const Purchases = () => {
     items[i] = { ...items[i], [field]: value };
     setFormData({ ...formData, items });
   };
+
+  const setPicture = (key, image) => setFormData((form) => ({
+    ...form,
+    items: form.items.map((item) => (item._key === key ? { ...item, image, imageId: '' } : item)),
+  }));
 
   const pickProduct = (i, product) => {
     const items = [...formData.items];
@@ -329,23 +354,9 @@ const Purchases = () => {
     return '';
   }, [vendors]);
 
-  const sendVendorWhatsApp = (purchase, type = 'po') => {
-    const phone = vendorPhoneFor(purchase, purchase.vendorName);
-    if (!phone) {
-      toast.error('Vendor WhatsApp phone missing — add phone in Vendors');
-      return;
-    }
-    const msg = purchaseOrderMessage({
-      ...purchase,
-      poNumber: purchase.poNumber || purchase.purchaseNo || purchase.id,
-      date: purchase.purchaseDate || purchase.date,
-      totalAmount: purchase.totalAmount || purchase.total,
-    }, { reminder: type === 'delivery', companyName: company?.name });
-    const result = openWhatsAppChat(phone, msg);
-    if (!result.ok) toast.error('Could not open WhatsApp');
-    else if (type === 'delivery') toast.message('Delivery reminder opened — tap Send');
-    else toast.message('PO message opened — tap Send');
-  };
+  const sendVendorWhatsApp = (purchase, type = 'po') => sendPurchaseOrder(
+    purchase, vendorPhoneFor(purchase, purchase.vendorName), company, { reminder: type === 'delivery' },
+  );
 
   const createVendorPayment = async ({ vendorName, vendorPhone, amount, refId, poNumber, method, date, notes, totalAmount, balanceDue, playChime }) => {
     if (!paymentsAPI?.create || !(Number(amount) > 0)) return;
@@ -410,6 +421,11 @@ const Purchases = () => {
       toast.error(`Select a variation — ${missingVar.name || 'item'}`);
       return;
     }
+    // The server takes 4 MB at once; pictures saved before are not sent again.
+    if (formData.items.reduce((size, item) => size + (item.image?.length || 0), 0) > 3500000) {
+      toast.error('Too many new pictures at once. Save some first, then edit this PO to add the rest.');
+      return;
+    }
     setSaving(true);
     const vendor = vendors.find((v) => String(v.id) === String(formData.vendorId));
     if (!vendor) {
@@ -432,9 +448,10 @@ const Purchases = () => {
         : (toDateInputValue(formData.actualDeliveryDate) || ''),
       status: normalizePoStatus(formData.status || 'Draft'),
       linkedOrderId: formData.linkedOrderId || '',
-      items: formData.items.map(({ productId, name, quantity, rate, unit, variationId, variationName }) => ({
+      items: formData.items.map(({ productId, name, quantity, rate, unit, variationId, variationName, image, imageId }) => ({
         productId, name, quantity: Number(quantity) || 0, rate: Number(rate) || 0, unit: unit || 'piece',
         variationId: variationId || '', variationName: variationName || '',
+        ...(image && { image }), ...(imageId && { imageId }),
       })),
       notes: formData.notes || '',
       totalAmount,
@@ -708,6 +725,7 @@ const Purchases = () => {
             items: [
               isPoPayable(purchase.status) && balance > 0 && { label: 'Pay vendor', icon: CreditCard, iconClass: 'text-emerald-700', hint: formatCurrency(balance), onSelect: () => openPayment(purchase), testId: `pay-vendor-bill-${purchase.id}` },
               canReceive && { label: 'Mark received', icon: PackageCheck, onSelect: () => markReceived(purchase) },
+              { label: 'Open purchase order', icon: FileText, hint: 'Print / PDF', onSelect: () => navigate(`/purchases/orders/${purchase.id}`), testId: `open-purchase-${purchase.id}` },
               { label: 'Edit purchase order', icon: Edit, onSelect: () => openEdit(purchase) },
             ],
           },
@@ -888,6 +906,7 @@ const Purchases = () => {
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle className="text-2xl font-bold" style={{ color: '#24211e' }}>{editing ? 'Edit PO' : 'New Purchase Order'}</DialogTitle></DialogHeader>
           <form onSubmit={handleSave} className="space-y-3">
+            <PasteCatcher items={formData.items} onPicture={setPicture} />
             <FormSection title="Vendor and dates" cols={3}>
               <div className="col-span-2 sm:col-span-1">
                 <div className="flex items-center justify-between mb-1">
@@ -943,7 +962,7 @@ const Purchases = () => {
                 />
               </div>
               <div>
-                <Label>Expected Delivery</Label>
+                <Label>Expected arrival</Label>
                 <Input
                   type="date"
                   value={toDateInputValue(formData.expectedDeliveryDate)}
@@ -1016,7 +1035,7 @@ const Purchases = () => {
                   const product = products.find((p) => String(p.id) === String(item.productId));
                   const vars = Array.isArray(product?.variations) ? product.variations : [];
                   return (
-                    <div key={item._key || item.id || `item-${i}`} className="space-y-2 p-2 border rounded">
+                    <div key={item._key || item.id || `item-${i}`} className="space-y-2 p-2 border rounded" data-po-line={item._key}>
                       <ProductPicker
                         catalog={products}
                         value={item.productId || ''}
@@ -1051,8 +1070,15 @@ const Purchases = () => {
                           </Select>
                         </div>
                       )}
+                      <PurchasePicture
+                        src={pictureOf(item)}
+                        loading={Boolean(item.imageId) && !pictureOf(item)}
+                        name={item.name || `item ${i + 1}`}
+                        onChange={(image) => setPicture(item._key, image)}
+                        testId={`purchase-picture-${i}`}
+                      />
                       <div className="grid grid-cols-12 gap-2 items-end">
-                        <div className="col-span-3"><Label className="text-xs">Qty</Label><Input type="number" min="1" value={item.quantity} onChange={(e) => updateItem(i, 'quantity', parseInt(e.target.value) || 0)} /></div>
+                        <div className="col-span-3"><Label className="text-xs">Quantity</Label><Input type="number" min="1" value={item.quantity} onChange={(e) => updateItem(i, 'quantity', parseInt(e.target.value) || 0)} /></div>
                         <div className="col-span-3"><Label className="text-xs">Purchase Price</Label><Input type="number" step="0.01" min="0" value={item.rate} onChange={(e) => updateItem(i, 'rate', parseFloat(e.target.value) || 0)} /></div>
                         <div className="col-span-4"><Label className="text-xs">Subtotal</Label><Input disabled value={formatCurrency(item.quantity * item.rate)} /></div>
                         <div className="col-span-2 flex justify-end"><Button type="button" size="icon" variant="ghost" onClick={() => removeItem(i)}><Trash2 className="h-4 w-4 text-red-600" /></Button></div>
@@ -1082,14 +1108,11 @@ const Purchases = () => {
               </div>
             </FormSection>
 
-            <FormSection title="Notes and attachments" cols={2}>
-              <div className="col-span-2 sm:col-span-1">
-                <Label>Attachments</Label>
-              <Input type="file" multiple accept=".pdf,.jpg,.png,.doc,.docx,.xls,.xlsx" className="text-sm" />
-              <p className="text-xs text-gray-500 mt-1">Supplier invoices, bills, quotations, receipts (uploads to Google Drive)</p>
+            <FormSection title="Message to vendor">
+              <div>
+                <Textarea aria-label="Message to vendor" value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} rows={2} />
+                <p className="mt-1 text-xs text-gray-500">The vendor reads this on the purchase order and in the WhatsApp message.</p>
               </div>
-
-              <div className="col-span-2 sm:col-span-1"><Label>Notes</Label><Textarea value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} rows={2} /></div>
             </FormSection>
 
             <DialogFooter className="gap-2">
@@ -1113,7 +1136,7 @@ const Purchases = () => {
                 <div><p className="text-xs text-gray-500">Vendor</p><p className="font-semibold">{viewData.vendorName}</p></div>
                 <div><p className="text-xs text-gray-500">Vendor Invoice</p><p className="font-semibold">{viewData.vendorInvoiceNumber || '-'}</p></div>
                 <div><p className="text-xs text-gray-500">Purchase Date</p><p className="font-semibold">{formatDate(viewData.purchaseDate)}</p></div>
-                <div><p className="text-xs text-gray-500">Expected Delivery</p><p className="font-semibold">{formatDate(viewData.expectedDeliveryDate)}</p></div>
+                <div><p className="text-xs text-gray-500">Expected arrival</p><p className="font-semibold">{formatDate(viewData.expectedDeliveryDate)}</p></div>
                 <div><p className="text-xs text-gray-500">Actual Delivery</p><p className="font-semibold">{formatDate(viewData.actualDeliveryDate) || 'Not received'}</p></div>
                 <div><p className="text-xs text-gray-500">Linked Order</p><p className="font-semibold" style={{ color: '#c84208' }}>{viewData.linkedOrderId || 'None'}</p></div>
               </div>
@@ -1123,7 +1146,7 @@ const Purchases = () => {
                   <thead><tr className="border-b bg-gray-50"><th className="text-left p-2">Item</th><th className="text-right p-2">Qty</th><th className="text-right p-2">Rate</th><th className="text-right p-2">Amount</th></tr></thead>
                   <tbody>
                     {(viewData.items || []).map((it, i) => (
-                      <tr key={it.id || `${it.name}-${it.quantity}-${it.rate}-${i}`} className="border-b"><td className="p-2">{it.name}</td><td className="text-right p-2">{it.quantity}</td><td className="text-right p-2">{formatCurrency(it.rate)}</td><td className="text-right p-2 font-semibold">{formatCurrency(it.quantity * it.rate)}</td></tr>
+                      <tr key={it.id || `${it.name}-${it.quantity}-${it.rate}-${i}`} className="border-b"><td className="p-2"><div className="flex items-center gap-2">{it.imageId && (pictureOf(it) ? <img src={pictureOf(it)} alt={`Picture of ${it.name}`} className="h-12 w-12 shrink-0 rounded border bg-white object-contain" /> : <span className="h-12 w-12 shrink-0 animate-pulse rounded border bg-muted" />)}<span>{purchaseLineName(it)}</span></div></td><td className="text-right p-2">{it.quantity}</td><td className="text-right p-2">{formatCurrency(it.rate)}</td><td className="text-right p-2 font-semibold">{formatCurrency(it.quantity * it.rate)}</td></tr>
                     ))}
                   </tbody>
                 </table>
@@ -1143,8 +1166,11 @@ const Purchases = () => {
                   );
                 })()}
               </div>
-              {viewData.notes && <div><p className="text-xs text-gray-500">Notes</p><p className="text-sm">{viewData.notes}</p></div>}
+              {purchaseNotes(viewData.notes) && <div><p className="text-xs text-gray-500">Message to vendor</p><p className="text-sm">{purchaseNotes(viewData.notes)}</p></div>}
               <div className="flex flex-wrap gap-2 pt-2 border-t">
+                <Button type="button" variant="outline" onClick={() => navigate(`/purchases/orders/${viewData.id}`)}>
+                  <Printer className="h-4 w-4 mr-2" />Open purchase order
+                </Button>
                 {isPoPayable(viewData.status) && Math.max(0, Number(viewData.totalAmount) - Number(viewData.paidAmount)) > 0 && (
                   <Button
                     type="button"

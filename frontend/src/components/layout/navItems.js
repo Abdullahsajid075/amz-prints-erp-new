@@ -175,6 +175,7 @@ const INNER_TITLES = [
   [/^\/invoices\/[^/]+\/edit$/, 'Edit invoice'],
   [/^\/invoices\/[^/]+$/, 'Invoice'],
   [/^\/purchases\/assets$/, 'Company assets'],
+  [/^\/purchases\/orders\/[^/]+$/, 'Purchase order'],
   [/^\/hr/, 'Employees'],
 ];
 
@@ -186,6 +187,7 @@ export function phoneTitleForPath(pathname) {
 export function parentPath(pathname) {
   const section = pathname.match(/^\/(orders|quotations|invoices)\/./)?.[1];
   if (section) return `/${section}`;
+  if (pathname.startsWith('/purchases/orders/')) return '/purchases';
   if (pathname.startsWith('/pos/settings')) return '/pos';
   if (pathname.startsWith('/warehouse/inventory/settings')) return '/warehouse/inventory';
   return '/overview';

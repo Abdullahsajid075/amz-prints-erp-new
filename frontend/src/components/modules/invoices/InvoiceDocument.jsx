@@ -9,7 +9,7 @@ import { moneyPKR } from '@/utils/printHelpers';
 import { invoiceTemplate } from './invoiceTemplates';
 import './InvoiceDocument.css';
 
-function InvoiceBarcode({ value }) {
+export function DocumentBarcode({ value }) {
   let x = 0;
   const bars = [...code128Widths(value)].map((width, i) => {
     const bar = i % 2 === 0 ? <rect key={i} x={x} width={width} height="20" /> : null;
@@ -21,6 +21,56 @@ function InvoiceBarcode({ value }) {
       {bars}
     </svg>
   );
+}
+
+/** Logo, name and contact details at the top of a document. */
+export function CompanyHeading({ company }) {
+  const name = company.name || ERP_LEGAL_NAME;
+  return (
+    <div className="inv-brand">
+      {company.logo
+        ? <img className="inv-logo" src={company.logo} alt={`${name} logo`} />
+        : <span className="inv-logo inv-logo-letter" aria-hidden="true">{name[0].toUpperCase()}</span>}
+      <div>
+        <p className="inv-company">{name}</p>
+        <p className="inv-tagline">{company.tagline || 'Professional Printing & Advertising Services'}</p>
+        <p className="inv-contact">
+          {company.address && <span className="inv-address">{company.address}</span>}
+          {[company.phone, company.email, company.website].filter(Boolean).map((line) => <span key={line}>{line}</span>)}
+          {company.taxId && <span>Tax ID {company.taxId}</span>}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** Stamp and signature, as chosen in Settings. */
+export function DocumentSignature({ company, settings }) {
+  const signatory = String(company.authorizedSignatory || '').trim() || 'Authorized Person';
+  const showStamp = settings.showStamp !== false && Boolean(company.stamp);
+  const showSignature = settings.showSignature !== false;
+  if (!showStamp && !showSignature) return null;
+  return (
+    <div className="inv-auth">
+      {showStamp && <img className="inv-stamp" src={company.stamp} alt="Company stamp" />}
+      {showSignature && (
+        <div className="inv-sign">
+          {company.signature
+            ? <img src={company.signature} alt="" />
+            : <p className="inv-sign-text" aria-hidden="true">{signatory}</p>}
+          <p className="inv-sign-name">{signatory}</p>
+          <p>Authorized signature</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Minimal is always black on white, whatever the theme. */
+export function documentColors(theme, template) {
+  if (template === 'minimal') return undefined;
+  const accent = theme.primary || BRAND_ORANGE;
+  return { '--inv-accent': accent, '--inv-on-accent': textColorOn(accent), '--inv-ink': inkColor(theme.secondary, BRAND_BLACK) };
 }
 
 const Line = ({ label, amount, className = '', testId }) => (
@@ -41,11 +91,7 @@ export default function InvoiceDocument({
   const cancelled = /cancel|void/i.test(status);
   const paid = !cancelled && /^paid$/i.test(status) && balance <= 0.009;
 
-  const name = company.name || ERP_LEGAL_NAME;
-  const signatory = String(company.authorizedSignatory || '').trim() || 'Authorized Person';
   const showQR = settings.showQR !== false;
-  const showStamp = settings.showStamp !== false && Boolean(company.stamp);
-  const showSignature = settings.showSignature !== false;
   const showPayment = !cancelled && shouldShowPaymentQr(balance, company);
   const showVerify = showQR && Boolean(invoice.shareToken);
   const showWebsite = showQR && Boolean(websiteUrl) && paid;
@@ -53,32 +99,14 @@ export default function InvoiceDocument({
   const terms = String(settings.terms || 'Payment due within 30 days. All disputes subject to local jurisdiction.')
     .replace(/^\s*terms\s*(&|and)\s*conditions\s*:?\s*\n+/i, '').trim();
 
-  const accent = theme.primary || BRAND_ORANGE;
-  const ink = inkColor(theme.secondary, BRAND_BLACK);
-  // Minimal is always black on white, whatever the theme.
-  const colors = template === 'minimal' ? undefined : { '--inv-accent': accent, '--inv-on-accent': textColorOn(accent), '--inv-ink': ink };
-
   let headline = { label: 'Balance due', value: formatCurrency(balance), note: invoice.dueDate ? `Due by ${formatDate(invoice.dueDate)}` : '' };
   if (cancelled) headline = { label: 'Status', value: 'Cancelled', note: 'No payment is due' };
   else if (paid) headline = { label: 'Status', value: 'Paid in full', note: 'Thank you' };
 
   return (
-    <article id={id} className="inv-sheet" data-testid="invoice-template" data-template={template} style={colors}>
+    <article id={id} className="inv-sheet" data-testid="invoice-template" data-template={template} style={documentColors(theme, template)}>
       <div className="inv-masthead">
-        <div className="inv-brand">
-          {company.logo
-            ? <img className="inv-logo" src={company.logo} alt={`${name} logo`} />
-            : <span className="inv-logo inv-logo-letter" aria-hidden="true">{name[0].toUpperCase()}</span>}
-          <div>
-            <p className="inv-company">{name}</p>
-            <p className="inv-tagline">{company.tagline || 'Professional Printing & Advertising Services'}</p>
-            <p className="inv-contact">
-              {company.address && <span className="inv-address">{company.address}</span>}
-              {[company.phone, company.email, company.website].filter(Boolean).map((line) => <span key={line}>{line}</span>)}
-              {company.taxId && <span>Tax ID {company.taxId}</span>}
-            </p>
-          </div>
-        </div>
+        <CompanyHeading company={company} />
         <div className="inv-title">
           <h1>Invoice</h1>
           <p className="inv-number">{number}</p>
@@ -163,20 +191,7 @@ export default function InvoiceDocument({
             {otherDue > 0.009 && <Line label="Balance on other bills" className="inv-other" amount={otherDue} testId="invoice-other-due" />}
             {otherDue > 0.009 && <Line label="Total account balance" className="inv-account" amount={balance + otherDue} />}
           </div>
-          {(showStamp || showSignature) && (
-            <div className="inv-auth">
-              {showStamp && <img className="inv-stamp" src={company.stamp} alt="Company stamp" />}
-              {showSignature && (
-                <div className="inv-sign">
-                  {company.signature
-                    ? <img src={company.signature} alt="" />
-                    : <p className="inv-sign-text" aria-hidden="true">{signatory}</p>}
-                  <p className="inv-sign-name">{signatory}</p>
-                  <p>Authorized signature</p>
-                </div>
-              )}
-            </div>
-          )}
+          <DocumentSignature company={company} settings={settings} />
         </div>
       </section>
 
@@ -198,7 +213,7 @@ export default function InvoiceDocument({
           </div>
         )}
         <div className="inv-foot-end">
-          {number && <InvoiceBarcode value={number} />}
+          {number && <DocumentBarcode value={number} />}
           <p>{ERP_LEGAL_NAME}. Thank you for your business.</p>
         </div>
       </div>

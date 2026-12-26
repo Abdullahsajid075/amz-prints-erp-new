@@ -161,7 +161,41 @@ const job = ({ quantity = 5, sheetsPerPack = 100, sheetsPerPiece = 20, extraShee
 });
 const bookJob = () => ok('POST', '/orders', { ...customer, products: [job()], totalAmount: 2000, status: 'Order Received', docType: 'Order' });
 
+const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
+const OTHER_PICTURE = 'data:image/jpeg;base64,/9j/4AAQ';
+
 const tests = {
+  async 'a purchase order keeps its pictures and the vendor sees only their copy'() {
+    tables.vendors = [{ id: 'v1', name: 'Paper House', phone: '0300', address: 'Lahore', notes: 'pays late' }];
+    const line = { productId: 'p1', name: 'Art paper', quantity: 20, rate: 50, unit: 'pack' };
+    const made = await ok('POST', '/purchases', {
+      vendorId: 'v1', vendorName: 'Paper House', status: 'Submitted', paidAmount: 100, linkedOrderId: 'ORD-9',
+      expectedDeliveryDate: '2027-01-02', notes: 'Pack well', items: [{ ...line, image: PICTURE }, line],
+    });
+    const { imageId } = made.items[0];
+    assert.ok(imageId && made.items[0].image === undefined && !made.items[1].imageId);
+    assert.equal(JSON.stringify(await ok('GET', '/purchases')).includes('base64'), false);
+    const full = await ok('GET', `/purchases/${made.id}`);
+    assert.deepEqual([full.items[0].image, full.vendorAddress], [PICTURE, 'Lahore']);
+
+    // Saving what a list gives, as "Mark received" does, keeps the picture.
+    await ok('PUT', `/purchases/${made.id}`, { ...made, status: 'Received' });
+    assert.equal(row('purchases', made.id).items[0].image, PICTURE);
+    const copy = await call('GET', `/public/purchase/${made.shareToken}`, {}, '');
+    assert.deepEqual([copy.items[0].image, copy.items[0].quantity, copy.expectedDeliveryDate, copy.notes], [PICTURE, 20, '2027-01-02', 'Pack well']);
+    assert.equal(/ORD-9|paid|pays late/i.test(JSON.stringify(copy)), false);
+    for (const bad of [made.id, `${made.id}-${'0'.repeat(16)}`, `x${made.shareToken}`, '']) {
+      assert.equal((await call('GET', `/public/purchase/${bad}`, {}, ''))._status, 404, bad);
+    }
+
+    // A new picture replaces the old one, and a removed one is gone.
+    const changed = await ok('PUT', `/purchases/${made.id}`, { ...made, items: [{ ...line, imageId, image: OTHER_PICTURE }] });
+    assert.notEqual(changed.items[0].imageId, imageId);
+    assert.equal(row('purchases', made.id).items[0].image, OTHER_PICTURE);
+    await ok('PUT', `/purchases/${made.id}`, { ...made, items: [line] });
+    assert.equal(row('purchases', made.id).items[0].image, undefined);
+    await refused(400, 'PUT', `/purchases/${made.id}`, { ...made, items: [{ ...line, image: 'data:image/svg+xml;base64,PHN2Zz4=' }] });
+  },
   async 'only a session signed by this server is accepted'() {
     const [text, signature] = tokenFor('boss').split('.');
     const forged = Buffer.from(JSON.stringify({ id: 'boss', exp: Date.now() + 1e6 })).toString('base64url');
