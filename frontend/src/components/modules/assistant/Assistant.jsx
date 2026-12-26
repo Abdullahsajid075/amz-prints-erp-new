@@ -116,7 +116,7 @@ export default function Assistant() {
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900" data-testid="assistant-not-ready">
                   <p className="font-semibold">The assistant is not set up yet.</p>
                   <p className="mt-1">{hasFullAccess(user)
-                    ? 'Make an API key at platform.claude.com, add it in Hostinger under api.amzprints.com, Environment variables, as ANTHROPIC_API_KEY, and restart the app. Never paste the key in a chat.'
+                    ? 'Make an API key at aistudio.google.com/api-keys, add it in Hostinger under api.amzprints.com, Environment variables, as GEMINI_API_KEY, and restart the app. Never paste the key in a chat.'
                     : 'Ask an admin to set it up.'}</p>
                 </div>
               ) : (

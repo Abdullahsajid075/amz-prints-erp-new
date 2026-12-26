@@ -1,21 +1,22 @@
-/** The assistant against a stand-in for Claude: what is sent, what is checked, and that nothing is saved. */
+/** The assistant against a stand-in for Gemini: what is sent, what is checked, and that nothing is saved. */
 const assert = require('node:assert/strict');
 const http = require('node:http');
 
 const asked = [];
 let answers = [];
-const claude = http.createServer((req, res) => {
+const gemini = http.createServer((req, res) => {
   let raw = '';
   req.on('data', (chunk) => { raw += chunk; });
   req.on('end', () => {
-    asked.push(JSON.parse(raw));
+    asked.push({ url: req.url, key: req.headers['x-goog-api-key'], ...JSON.parse(raw) });
     const { status = 200, ...answer } = answers.shift();
     res.writeHead(status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(status === 200 ? { id: 'msg', type: 'message', role: 'assistant', model: 'test', usage: {}, ...answer } : answer));
+    res.end(JSON.stringify(answer));
   });
 });
-const call = (name, input) => ({ stop_reason: 'tool_use', content: [{ type: 'thinking', thinking: '', signature: 's' }, { type: 'tool_use', id: `call_${name}`, name, input }] });
-const say = (text) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
+const answer = (finishReason, ...parts) => ({ candidates: [{ finishReason, content: { role: 'model', parts } }] });
+const call = (name, args) => answer('STOP', { functionCall: { id: `call_${name}`, name, args }, thoughtSignature: 'signed' });
+const say = (text) => answer('STOP', { text });
 
 const PRODUCTS = [
   { id: 'p1', name: 'A4 Paper', category: 'Paper', productType: 'Product', active: true, trackInventory: true, stock: 5, rate: 1800, salePrice: 0, effectivePrice: 1800, costPrice: 1500, unit: 'pack', optionGroups: [] },
@@ -34,14 +35,14 @@ const context = { read: async (path) => DATA[path], stockCountAllowed: async () 
 const admin = { name: 'Owner', role: 'Admin', permissions: [] };
 
 (async () => {
-  await new Promise((resolve) => { claude.listen(0, '127.0.0.1', resolve); });
-  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${claude.address().port}`;
-  delete process.env.ANTHROPIC_API_KEY;
+  await new Promise((resolve) => { gemini.listen(0, '127.0.0.1', resolve); });
+  process.env.GEMINI_API_URL = `http://127.0.0.1:${gemini.address().port}`;
+  delete process.env.GEMINI_API_KEY;
   const { assistantStep, assistantStatus, toolsFor } = require('./assistant');
 
   assert.deepEqual(assistantStatus(admin), { configured: false, allowed: true });
   await assert.rejects(assistantStep({ message: 'hi' }, admin, context), /not set up/);
-  process.env.ANTHROPIC_API_KEY = 'test-key';
+  process.env.GEMINI_API_KEY = 'test-key';
   await assert.rejects(assistantStep({ message: 'hi' }, { role: 'Staff', permissions: ['orders'] }, context), (e) => e.statusCode === 403);
 
   // Staff are offered only the tools of the screens they may open.
@@ -51,13 +52,12 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
     answers = [call(name, input)];
     const step = await assistantStep({ message: 'x' }, user, context);
     assert.equal(step.done, false);
-    return { card: step.cards[0], told: step.append[2].content[0], step };
+    return { card: step.cards[0], told: step.append[2].parts[0].functionResponse, step };
   };
   const refused = async (name, input, why, user) => {
     const { card: none, told } = await card(name, input, user);
     assert.equal(none, undefined);
-    assert.equal(told.is_error, true);
-    assert.match(told.content, why);
+    assert.match(told.response.error, why);
   };
 
   const order = await card('prepare_order', {
@@ -77,7 +77,7 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   assert.deepEqual([save.products[2].quantity, save.products[2].rate], [1, 600]);
   assert.equal(save.products[3].costing.materials[0].rate, 1800, 'a saved rate is not typed over in a job');
   assert.equal(save.products[3].rate * 5, 2700);
-  assert.ok(!order.told.content.includes('"save"'), 'Claude is told what the card shows, not the saved row');
+  assert.ok(!('save' in order.told.response.output.card), 'the AI is told what the card shows, not the saved row');
 
   const line = [{ type: 'direct', product_id: 'p1', quantity: 1 }];
   await refused('prepare_order', { customer_id: 'c2', lines: line }, /blocked/);
@@ -102,29 +102,49 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   await refused('prepare_products', { items: [{ name: 'a4 paper', type: 'Product', price: 1 }] }, /already in the catalogue/);
   assert.equal((await card('prepare_products', { items: [{ name: 'Mug', type: 'Product', price: 450 }] })).card.save.items[0].body.showOnWebsite, false);
 
-  // The next request repeats the conversation exactly, so Claude's earlier thinking stays valid.
+  // Two calls in one answer are answered together, in order, each with its own card.
+  answers = [answer('STOP', ...['Cup', 'Pen'].map((name) => ({ functionCall: { name: 'prepare_products', args: { items: [{ name, type: 'Product', price: 1 }] } } })))];
+  const two = await assistantStep({ message: 'x' }, admin, context);
+  assert.deepEqual(two.append[2].parts.map((p) => p.functionResponse.response.output.card.lines[0].name), ['Cup', 'Pen']);
+  assert.notEqual(two.cards[0].id, two.cards[1].id);
+
+  // Gemini's signed turn and the id of its call go back exactly as they came.
   answers = [call('find_customers', { query: '03001234567' }), say('Rs 900')];
   const first = await assistantStep({ message: 'udhaar?', images: ['data:image/png;base64,AAAA'], saved: ['Order ORD-1 was saved.'] }, admin, context);
-  assert.equal(JSON.parse(first.append[2].content[0].content).customers[0].owes, 900);
+  assert.equal(first.append[2].parts[0].functionResponse.response.output.customers[0].owes, 900);
   const second = await assistantStep({ history: first.append }, admin, context);
   assert.deepEqual([second.done, second.reply], [true, 'Rs 900']);
   const [a, b] = asked.slice(-2);
-  assert.deepEqual(b.messages.slice(0, a.messages.length), a.messages);
-  assert.deepEqual([b.system, b.tools], [a.system, a.tools]);
-  assert.match(JSON.stringify(a.messages), /\[ERP\] Order ORD-1 was saved/);
+  assert.deepEqual(b.contents.slice(0, a.contents.length), a.contents);
+  assert.deepEqual(b.contents[1].parts, [{ functionCall: { id: 'call_find_customers', name: 'find_customers', args: { query: '03001234567' } }, thoughtSignature: 'signed' }]);
+  assert.deepEqual([b.contents[2].role, b.contents[2].parts[0].functionResponse.id], ['user', 'call_find_customers']);
+  assert.deepEqual(a.contents[0].parts[0], { inlineData: { mimeType: 'image/png', data: 'AAAA' } });
+  assert.match(JSON.stringify(a.contents), /\[ERP\] Order ORD-1 was saved/);
+  assert.equal(a.url, '/models/gemini-3.5-flash-lite:generateContent');
+  assert.equal(a.key, 'test-key');
+  await assert.rejects(assistantStep({ history: [{ role: 'assistant', content: [] }] }, admin, context), /new chat/);
 
-  // Thinking from before an ERP update is refused by the API: it is asked again without it.
-  answers = [{ status: 400, type: 'error', error: { type: 'invalid_request_error', message: 'Invalid `signature` in `thinking` block.' } }, say('ok')];
-  assert.equal((await assistantStep({ history: first.append }, admin, context)).reply, 'ok');
-  assert.ok(!JSON.stringify(asked.at(-1).messages).includes('"thinking"'));
+  // A busy moment, a broken call and an empty answer are each asked once more.
+  for (const bad of [{ status: 503, error: { message: 'overloaded' } }, answer('MALFORMED_FUNCTION_CALL'), answer('STOP')]) {
+    answers = [bad, say('ok')];
+    assert.equal((await assistantStep({ message: 'x' }, admin, context)).reply, 'ok');
+  }
 
   // A wrong key must not look like the staff member's own session ending.
-  answers = [{ status: 401, type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }];
-  await assert.rejects(assistantStep({ message: 'x' }, admin, context), (e) => e.statusCode === 503 && /API key/.test(e.message));
+  const problem = async (reply, why) => {
+    answers = [reply];
+    await assert.rejects(assistantStep({ message: 'x' }, admin, context), (e) => e.statusCode === 503 && why.test(e.message));
+  };
+  await problem({ status: 401, error: { message: 'no' } }, /API key/);
+  await problem({ status: 400, error: { message: 'API key not valid.', details: [{ reason: 'API_KEY_INVALID' }] } }, /API key/);
+  await problem({ status: 402, error: { message: 'no credit' } }, /credit/);
+  await problem({ status: 429, error: { message: 'quota' } }, /limit/);
+  answers = [{ promptFeedback: { blockReason: 'SAFETY' } }];
+  await assert.rejects(assistantStep({ message: 'x' }, admin, context), /could not help/);
   // A call cut off half way is not run and not kept.
-  answers = [{ ...call('prepare_order', {}), stop_reason: 'max_tokens' }];
+  answers = [answer('MAX_TOKENS', { functionCall: { name: 'prepare_order', args: {} } })];
   await assert.rejects(assistantStep({ message: 'x' }, admin, context), /no answer/);
 
-  claude.close();
+  gemini.close();
   console.log('assistant ok');
 })().catch((err) => { console.error(err); process.exit(1); });
