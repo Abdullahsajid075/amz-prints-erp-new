@@ -4,8 +4,10 @@
  * so a reload carries on where it stopped.
  */
 import { useSyncExternalStore } from 'react';
-import { assistantAPI } from '@/services/api';
+import { assistantAPI, ordersAPI } from '@/services/api';
 import { loadCalculatorRates } from '@/services/calculatorRates';
+import { isCancelledOrderStatus } from '@/utils/constants';
+import { confirmCancelOrder } from '@/utils/confirmCancelOrder';
 import { ratesForAgent } from '@/utils/printingCostEngine';
 import { listChats, readChat, removeChats, writeChat } from './chatStore';
 import { saveCard } from './saveCard';
@@ -237,6 +239,13 @@ const answerCall = (cardId, outcome) => chat.history.map((message) => (message.r
     : part)),
 }));
 
+/** Cancelling is asked first, also for an admin, whose other cards save themselves. */
+async function keepsOrder({ kind, save: change }) {
+  if (kind !== 'order_status' || !isCancelledOrderStatus(change.status)) return false;
+  const { data } = await ordersAPI.getById(change.orderId);
+  return !isCancelledOrderStatus(data.status) && !(await confirmCancelOrder(data));
+}
+
 export async function confirmCard(item) {
   if (!isOpenCard(chat.items.find((other) => other.key === item.key) || {})) return;
   const { id } = item.card;
@@ -246,9 +255,13 @@ export async function confirmCard(item) {
   let patch;
   let note;
   try {
-    const result = await saveCard(item.card, item.files);
-    patch = { state: 'saved', result };
-    note = result.note;
+    if (await keepsOrder(item.card)) {
+      patch = { state: 'dismissed', problem: 'The person was asked and chose to keep the order. Do not cancel it unless they ask again.' };
+    } else {
+      const result = await saveCard(item.card, item.files);
+      patch = { state: 'saved', result };
+      note = result.note;
+    }
   } catch (err) {
     patch = { state: 'failed', problem: errorText(err) };
   }
@@ -256,7 +269,7 @@ export async function confirmCard(item) {
   if (chat.id !== mine) return;
   changeCard(id, patch);
   if (item.auto) update({ history: answerCall(id, note ? { saved: true, result: [note, patch.result.warning].filter(Boolean).join(' ') } : { saved: false, not_saved_because: patch.problem }) });
-  else if (note) update({ notes: [...chat.notes, note] });
+  else if (note || patch.state === 'dismissed') update({ notes: [...chat.notes, note || patch.problem] });
   save();
 }
 
