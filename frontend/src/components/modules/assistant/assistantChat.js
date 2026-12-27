@@ -19,6 +19,7 @@ const STEPS = {
   find_customers: 'Checking customers',
   find_vendors: 'Checking vendors',
   find_orders: 'Checking orders',
+  find_invoices: 'Checking invoices',
   calculator_rates: 'Checking the rates',
   calculate: 'Working out the price',
   business_summary: 'Adding up the numbers',
