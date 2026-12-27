@@ -110,6 +110,7 @@ const { linesOf, linesToSave, purchaseIdFromCode, vendorCopy, withoutPictures } 
 const { findDuplicateContact, duplicateContactMessage } = require('../lib/duplicateGuard');
 const { assistantStep, assistantStatus, canUse } = require('../lib/assistant');
 const { RATES_KEY, cleanRates } = require('../lib/offsetCost');
+const { TEMPLATES_KEY, addTemplate, templatesOf } = require('../lib/jobTemplates');
 const { LESSONS_KEY, changeLessons, lessonsOf } = require('../lib/assistantLessons');
 
 function expenseIsApproved(row) {
@@ -2461,14 +2462,14 @@ async function dispatch(req, res) {
     // Settings
     if (path === '/settings') {
       if (method === 'GET') {
-        const { [LESSONS_KEY]: lessons, ...settings } = await getSettingsObject();
+        const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, ...settings } = await getSettingsObject();
         return send(res, settings);
       }
       if (method === 'PUT' || method === 'POST') {
         // The settings page sends back everything it read; purchase prices change only on the product form,
-        // lessons only in the AI Agent, and paper rates only in the Cost Calculator.
-        const { [COSTS_KEY]: ignored, [LESSONS_KEY]: taught, [RATES_KEY]: paperRates, ...rest } = body;
-        const { [LESSONS_KEY]: lessons, ...settings } = await saveSettingsObject(rest);
+        // lessons only in the AI Agent, paper rates only in the Cost Calculator, and saved jobs only on a print job.
+        const { [COSTS_KEY]: ignored, [LESSONS_KEY]: taught, [RATES_KEY]: paperRates, [TEMPLATES_KEY]: sentJobs, ...rest } = body;
+        const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, ...settings } = await saveSettingsObject(rest);
         return send(res, settings);
       }
     }
@@ -2499,6 +2500,28 @@ async function dispatch(req, res) {
       try { entry = cleanMaterialSetup(body); } catch (err) { return sendError(res, err.message, 400); }
       await saveSettingsObject({ [MATERIALS_KEY]: { ...materialSetup(await getSettingsObject()), [materialId]: entry } });
       return send(res, entry);
+    }
+
+    // Saved print jobs, used on orders, quotations and the price calculator.
+    if (path === '/job-templates' || path.startsWith('/job-templates/')) {
+      if (method === 'GET') return send(res, templatesOf(await getSettingsObject()));
+      // Read fresh: a change made from an old copy would drop someone else's saved job.
+      const { data, error } = await supabase.from('settings').select('value').eq('key', TEMPLATES_KEY).maybeSingle();
+      if (error) throw error;
+      const list = templatesOf({ [TEMPLATES_KEY]: data?.value });
+      let next;
+      if (method === 'POST') {
+        try {
+          next = addTemplate(list, body, { id: id('job'), by: user.name || user.username }).list;
+        } catch (err) { return sendError(res, err.message, err.statusCode || 400); }
+      } else if (method === 'DELETE') {
+        const templateId = decodeURIComponent(path.split('/')[2] || '');
+        next = list.filter((t) => t.id !== templateId);
+      } else return sendError(res, 'Method not allowed', 405);
+      const saved = await supabase.from('settings').upsert({ key: TEMPLATES_KEY, value: next, updated_at: new Date().toISOString() });
+      if (saved.error) throw saved.error;
+      clearCache('settings:all');
+      return send(res, next);
     }
 
     if (path === '/pos/register' || path.startsWith('/pos/register/')) {

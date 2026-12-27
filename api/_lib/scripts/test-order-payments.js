@@ -922,6 +922,20 @@ const tests = {
     await ok('DELETE', `/quotations/${quote.id}`);
     assert.equal(row('products', 'paper').stock, 1.9);
   },
+  async 'saved jobs are kept by name, and the settings page cannot change them'() {
+    const saved = { name: 'Brochure', note: 'Brochure, 8 pages', size: 'A5', quantity: 500, materials: [{ productId: 'paper', name: 'Paper', unit: 'own', quantity: 10, rate: 900 }], services: [{ name: 'Design', quantity: 1, rate: 1500, fixed: true }] };
+    await refused(400, 'POST', '/job-templates', { ...saved, name: ' ' });
+    await refused(400, 'POST', '/job-templates', { ...saved, materials: [], services: [] });
+    const [first] = await ok('POST', '/job-templates', saved, 'sales');
+    assert.deepEqual([first.materials[0].quantity, first.materials[0].fixed, first.services[0].fixed, first.by], [10, false, true, 'Sales']);
+    await refused(409, 'POST', '/job-templates', { ...saved, name: 'brochure' });
+    const replaced = await ok('POST', '/job-templates', { ...saved, quantity: 1000, replace: true });
+    assert.deepEqual([replaced.length, replaced[0].id, replaced[0].quantity], [1, first.id, 1000]);
+    assert.equal((await ok('GET', '/settings')).job_templates, undefined);
+    await ok('PUT', '/settings', { job_templates: [] });
+    assert.equal((await ok('GET', '/job-templates')).length, 1);
+    assert.equal((await ok('DELETE', `/job-templates/${first.id}`)).length, 0);
+  },
   async 'the screen and the server work out the same sheets and vendor bill'() {
     const { jobTotals, jobForSave } = await import('../../../frontend/src/utils/jobCosting.js');
     const { prepareJobLines } = require('../lib/jobCosting');

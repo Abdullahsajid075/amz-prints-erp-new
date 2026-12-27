@@ -54,6 +54,7 @@ export const GUIDE_SECTIONS = [
     body: [
       'Create a quotation for jobs that are not yet confirmed. Line items should match the product catalogue rates unless a written discount is approved.',
       'A quotation takes print jobs just as an order does. The customer sees only the note, size, quantity and rate; the products, services and our cost stay with staff. No stock is used by a quotation.',
+      'For work that comes often, fill in the print job once and press Save this job for next time. On the next order or quotation press Use a saved job and type the quantity.',
       'Share the quotation with the customer. When accepted, press Make order — do not re-key products. The order keeps the same prices and a quotation reference for audit.',
       'Expired or rejected quotations stay in the list for history; they do not affect receivables.',
     ],

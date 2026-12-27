@@ -130,8 +130,8 @@ export function jobForSave(job) {
     notes: job.notes || '',
     costing: {
       ...(costing.version === 2 ? { version: 2 } : {}),
-      materials: (costing.materials || []).filter((m) => m.productId).map(({ _key, ...m }) => m),
-      services: (costing.services || []).filter((s) => String(s.name || '').trim()).map(({ _key, ...s }) => s),
+      materials: (costing.materials || []).filter((m) => m.productId).map(({ _key, scale, ...m }) => m),
+      services: (costing.services || []).filter((s) => String(s.name || '').trim()).map(({ _key, scale, ...s }) => s),
       discount: positive(costing.discount),
       finalPrice: costing.finalPrice === '' ? null : costing.finalPrice ?? null,
     },
