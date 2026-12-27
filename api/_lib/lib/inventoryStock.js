@@ -141,6 +141,13 @@ function preserveProductStock(incoming, existing, options = {}) {
     next.stock = clampOnHand(next.stock);
     if (Array.isArray(next.variations)) {
       next.variations = next.variations.map((v) => ({ ...v, stock: clampOnHand(v.stock) }));
+      // Correcting only a choice corrects the total too: it becomes the sum of the choices that count stock.
+      const counted = next.variations.filter((v) => !v.groupId || v.stockGroup);
+      const before = new Map((Array.isArray(existing?.variations) ? existing.variations : []).map((v) => [String(v.id), num(v.stock)]));
+      const totalUntouched = next.stock === clampOnHand(existing?.stock);
+      if (totalUntouched && counted.some((v) => v.stock !== (before.get(String(v.id)) || 0))) {
+        next.stock = Number(counted.reduce((sum, v) => sum + v.stock, 0).toFixed(4));
+      }
     }
     return next;
   }

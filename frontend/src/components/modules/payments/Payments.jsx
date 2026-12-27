@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { FormSection } from '@/components/ui/form-section';
-import { paymentsAPI, settingsAPI, customersAPI, expensesAPI, ordersAPI, invoicesAPI } from '@/services/api';
+import { paymentsAPI, settingsAPI, customersAPI, ordersAPI, invoicesAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { notifyPaymentEvent, printPaymentSlip, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
@@ -86,7 +86,6 @@ function normalizePayment(p = {}) {
     linkedOrderId: p.linkedOrderId || p.linkedorderid || '',
     linkedInvoiceId: p.linkedInvoiceId || p.linkedinvoiceid || '',
     linkedLabel: p.linkedLabel || '',
-    locked: p.locked === true || p.locked === 'true' || String(p.id || '').startsWith('pay_'),
   };
 }
 
@@ -145,12 +144,7 @@ const Payments = () => {
   const loadPayments = useCallback(async () => {
     setLoading(true);
     try {
-      const params = {};
-      if (filters.from) params.from = filters.from;
-      if (filters.to) params.to = filters.to;
-      if (filters.category) params.category = filters.category;
-      if (filters.method) params.method = filters.method;
-      const res = await paymentsAPI.getAll(params);
+      const res = await paymentsAPI.getAll();
       const list = Array.isArray(res.data) ? res.data : [];
       setPayments(list.map(normalizePayment));
     } catch (err) {
@@ -159,7 +153,7 @@ const Payments = () => {
     } finally {
       setLoading(false);
     }
-  }, [filters.from, filters.to, filters.category, filters.method]);
+  }, []);
 
   useEffect(() => {
     loadCustomers();
@@ -173,11 +167,15 @@ const Payments = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadPayments(); }, []);
 
-  const filtered = payments.filter(p =>
-    !filters.search ||
-    p.party?.toLowerCase().includes(filters.search.toLowerCase()) ||
-    p.reference?.toLowerCase().includes(filters.search.toLowerCase())
-  );
+  const filtered = payments.filter((p) => (!filters.search
+      || p.party?.toLowerCase().includes(filters.search.toLowerCase())
+      || p.reference?.toLowerCase().includes(filters.search.toLowerCase()))
+    && (!filters.category || p.category === filters.category)
+    && (!filters.method || p.method === filters.method)
+    && (!filters.from || String(p.date).slice(0, 10) >= filters.from)
+    && (!filters.to || String(p.date).slice(0, 10) <= filters.to));
+  const usedCategories = [...new Set([...CATEGORIES, ...payments.map((p) => p.category).filter(Boolean)])];
+  const usedMethods = [...new Set([...methods, ...payments.map((p) => p.method).filter(Boolean)])];
 
   const sorted = useMemo(() => sortBy(filtered, sort, {
     date: (p) => p.date || '',
@@ -206,12 +204,14 @@ const Payments = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
+  /** Money out is never an invoice payment, so the starting category changes with the type. */
+  const pickType = (type) => setFormData((prev) => {
+    const start = { inflow: 'Invoice Payment', outflow: 'Expense Payment' };
+    return { ...prev, type, category: Object.values(start).includes(prev.category) ? start[type] : prev.category };
+  });
+
   const openEdit = (p) => {
     const row = normalizePayment(p);
-    if (row.locked || String(row.id || '').startsWith('pay_')) {
-      toast.error('This payment is locked. Edit only from Customer Portal.');
-      return;
-    }
     setEditing(row);
     setFormData({
       ...empty,
@@ -343,24 +343,6 @@ const Payments = () => {
     if (!slip?.ok) toast.error('Could not open print dialog for payment slip');
     else toast.message('Payment slip sent to default printer');
 
-    // Cash Out must also land in Expenses for daily audit / reports
-    const isOut = String(payment.type || '').toLowerCase() === 'outflow';
-    if (isOut) {
-      try {
-        await expensesAPI.create({
-          date: payment.date || todayKey(),
-          category: payment.category || 'Payment Out',
-          amount: Number(payment.amount) || 0,
-          description: `Payment Out · ${payment.party || ''} · Ref ${payment.reference || ''}`.trim(),
-          paymentMethod: payment.method || 'Cash',
-        });
-        toast.message('Payment Out also recorded in Expenses (reports/audit)');
-      } catch (err) {
-        console.warn('Expense mirror failed', err);
-        toast.error('Payment saved, but expense audit record failed');
-      }
-    }
-
     const phone = firstPhone(payment.partyPhone, payment.phone, payment.customerPhone);
     const notify = await notifyPaymentEvent({
       ...payment,
@@ -453,8 +435,12 @@ const Payments = () => {
         saved = await recordLinkedInflow(payload);
         toast.success('Cash In recorded');
       } else {
-        const res = await paymentsAPI.create(payload);
+        const res = await paymentsAPI.create({ ...payload, recordExpense: payload.type === 'outflow' });
+        const { expenseNotice, allocations, extra } = res.data || {};
         saved = normalizePayment({ ...payload, ...(res.data || {}) });
+        if (expenseNotice) toast.message(expenseNotice);
+        if (allocations?.length) toast.message(`Applied to ${allocations.map((row) => row.invoiceNo).filter(Boolean).join(', ')}`);
+        if (Number(extra) > 0) toast.message(`${formatCurrency(extra)} saved as customer credit`);
         toast.success(payload.type === 'outflow' ? 'Cash Out recorded' : 'Cash In recorded');
       }
       playChime?.();
@@ -639,21 +625,22 @@ const Payments = () => {
       </div>
 
       <div className="erp-filters erp-panel p-4">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
           <div className="md:col-span-2 relative">
             <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
             <Input placeholder="Search by party or reference..." value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} className="pl-10 rounded-xl" data-testid="payment-search" />
-            <FilterToggle active={!!(filters.category || filters.method)} />
+            <FilterToggle active={!!(filters.category || filters.method || filters.from || filters.to)} />
           </div>
           <Select value={filters.category} onValueChange={(v) => setFilters({ ...filters, category: v === 'all' ? undefined : v })}>
             <SelectTrigger className="erp-filter-more" data-testid="category-filter"><SelectValue placeholder="All Categories" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">All Categories</SelectItem>{CATEGORIES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+            <SelectContent><SelectItem value="all">All Categories</SelectItem>{usedCategories.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
           </Select>
           <Select value={filters.method} onValueChange={(v) => setFilters({ ...filters, method: v === 'all' ? undefined : v })}>
             <SelectTrigger className="erp-filter-more" data-testid="method-filter"><SelectValue placeholder="All Methods" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">All Methods</SelectItem>{methods.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+            <SelectContent><SelectItem value="all">All Methods</SelectItem>{usedMethods.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
           </Select>
-          <Button onClick={loadPayments} style={{ backgroundColor: '#c84208' }} className="text-white rounded-xl">Apply</Button>
+          <Input type="date" aria-label="From date" title="From date" className="erp-filter-more" value={filters.from} max={filters.to || undefined} onChange={(e) => setFilters({ ...filters, from: e.target.value })} data-testid="payment-from-date" />
+          <Input type="date" aria-label="To date" title="To date" className="erp-filter-more" value={filters.to} min={filters.from || undefined} onChange={(e) => setFilters({ ...filters, to: e.target.value })} data-testid="payment-to-date" />
         </div>
         <div className="mt-3 max-w-md">
           <SortBar value={sort} onChange={setSort} options={PAYMENT_SORT_OPTS} />
@@ -752,7 +739,7 @@ const Payments = () => {
                   <button
                     key={t.key}
                     type="button"
-                    onClick={() => setFormData({ ...formData, type: t.key })}
+                    onClick={() => pickType(t.key)}
                     className={`px-3 py-2 rounded-lg border-2 transition-all flex items-center gap-2 ${active ? 'shadow-sm' : 'border-gray-200 hover:border-gray-300'}`}
                     style={active ? { borderColor: t.color, backgroundColor: t.color + '15' } : {}}
                     data-testid={`payment-type-${t.key}`}
@@ -765,7 +752,7 @@ const Payments = () => {
             </div>
             <FormSection title="Payment" cols={2}>
               <div><Label>Date *</Label><Input type="date" value={formData.date} onChange={(e) => setFormData({ ...formData, date: e.target.value })} required data-testid="payment-date-input" /></div>
-              <div><Label>Received Amount (Rs) *</Label><Input type="number" min="0" step="0.01" value={formData.amount} onChange={(e) => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })} required data-testid="payment-amount-input" /></div>
+              <div><Label>{formData.type === 'outflow' ? 'Paid Amount (Rs) *' : 'Received Amount (Rs) *'}</Label><Input type="number" min="0" step="0.01" value={formData.amount} onChange={(e) => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })} required data-testid="payment-amount-input" /></div>
               <div><Label>Category *</Label>
                 <Select value={formData.category} onValueChange={(v) => setFormData({ ...formData, category: v })}>
                   <SelectTrigger data-testid="payment-category-select"><SelectValue /></SelectTrigger>
@@ -836,7 +823,7 @@ const Payments = () => {
               {formData.linkedLabel ? (
                 <p className="text-[11px] text-emerald-700 mt-1">Linked: {formData.linkedLabel} — this order and its invoice both update</p>
               ) : (
-                <p className="text-[11px] text-gray-500 mt-1">Look up the order or invoice this payment is for. Blank = general cash in.</p>
+                <p className="text-[11px] text-gray-500 mt-1">Look up the order or invoice this payment is for. Blank: an Invoice Payment goes on the customer's oldest bills.</p>
               )}
             </div>
               <div><Label>Bill / Order Total</Label><Input type="number" min="0" step="0.01" value={formData.totalAmount || 0} onChange={(e) => setFormData({ ...formData, totalAmount: parseFloat(e.target.value) || 0 })} placeholder="Auto from lookup" /></div>

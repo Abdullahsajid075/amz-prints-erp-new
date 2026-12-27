@@ -1,7 +1,7 @@
 /** Shared vendor / purchase payable helpers */
 
 export function isPurchaseCancelled(status) {
-  return /cancel/i.test(String(status || ''));
+  return /cancel|revers/i.test(String(status || ''));
 }
 
 export function isPurchaseFullyPaid(purchase = {}) {

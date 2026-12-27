@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { LineOptions } from '@/components/shared/ProductOptionPicker';
+import NoProfitNote from '@/components/shared/NoProfitNote';
 import ProductPicker from '@/components/shared/ProductPicker';
 import { Plus } from 'lucide-react';
 
@@ -14,6 +15,7 @@ export default function DirectSaleItem({
   const [showMore, setShowMore] = useState(false);
   const more = showMore || line.size || line.material || line.notes;
   const options = <LineOptions product={picked} line={line} onChange={onOptions} testId={`line-options-${index}`} />;
+  const profitNote = <NoProfitNote product={picked} rate={line.rate} />;
   const id = (name) => `line-${name}-${line._key}`;
 
   if (service) {
@@ -24,7 +26,7 @@ export default function DirectSaleItem({
           <Label className="text-xs" htmlFor={id('charges')}>Service charges *</Label>
           <Input id={id('charges')} className="mt-0.5 h-9 bg-white" type="number" min="0" step="0.01" value={line.rate} onChange={(e) => onChange('rate', parseFloat(e.target.value) || 0)} required />
         </div>
-        <div className="empty:hidden sm:col-span-2">{options}</div>
+        <div className="empty:hidden sm:col-span-2">{options}{profitNote}</div>
         <div className="sm:col-span-2">
           <Label className="text-xs" htmlFor={id('description')}>Description *</Label>
           <Textarea id={id('description')} className="mt-0.5 min-h-[60px] bg-white" value={line.description || line.notes || ''} onChange={(e) => onPatch({ description: e.target.value, notes: e.target.value })} placeholder="Service details" required />
@@ -52,6 +54,7 @@ export default function DirectSaleItem({
           <Input id={id('total')} className="mt-0.5 h-9 bg-[#FFF6ED] font-semibold" type="number" min="0" step="0.01" value={line.amountInput ?? amount} onChange={(e) => onAmount(e.target.value)} />
         </div>
       </div>
+      {profitNote}
       {options}
       {more ? (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_2fr]">

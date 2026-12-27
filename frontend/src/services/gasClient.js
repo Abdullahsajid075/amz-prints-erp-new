@@ -157,6 +157,7 @@ export async function gasRequest(method, path, options = {}) {
     || apiPath === '/purchases'
     || apiPath === '/tasks'
     || apiPath.startsWith('/tasks/')
+    || apiPath === '/backups'
     || apiPath === '/broadcasts'
     || apiPath.startsWith('/broadcasts/');
 
@@ -224,3 +225,21 @@ export function withToken(options = {}) {
 }
 
 export { GAS_API_BASE_URL };
+
+/** Saves a file from the API on this computer. An error comes back as JSON, like everywhere else. */
+export async function downloadFile(path, name) {
+  const url = GAS_API_BASE_URL.startsWith('http')
+    ? new URL(GAS_API_BASE_URL)
+    : new URL(GAS_API_BASE_URL, window.location.origin);
+  url.searchParams.set('path', path);
+  url.searchParams.set('name', name);
+  const response = await fetch(url, { headers: { 'x-auth-token': tokenStorage.getToken() || '' } });
+  if (!response.ok) throw new Error('The file could not be downloaded.');
+  if ((response.headers.get('content-type') || '').includes('json')) throw new Error((await response.json()).message);
+  const address = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = address;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(address), 60_000);
+}

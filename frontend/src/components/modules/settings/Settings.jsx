@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
-import { settingsAPI, usersAPI, employeesAPI, notificationsAPI } from '@/services/api';
+import { settingsAPI, usersAPI, employeesAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { useBrand } from '@/context/BrandContext';
 import {
@@ -16,7 +16,7 @@ import {
   openWhatsAppChat,
   resetWhatsAppChoice,
 } from '@/services/notifications';
-import { Save, Building2, FileText, Palette, Users, ShoppingCart, Package, UserCog, CreditCard, Bell, Shield, Database, Trash2, Plus, X, Edit, Kanban, KeyRound, BookOpen } from 'lucide-react';
+import { Save, Building2, FileText, Palette, Users, ShoppingCart, Package, CreditCard, Bell, Shield, Database, Trash2, Plus, X, Edit, Kanban, KeyRound, BookOpen } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 import { DEFAULT_CRM_STAGES } from '@/utils/crmStages';
@@ -26,6 +26,7 @@ import InvoiceTemplatePicker from '@/components/modules/invoices/InvoiceTemplate
 import GuideBook from '@/components/modules/settings/GuideBook';
 import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import InventoryModeCard from '@/components/modules/inventory/InventoryModeCard';
+import BackupCard from '@/components/modules/settings/BackupCard';
 import OrderEmailCard from '@/components/modules/settings/OrderEmailCard';
 
 const defaultSettings = {
@@ -66,7 +67,7 @@ const defaultSettings = {
     whatsappTemplates: {},
     emailSubjects: {},
   },
-  system: { currency: 'PKR', dateFormat: 'DD MMM YYYY', backupEnabled: true, backupFrequency: 'daily' },
+  system: { currency: 'PKR', dateFormat: 'DD MMM YYYY' },
   guidebook: { openingHours: '', escalation: '', houseRules: '', supportNotes: '' },
 };
 
@@ -182,35 +183,23 @@ const Settings = () => {
   });
   const [saving, setSaving] = useState(false);
   const [newMethod, setNewMethod] = useState('');
-  const [newCategory, setNewCategory] = useState('');
   const [newRole, setNewRole] = useState('');
   const [sheetUsers, setSheetUsers] = useState([]);
   const [hrEmployees, setHrEmployees] = useState([]);
   const [userForm, setUserForm] = useState(emptyUser);
   const [editingUserId, setEditingUserId] = useState(null);
   const [usersLoading, setUsersLoading] = useState(false);
-  const [reminderStatus, setReminderStatus] = useState(null);
-  const [reminderBusy, setReminderBusy] = useState(false);
   const [waRemindersOpen, setWaRemindersOpen] = useState(false);
 
-  const loadReminderStatus = useCallback(async () => {
-    try {
-      const res = await notificationsAPI.getReminderStatus();
-      setReminderStatus(res.data || res);
-    } catch {
-      setReminderStatus(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadReminderStatus();
-  }, [loadReminderStatus]);
+  // What the server last gave. Only the sections changed since then are saved.
+  const loadedRef = useRef(null);
 
   const loadSettings = useCallback(async () => {
     try {
       const res = await settingsAPI.get();
       if (res.data && Object.keys(res.data).length) {
         const merged = mergeSettingsFromApi(res.data);
+        loadedRef.current = merged;
         setSettings(merged);
         try { localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(merged)); } catch { /* quota */ }
       }
@@ -242,6 +231,16 @@ const Settings = () => {
   }, [loadSettings]);
 
   const save = async () => {
+    if (!loadedRef.current) {
+      toast.error('Settings did not load, so nothing was saved. Refresh the page.');
+      return;
+    }
+    const changed = Object.keys(settings)
+      .filter((key) => JSON.stringify(settings[key]) !== JSON.stringify(loadedRef.current[key]));
+    if (!changed.length) {
+      toast.message('Nothing was changed');
+      return;
+    }
     setSaving(true);
     try {
       const company = { ...(settings.company || {}) };
@@ -250,17 +249,19 @@ const Settings = () => {
       const companySignature = company.signature || '';
       const companyPaymentQr = company.paymentQr || '';
       // Keep company JSON small — logo/stamp/signature/paymentQr as separate keys
-      const payload = {
-        ...settings,
-        company: { ...company, logo: '', stamp: '', signature: '', paymentQr: '' },
-        companyLogo,
-        companyStamp,
-        companySignature,
-        companyPaymentQr,
-      };
+      const payload = Object.fromEntries(changed.map((key) => [key, settings[key]]));
+      if (payload.company) {
+        Object.assign(payload, {
+          company: { ...company, logo: '', stamp: '', signature: '', paymentQr: '' },
+          companyLogo,
+          companyStamp,
+          companySignature,
+          companyPaymentQr,
+        });
+      }
       const res = await settingsAPI.update(payload);
       clearGasCache();
-      const saved = mergeSettingsFromApi(res.data && Object.keys(res.data).length ? res.data : payload);
+      const saved = mergeSettingsFromApi(res.data && Object.keys(res.data).length ? res.data : { ...settings, ...payload });
       setSettings(saved);
       try { localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(saved)); } catch { /* quota */ }
       await refreshBrand();
@@ -280,7 +281,7 @@ const Settings = () => {
   };
 
   const update = (section, field, value) =>
-    setSettings({ ...settings, [section]: { ...(settings[section] || {}), [field]: value } });
+    setSettings((prev) => ({ ...prev, [section]: { ...(prev[section] || {}), [field]: value } }));
 
   // "Ready" always sends the standard message, so a text saved for it is not in use.
   const ownMessageCount = Object.entries(settings.notifications?.whatsappTemplates || {})
@@ -501,10 +502,6 @@ const Settings = () => {
         <TabsContent value="invoice">
           <Card><CardHeader><CardTitle>Invoice Customization</CardTitle></CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div><Label>Prefix</Label><Input value={settings.invoice.prefix} onChange={(e) => update('invoice', 'prefix', e.target.value)} /></div>
-                <div><Label>Tax Rate (%)</Label><Input type="number" value={settings.invoice.taxRate} onChange={(e) => update('invoice', 'taxRate', parseFloat(e.target.value) || 0)} /></div>
-              </div>
               <div>
                 <Label>Invoice Template</Label>
                 <InvoiceTemplatePicker
@@ -591,22 +588,6 @@ const Settings = () => {
 
         <TabsContent value="modules">
           <div className="space-y-4">
-            <Card><CardHeader><CardTitle className="flex items-center gap-2"><ShoppingCart className="h-5 w-5" />Orders</CardTitle></CardHeader>
-              <CardContent className="grid grid-cols-2 gap-4">
-                <div><Label>Order Prefix</Label><Input value={settings.orders.orderPrefix} onChange={(e) => update('orders', 'orderPrefix', e.target.value)} /></div>
-                <div><Label>Default Status</Label><Input value={settings.orders.defaultStatus} onChange={(e) => update('orders', 'defaultStatus', e.target.value)} /></div>
-                <div className="flex items-center justify-between"><Label>Auto-generate numbers</Label><Switch checked={settings.orders.autoNumber} onCheckedChange={(v) => update('orders', 'autoNumber', v)} /></div>
-                <div className="flex items-center justify-between"><Label>Require delivery date</Label><Switch checked={settings.orders.requireDeliveryDate} onCheckedChange={(v) => update('orders', 'requireDeliveryDate', v)} /></div>
-              </CardContent>
-            </Card>
-            <Card><CardHeader><CardTitle className="flex items-center gap-2"><Users className="h-5 w-5" />Customers</CardTitle></CardHeader>
-              <CardContent className="grid grid-cols-2 gap-4">
-                <div><Label>Code Prefix</Label><Input value={settings.customers.codePrefix} onChange={(e) => update('customers', 'codePrefix', e.target.value)} /></div>
-                <div><Label>Credit Limit</Label><Input type="number" value={settings.customers.creditLimit} onChange={(e) => update('customers', 'creditLimit', parseFloat(e.target.value) || 0)} /></div>
-                <div className="flex items-center justify-between"><Label>Auto codes</Label><Switch checked={settings.customers.autoCode} onCheckedChange={(v) => update('customers', 'autoCode', v)} /></div>
-                <div className="flex items-center justify-between"><Label>Phone required</Label><Switch checked={settings.customers.requirePhone} onCheckedChange={(v) => update('customers', 'requirePhone', v)} /></div>
-              </CardContent>
-            </Card>
             <Card><CardHeader><CardTitle className="flex items-center gap-2"><Kanban className="h-5 w-5" />CRM Pipeline Stages</CardTitle></CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-xs text-gray-500">These stages appear as columns on the CRM board. Use short keys (e.g. lead, won).</p>
@@ -669,7 +650,7 @@ const Settings = () => {
                     variant="outline"
                     onClick={() => update('crm', 'stages', [
                       ...(settings.crm.stages || []),
-                      { key: `stage_${(settings.crm.stages || []).length + 1}`, label: 'New stage', color: '#6B7280' },
+                      { key: `stage_${Date.now()}`, label: 'New stage', color: '#6B7280' },
                     ])}
                   >
                     <Plus className="h-4 w-4 mr-1" />Add stage
@@ -687,9 +668,8 @@ const Settings = () => {
             </Card>
             <Card><CardHeader><CardTitle className="flex items-center gap-2"><Package className="h-5 w-5" />Products</CardTitle></CardHeader>
               <CardContent className="space-y-4">
-                <div><Label>Default Unit</Label><Input value={settings.products.defaultUnit} onChange={(e) => update('products', 'defaultUnit', e.target.value)} /></div>
-                <div className="flex items-center justify-between"><Label>Track stock</Label><Switch checked={settings.products.trackStock} onCheckedChange={(v) => update('products', 'trackStock', v)} /></div>
-                <div className="flex items-center justify-between"><Label>Allow negative stock</Label><Switch checked={settings.products.allowNegativeStock} onCheckedChange={(v) => update('products', 'allowNegativeStock', v)} /></div>
+                <div className="flex items-center justify-between"><Label>Track stock</Label><Switch checked={settings.inventory.trackStock} onCheckedChange={(v) => { update('products', 'trackStock', v); update('inventory', 'trackStock', v); }} /></div>
+                <div className="flex items-center justify-between"><Label>Allow negative stock</Label><Switch checked={settings.inventory.allowNegativeStock} onCheckedChange={(v) => { update('products', 'allowNegativeStock', v); update('inventory', 'allowNegativeStock', v); }} /></div>
                 <p className="text-xs text-slate-500">
                   Full category / material lists live in{' '}
                   <a className="underline" href="/warehouse/inventory/settings">Inventory settings</a>
@@ -701,34 +681,6 @@ const Settings = () => {
                   value={settings.inventory?.inventoryMode}
                   onChange={(inventoryMode) => update('inventory', 'inventoryMode', inventoryMode)}
                 />
-                <div>
-                  <Label>Categories</Label>
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    {settings.products.categories.map((c, i) => (
-                      <Badge key={c} variant="outline" className="gap-1 pr-1">{c}
-                        <button onClick={() => update('products', 'categories', settings.products.categories.filter((_, x) => x !== i))} className="hover:bg-red-100 rounded p-0.5"><X className="h-3 w-3" /></button>
-                      </Badge>
-                    ))}
-                  </div>
-                  <div className="flex gap-2 mt-2">
-                    <Input placeholder="Add category..." value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
-                    <Button size="sm" onClick={() => { if (newCategory) { update('products', 'categories', [...settings.products.categories, newCategory]); setNewCategory(''); } }}><Plus className="h-4 w-4" /></Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card><CardHeader><CardTitle className="flex items-center gap-2"><UserCog className="h-5 w-5" />Designers & Employees</CardTitle></CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-center justify-between"><Label>Auto-assign designers</Label><Switch checked={settings.designers.assignAuto} onCheckedChange={(v) => update('designers', 'assignAuto', v)} /></div>
-                <div className="flex items-center justify-between"><Label>Track hours</Label><Switch checked={settings.designers.trackHours} onCheckedChange={(v) => update('designers', 'trackHours', v)} /></div>
-                <div className="flex items-center justify-between"><Label>Show workload</Label><Switch checked={settings.designers.showWorkload} onCheckedChange={(v) => update('designers', 'showWorkload', v)} /></div>
-                <div className="flex items-center justify-between"><Label>Attendance tracking</Label><Switch checked={settings.employees.attendanceEnabled} onCheckedChange={(v) => update('employees', 'attendanceEnabled', v)} /></div>
-                <div><Label>Salary Period</Label>
-                  <Select value={settings.employees.salaryPeriod} onValueChange={(v) => update('employees', 'salaryPeriod', v)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectItem value="daily">Daily</SelectItem><SelectItem value="weekly">Weekly</SelectItem><SelectItem value="monthly">Monthly</SelectItem></SelectContent>
-                  </Select>
-                </div>
               </CardContent>
             </Card>
             <Card><CardHeader><CardTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5" />Payment Methods</CardTitle></CardHeader>
@@ -940,7 +892,7 @@ const Settings = () => {
                           );
                         })}
                         {!sheetUsers.length && (
-                          <tr><td colSpan={6} className="p-4 text-center text-gray-500">No users loaded — check GAS /users endpoint</td></tr>
+                          <tr><td colSpan={6} className="p-4 text-center text-gray-500">No users loaded — press Refresh</td></tr>
                         )}
                       </tbody>
                     </table>
@@ -965,15 +917,6 @@ const Settings = () => {
                     <Button onClick={() => { if (newRole) { update('users', 'roles', [...settings.users.roles, newRole]); setNewRole(''); } }}><Plus className="h-4 w-4" /></Button>
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div><Label>Password Policy</Label>
-                    <Select value={settings.users.passwordPolicy} onValueChange={(v) => update('users', 'passwordPolicy', v)}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent><SelectItem value="basic">Basic</SelectItem><SelectItem value="strong">Strong</SelectItem><SelectItem value="complex">Complex</SelectItem></SelectContent>
-                    </Select>
-                  </div>
-                  <div><Label>Session Timeout (min)</Label><Input type="number" value={settings.users.sessionTimeout} onChange={(e) => update('users', 'sessionTimeout', parseInt(e.target.value) || 60)} /></div>
-                </div>
               </CardContent>
             </Card>
           </div>
@@ -990,18 +933,10 @@ const Settings = () => {
               <CardTitle className="flex items-center gap-2"><Bell className="h-5 w-5" />Channels</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              <p className="text-xs text-gray-500">
-                Emails about order stages are set above. The invoice, payment and reminder emails below are not connected yet.
-              </p>
+              <p className="text-xs text-gray-500">Emails about order stages are set above.</p>
               {[
                 { k: 'whatsappEnabled', l: 'WhatsApp notifications (opens Desktop / Mobile app)' },
                 { k: 'autoOpenWhatsApp', l: 'Auto-open WhatsApp on order create / status change' },
-                { k: 'emailInvoice', l: 'Email when invoice generated' },
-                { k: 'emailPayment', l: 'Email on payment (Cash In / Cash Out)' },
-                { k: 'dailyRemindersEnabled', l: 'Daily morning reminders (automatic)' },
-                { k: 'emailPaymentReminder', l: 'Morning payment reminder emails' },
-                { k: 'emailOrderStatusReminder', l: 'Morning order status reminder emails' },
-                { k: 'smsEnabled', l: 'SMS notifications (future — reserved)' },
               ].map((o) => (
                 <div key={o.k} className="flex items-center justify-between gap-4">
                   <Label className="text-sm">{o.l}</Label>
@@ -1016,75 +951,11 @@ const Settings = () => {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2"><Bell className="h-5 w-5" />Daily morning reminders</CardTitle>
+              <CardTitle className="flex items-center gap-2"><Bell className="h-5 w-5" />Payment reminders</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <p className="text-xs text-gray-600">
-                Every morning (Pakistan time), the system emails customers about unpaid invoices and active order updates.
-                WhatsApp reminders need a tap so the chat can open — use the button below, or Invoices → Reminder / Receivables.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-md">
-                <div>
-                  <Label className="text-xs">Reminder hour (24h, Asia/Karachi)</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    max={23}
-                    value={settings.notifications.dailyReminderHour ?? 9}
-                    onChange={(e) => update('notifications', 'dailyReminderHour', parseInt(e.target.value, 10) || 9)}
-                  />
-                </div>
-                <div className="text-xs text-gray-500 self-end pb-2">
-                  {reminderStatus?.triggerInstalled
-                    ? `Scheduled daily at ${reminderStatus.scheduledHour ?? 9}:00`
-                    : 'Trigger not installed yet'}
-                  {reminderStatus?.lastRun ? (
-                    <p className="mt-1">Last run: {new Date(reminderStatus.lastRun).toLocaleString()}</p>
-                  ) : null}
-                </div>
-              </div>
+              <p className="text-xs text-gray-600">Opens the list of unpaid balances, with a WhatsApp message for each customer.</p>
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={reminderBusy}
-                  onClick={async () => {
-                    setReminderBusy(true);
-                    try {
-                      await notificationsAPI.installReminderTrigger();
-                      toast.success('Daily 9 AM reminder trigger installed in Apps Script');
-                      loadReminderStatus();
-                    } catch (err) {
-                      toast.error(err?.response?.data?.message || 'Failed to install trigger — redeploy Code.gs first');
-                    } finally {
-                      setReminderBusy(false);
-                    }
-                  }}
-                >
-                  Enable daily schedule
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={reminderBusy}
-                  onClick={async () => {
-                    setReminderBusy(true);
-                    try {
-                      const res = await notificationsAPI.runDailyReminders();
-                      const data = res.data || res;
-                      const pay = data.report?.paymentReminders?.length || 0;
-                      const ord = data.report?.orderReminders?.length || 0;
-                      toast.success(`Morning reminders ran — ${pay} payment, ${ord} order emails attempted`);
-                      loadReminderStatus();
-                    } catch (err) {
-                      toast.error(err?.response?.data?.message || 'Failed to run reminders');
-                    } finally {
-                      setReminderBusy(false);
-                    }
-                  }}
-                >
-                  Run reminders now
-                </Button>
                 <Button
                   type="button"
                   className="text-white bg-green-600 hover:bg-green-700"
@@ -1179,24 +1050,7 @@ const Settings = () => {
         </TabsContent>
 
         <TabsContent value="system">
-          <Card><CardHeader><CardTitle className="flex items-center gap-2"><Database className="h-5 w-5" />System Preferences</CardTitle></CardHeader>
-            <CardContent className="grid grid-cols-2 gap-4">
-              <div><Label>Currency</Label><Input value={settings.system.currency} onChange={(e) => update('system', 'currency', e.target.value)} /></div>
-              <div><Label>Date Format</Label>
-                <Select value={settings.system.dateFormat} onValueChange={(v) => update('system', 'dateFormat', v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="DD MMM YYYY">DD MMM YYYY</SelectItem><SelectItem value="DD/MM/YYYY">DD/MM/YYYY</SelectItem><SelectItem value="MM/DD/YYYY">MM/DD/YYYY</SelectItem><SelectItem value="YYYY-MM-DD">YYYY-MM-DD</SelectItem></SelectContent>
-                </Select>
-              </div>
-              <div className="col-span-2 flex items-center justify-between"><Label>Auto Backup</Label><Switch checked={settings.system.backupEnabled} onCheckedChange={(v) => update('system', 'backupEnabled', v)} /></div>
-              <div><Label>Backup Frequency</Label>
-                <Select value={settings.system.backupFrequency} onValueChange={(v) => update('system', 'backupFrequency', v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="hourly">Hourly</SelectItem><SelectItem value="daily">Daily</SelectItem><SelectItem value="weekly">Weekly</SelectItem></SelectContent>
-                </Select>
-              </div>
-            </CardContent>
-          </Card>
+          <BackupCard />
         </TabsContent>
 
         <TabsContent value="guidebook">

@@ -6,6 +6,8 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { ordersAPI, posRegisterAPI, settingsAPI } from '@/services/api';
 import { formatCurrency, formatDate } from '@/utils/helpers';
+import { isCancelledOrderStatus } from '@/utils/constants';
+import { escapeHtml } from '@/utils/priceTags';
 import { useBrand } from '@/context/BrandContext';
 import { mergePosSettings } from '@/utils/moduleSettings';
 import { printPosSlip, printRegisterSlip, saleFromPosOrder } from '@/utils/posSlip';
@@ -68,9 +70,10 @@ const POSStatement = () => {
   }, [orders, from, to]);
 
   const totals = useMemo(() => {
-    const sales = filtered.reduce((s, o) => s + orderAmount(o), 0);
-    const paid = filtered.reduce((s, o) => s + Number(o.advancePayment ?? orderAmount(o)), 0);
-    return { count: filtered.length, sales, paid };
+    const counted = filtered.filter((o) => !isCancelledOrderStatus(o.status));
+    const sales = counted.reduce((s, o) => s + orderAmount(o), 0);
+    const paid = counted.reduce((s, o) => s + Number(o.advancePayment ?? orderAmount(o)), 0);
+    return { count: counted.length, sales, paid };
   }, [filtered]);
 
   const exportCsv = () => {
@@ -99,12 +102,12 @@ const POSStatement = () => {
   const printStatement = () => {
     const rows = filtered.map((o) => `
       <tr>
-        <td>${o.orderId || o.id || ''}</td>
+        <td>${escapeHtml(o.orderId || o.id || '')}${isCancelledOrderStatus(o.status) ? '<br>Cancelled, not counted' : ''}</td>
         <td>${formatDate(o.date)}</td>
-        <td>${parsePosCashier(o) || '—'}</td>
-        <td>${o.customerName || 'Walk-in'}</td>
-        <td>${posItemSummary(o)}</td>
-        <td>${parsePosMethod(o)}</td>
+        <td>${escapeHtml(parsePosCashier(o) || '—')}</td>
+        <td>${escapeHtml(o.customerName || 'Walk-in')}</td>
+        <td>${escapeHtml(posItemSummary(o))}</td>
+        <td>${escapeHtml(parsePosMethod(o))}</td>
         <td style="text-align:right">${formatCurrency(orderAmount(o))}</td>
       </tr>`).join('');
     const html = `<!DOCTYPE html><html><head><title>${buildDocumentFilename('POS Statement', [formatDateRangeForFilename(from, to) || 'All dates'])}</title>
@@ -118,13 +121,13 @@ const POSStatement = () => {
         .totals{margin-top:16px;font-weight:700}
         @media print{button{display:none}}
       </style></head><body>
-      <h1>${company?.name || 'AMZ Prints'} — POS Statement</h1>
+      <h1>${escapeHtml(company?.name || 'AMZ Prints')} — POS Statement</h1>
       <div class="meta">Period: ${from || 'All'} → ${to || 'All'} · Printed ${new Date().toLocaleString()}</div>
       <table>
         <thead><tr><th>POS #</th><th>Date</th><th>Cashier</th><th>Customer</th><th>Items</th><th>Method</th><th>Total</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="7">No POS sales</td></tr>'}</tbody>
       </table>
-      <div class="totals">Transactions: ${filtered.length} · Total: ${formatCurrency(totals.sales)}</div>
+      <div class="totals">Transactions: ${totals.count} · Total: ${formatCurrency(totals.sales)}</div>
       <script>window.onload=function(){window.print()}</script>
       </body></html>`;
     const w = window.open('', '_blank', 'width=900,height=700');
@@ -305,7 +308,7 @@ const POSStatement = () => {
                   <tr><td colSpan={8} className="p-8 text-center text-gray-400">No POS transactions in this period</td></tr>
                 ) : filtered.map((o) => (
                   <tr key={o.id || o.orderId} className="border-b last:border-0 hover:bg-amber-50/50">
-                    <td className="p-3 font-bold text-slate-800">{o.orderId || o.id}</td>
+                    <td className="p-3 font-bold text-slate-800">{o.orderId || o.id}{isCancelledOrderStatus(o.status) && <div className="text-[11px] font-medium text-rose-600">Cancelled, not counted</div>}</td>
                     <td className="p-3 whitespace-nowrap">
                       <div>{formatDate(o.date)}</div>
                       {o.createdAt ? (

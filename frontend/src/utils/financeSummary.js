@@ -1,4 +1,5 @@
 import { dateKey } from './dashboardFromLists.js';
+import { livePurchases, purchaseTotal, withoutBillPayments } from './spending.js';
 import { todayKey } from './today.js';
 
 export function financeDateRanges(now = new Date()) {
@@ -80,10 +81,14 @@ export function buildFinanceSummary({ orders, invoices, expenses, purchases }, {
       include('receivable', fromOrder(order, outstanding(order.balanceAmount, total, order.advancePayment)));
     }
   }
-  for (const expense of expenses) {
+  for (const expense of withoutBillPayments(expenses, purchases)) {
     if (/^(false|0|no|pending|rejected)$/i.test(String(expense.approved ?? expense.status ?? ''))) continue;
     include('expenses', occurrence(expense, cents(expense.amount), expense.category || expense.description || 'Expense',
       '/accounts/expenses', 'accounts'));
+  }
+  for (const purchase of livePurchases(purchases)) {
+    include('expenses', occurrence(purchase, cents(purchaseTotal(purchase)),
+      `Purchase ${purchase.poNumber || purchase.purchaseNo || purchase.id}`, '/purchases', 'purchases', purchase.date || purchase.purchaseDate));
   }
   for (const purchase of purchases) {
     if (cancelled(purchase) || /fully\s*paid|^paid$/i.test(String(purchase.status || ''))) continue;

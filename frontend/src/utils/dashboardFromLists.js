@@ -1,4 +1,5 @@
 import { cashTotals } from './paymentRows.js';
+import { livePurchases, purchaseSpending, purchaseTotal, withoutBillPayments } from './spending.js';
 import { todayKey } from './today.js';
 
 function num(v) {
@@ -131,13 +132,14 @@ export function buildDashboardFromLists({
   const quotations = orders.filter((o) => isQuotation(o) && inDateRange(o.date, from, to));
   const realOrders = orders.filter((o) => !isQuotation(o) && inDateRange(o.date, from, to) && !isCancelled(o.status));
   const allDatedOrders = orders.filter((o) => !isQuotation(o) && inDateRange(o.date, from, to));
-  const expenseRows = expenses.filter((e) => inDateRange(e.date, from, to) && expenseApproved(e));
+  const expenseList = withoutBillPayments(expenses, purchases);
+  const expenseRows = expenseList.filter((e) => inDateRange(e.date, from, to) && expenseApproved(e));
   const purchaseRows = purchases.filter((p) => inDateRange(p.date || p.purchaseDate || p.purchase_date, from, to));
   const invoiceRows = invoices.filter((inv) => inDateRange(inv.date, from, to) && !isCancelled(inv.status));
   const paymentRows = payments.filter((p) => inDateRange(p.date, from, to));
 
   const revenue = realOrders.reduce((s, o) => s + orderTotal(o), 0);
-  const expenseSum = expenseRows.reduce((s, e) => s + num(e.amount), 0);
+  const expenseSum = expenseRows.reduce((s, e) => s + num(e.amount), 0) + purchaseSpending(purchaseRows);
   const payables = purchaseRows.reduce((s, p) => s + purchaseOutstanding(p), 0);
 
   const statusMap = {};
@@ -205,6 +207,10 @@ export function buildDashboardFromLists({
     const key = dateKey(e.date).slice(0, 7);
     if (!index[key]) return;
     index[key].expenses += num(e.amount);
+  });
+  livePurchases(purchaseRows).forEach((p) => {
+    const key = dateKey(p.date || p.purchaseDate).slice(0, 7);
+    if (index[key]) index[key].expenses += purchaseTotal(p);
   });
 
   return {

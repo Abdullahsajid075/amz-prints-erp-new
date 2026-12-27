@@ -211,6 +211,12 @@ const CustomerCRM = () => {
     ? (stages.find((s) => s.key === normalizeStageKey(activeCustomer.stage))?.color || accent)
     : accent;
 
+  /** The column a customer is shown in: their stage, or the first column if that stage was removed. */
+  const stageOf = ({ id }) => {
+    const key = findStageOf(id);
+    return stages.some((s) => s.key === key) ? key : stages[0]?.key;
+  };
+
   const findStageOf = (customerId) => {
     const c = customers.find((x) => x.id === customerId);
     return c ? normalizeStageKey(c.stage) : null;
@@ -486,12 +492,18 @@ const CustomerCRM = () => {
               <div className="rounded-lg border bg-gray-50 p-3 text-sm space-y-1">
                 {selected.phone && <p className="flex items-center gap-2 text-gray-700"><Phone className="h-3.5 w-3.5" />{selected.phone}</p>}
                 {selected.email && <p className="flex items-center gap-2 text-gray-600"><Mail className="h-3.5 w-3.5" />{selected.email}</p>}
-                <p className="text-xs text-gray-500 mt-1">
-                  Stage:{' '}
-                  <span className="font-semibold">
-                    {stages.find((s) => s.key === normalizeStageKey(selected.stage))?.label || selected.stage || 'Lead'}
-                  </span>
-                </p>
+                <div className="flex items-center gap-2 pt-1">
+                  <Label htmlFor="crm-stage" className="text-xs text-gray-600">Stage</Label>
+                  <select
+                    id="crm-stage"
+                    className="h-9 min-w-0 flex-1 rounded-md border border-input bg-white px-2 text-sm font-semibold"
+                    value={stageOf(selected)}
+                    onChange={(e) => moveCustomer(selected.id, e.target.value)}
+                    data-testid="crm-stage-select"
+                  >
+                    {stages.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                  </select>
+                </div>
                 {selected.notes && (
                   <p className="text-xs text-gray-500 pt-1 border-t mt-2">Profile note: {selected.notes}</p>
                 )}

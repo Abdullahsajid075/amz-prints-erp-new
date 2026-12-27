@@ -6,7 +6,7 @@ import { catalogFieldsForOrderLine } from './productImage.js';
 
 export { productBarcodeCode };
 
-function escapeHtml(value) {
+export function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

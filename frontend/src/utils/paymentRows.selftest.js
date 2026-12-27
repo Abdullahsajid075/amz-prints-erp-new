@@ -14,6 +14,8 @@ const rows = [
 assert.deepEqual(cashTotals(rows), { cashIn: 2000, cashOut: 175 });
 assert.deepEqual(rows.filter(isSpending).map((row) => row.id), ['pay_5', 'vpay_6']);
 const cancelled = cancelledPaymentIds(rows);
-assert.deepEqual(rows.map((row) => paymentAction(row, cancelled)), ['cancelled', 'none', 'cancel', 'none', 'cancel', 'edit', 'none']);
+assert.deepEqual(rows.map((row) => paymentAction(row, cancelled)), ['cancelled', 'none', 'cancel', 'none', 'cancel', 'edit', 'cancel']);
+
+assert.equal(paymentAction({ id: 'pay_po_7', type: 'outflow', category: 'Vendor Payment' }), 'cancel');
 
 console.log('paymentRows ok');

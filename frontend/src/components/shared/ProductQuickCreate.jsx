@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import NoProfitNote from '@/components/shared/NoProfitNote';
 import { productsAPI, settingsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { mergeInventorySettings } from '@/utils/moduleSettings';
@@ -13,7 +14,8 @@ const empty = {
   name: '',
   category: '',
   material: '',
-  basePrice: 0,
+  costPrice: '',
+  basePrice: '',
   stock: 0,
   description: '',
   productType: 'Product',
@@ -48,6 +50,10 @@ export default function ProductQuickCreate({
       toast.error('Product name is required');
       return;
     }
+    if (!(Number(form.basePrice) > 0)) {
+      toast.error('Enter the sale price: what the customer pays');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -57,6 +63,7 @@ export default function ProductQuickCreate({
         material: form.material || '',
         basePrice: Number(form.basePrice) || 0,
         rate: Number(form.basePrice) || 0,
+        ...(Number(form.costPrice) > 0 ? { costPrice: Number(form.costPrice) } : {}),
         stock: 0,
         trackInventory: form.productType !== 'Service',
         description: form.description || '',
@@ -89,16 +96,12 @@ export default function ProductQuickCreate({
             <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className="col-span-2">
               <Label>Type</Label>
               <select className="mt-1 h-10 w-full rounded-md border px-3 text-sm" value={form.productType} onChange={(e) => setForm({ ...form, productType: e.target.value })}>
                 <option value="Product">Product</option>
                 <option value="Service">Service</option>
               </select>
-            </div>
-            <div>
-              <Label>Price (Rs)</Label>
-              <Input type="number" min="0" value={form.basePrice} onChange={(e) => setForm({ ...form, basePrice: e.target.value })} />
             </div>
             <div>
               <Label>Category</Label>
@@ -114,6 +117,17 @@ export default function ProductQuickCreate({
                 {options.materials.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
+            <div>
+              <Label htmlFor="quick-cost">{form.productType === 'Service' ? 'Your cost (Rs)' : 'Purchase price (Rs)'}</Label>
+              <Input id="quick-cost" type="number" min="0" step="0.01" value={form.costPrice} onChange={(e) => setForm({ ...form, costPrice: e.target.value })} data-testid="quick-product-cost" />
+              <p className="mt-1 text-[11px] text-slate-600">What you buy it for. Never billed.</p>
+            </div>
+            <div>
+              <Label htmlFor="quick-sale">Sale price (Rs) *</Label>
+              <Input id="quick-sale" type="number" min="0" step="0.01" value={form.basePrice} onChange={(e) => setForm({ ...form, basePrice: e.target.value })} data-testid="quick-product-sale" />
+              <p className="mt-1 text-[11px] text-slate-600">What the customer pays.</p>
+            </div>
+            <NoProfitNote product={form} rate={form.basePrice} className="col-span-2" />
             {form.productType !== 'Service' ? (
               <div className="col-span-2 rounded-md border border-dashed bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
                 On-hand starts at 0. Quantity increases when a purchase is received.

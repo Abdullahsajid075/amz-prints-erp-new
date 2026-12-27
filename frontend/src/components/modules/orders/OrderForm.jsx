@@ -273,7 +273,8 @@ const OrderForm = () => {
       toast.error('Missing order id — refresh and try again (will not create duplicate)');
       return;
     }
-    if (/^delivered$/i.test(String(formData.status || '')) && !linkedInvoiceId) {
+    // A counter sale was handed over when it was made.
+    if (!posSale && /^delivered$/i.test(String(formData.status || '')) && !linkedInvoiceId) {
       toast.error('Invoice Required: Please generate the invoice before delivering this order.');
       return;
     }

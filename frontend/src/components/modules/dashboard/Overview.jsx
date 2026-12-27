@@ -14,6 +14,7 @@ import { tokenStorage } from '@/services/tokenStorage';
 import { financeDateRanges } from '@/utils/financeSummary';
 import { hasFullAccess } from '@/utils/permissions';
 import FinanceSummary from '@/components/shared/FinanceSummary';
+import BackupWarning from '@/components/modules/dashboard/BackupWarning';
 import OrderStageBars from '@/components/modules/dashboard/OrderStageBars';
 import InventoryModeTag from '@/components/modules/dashboard/InventoryModeTag';
 import { orderStageBars } from '@/utils/orderStageBars';
@@ -332,6 +333,8 @@ const Overview = () => {
           <FinanceSummary dark period={monthly ? 'month' : 'week'} />
         </div>
       </div>
+
+      {monthly && <BackupWarning />}
 
       {taskSummary && (
         <button

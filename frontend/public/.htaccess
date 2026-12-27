@@ -2,10 +2,20 @@
 <IfModule mod_rewrite.c>
   RewriteEngine On
   RewriteBase /
+  # AI agents that ask for Markdown get the short text version of the homepage
+  RewriteCond %{HTTP_ACCEPT} text/markdown [NC]
+  RewriteCond %{HTTP_ACCEPT} !text/html [NC]
+  RewriteRule ^$ /index.md [L]
+  RewriteRule ^llms\.txt$ /index.md [L]
+  # The first part of every route in src/App.jsx
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule . /index.html [L]
+  RewriteRule ^(login|invoice|po|payment-details|portal|track|verify|dashboard|overview|quotations|tokens|orders|customers|crm|broadcasts|announcements|warehouse|products|purchases|inventory|production|designers|hr|employees|tasks|acknowledgments|acknowledgements|pos|calculator|accounts|payments|expenses|vendors|invoices|reports|settings)(/|$) /index.html [L]
 </IfModule>
+
+# Any other address answers 404 but still opens the app, so a route missing above keeps working
+ErrorDocument 404 /index.html
+AddType "text/markdown; charset=utf-8" .md
 
 # Cache static assets
 <IfModule mod_headers.c>
@@ -13,7 +23,12 @@
     Header set Cache-Control "public, max-age=31536000, immutable"
   </FilesMatch>
   # Always ask for the newest page, so an app left on the home screen gets each release
-  <FilesMatch "\.(html|json)$">
+  <FilesMatch "\.(html|json|md|txt|xml)$">
     Header set Cache-Control "no-cache"
+  </FilesMatch>
+  <FilesMatch "^index\.(html|md)$">
+    Header append Vary Accept
+    # No inner quotes: Hostinger's server would send the backslashes too
+    Header set Link "</llms.txt>; rel=describedby"
   </FilesMatch>
 </IfModule>

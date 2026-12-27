@@ -1,4 +1,4 @@
-import { gasRequest, withToken } from './gasClient';
+import { downloadFile, gasRequest, withToken } from './gasClient';
 import { tokenStorage } from './tokenStorage';
 import { tasksAPI, broadcastsAPI } from './opsFallback';
 import { appendOrderToInvoicePayload } from '@/utils/invoiceOrders';
@@ -96,6 +96,8 @@ export const productsAPI = {
   create: (data) => gasRequest('POST', '/products', withToken({ data })),
   update: (id, data) => gasRequest('PUT', `/products/${id}`, withToken({ data })),
   delete: (id) => gasRequest('DELETE', `/products/${id}`, withToken()),
+  /** Purchase prices from received purchases, only for products that have none. */
+  fillPurchasePrices: () => gasRequest('POST', '/products/fill-purchase-prices', withToken({ data: {} })),
   publishWebsite: () => gasRequest('POST', '/products/publish-website', withToken({ data: {} })),
 };
 
@@ -147,6 +149,7 @@ export const invoicesAPI = {
   update: (id, data) => gasRequest('PUT', `/invoices/${id}`, withToken({ data })),
   pay: (id, data) => gasRequest('POST', `/invoices/${id}/payment`, withToken({ data })),
   correctPaid: (id, data) => syncing('orders')(gasRequest('POST', `/invoices/${id}/correct-paid`, withToken({ data }))),
+  cancel: (id) => syncing('orders')(gasRequest('POST', `/invoices/${id}/cancel`, withToken())),
   deleteChecked: (id, adminPassword) => syncing('orders')(gasRequest('POST', `/invoices/${id}/delete-checked`, withToken({ data: { adminPassword } }))),
   addOrder: async (id, data = {}) => {
     try {
@@ -175,6 +178,12 @@ export const expensesAPI = {
 export const settingsAPI = {
   get: () => gasRequest('GET', '/settings', withToken()),
   update: (data) => gasRequest('PUT', '/settings', withToken({ data })),
+};
+
+export const backupsAPI = {
+  get: () => gasRequest('GET', '/backups', withToken()),
+  run: () => gasRequest('POST', '/backups', withToken({ data: {} })),
+  download: (name) => downloadFile('/backups/file', name),
 };
 
 export const posRegisterAPI = {
