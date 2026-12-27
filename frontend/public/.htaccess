@@ -28,6 +28,7 @@ AddType "text/markdown; charset=utf-8" .md
   </FilesMatch>
   <FilesMatch "^index\.(html|md)$">
     Header append Vary Accept
-    Header set Link "</llms.txt>; rel=\"describedby\"; type=\"text/markdown\""
+    # No inner quotes: Hostinger's server would send the backslashes too
+    Header set Link "</llms.txt>; rel=describedby"
   </FilesMatch>
 </IfModule>
