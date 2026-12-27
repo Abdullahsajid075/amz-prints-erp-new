@@ -16,7 +16,8 @@ import LineItemsEditor from '@/components/modules/orders/LineItemsEditor';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { formatCurrency } from '@/utils/helpers';
 import { documentFileName, printWithDocumentTitle } from '@/utils/printHelpers';
-import { emptyProduct, lineAmount, lineForSave, linesFromSaved, linesProblem, linesTotal } from '@/utils/orderLines';
+import BillDiscount from '@/components/modules/orders/BillDiscount';
+import { emptyProduct, lineAmount, lineForSave, lineRate, linesFromSaved, linesProblem, linesTotal } from '@/utils/orderLines';
 import { makeOrderFromQuotation } from '@/utils/quotationOrder';
 import { useBrand } from '@/context/BrandContext';
 import { useAuth } from '@/context/AuthContext';
@@ -313,7 +314,7 @@ const QuotationForm = ({ printMode = false }) => {
                     )}
                   </td>
                   <td className="p-3 text-right">{p.quantity}</td>
-                  <td className="p-3 text-right">{formatCurrency(p.rate)}</td>
+                  <td className="p-3 text-right">{formatCurrency(lineRate(p))}</td>
                   <td className="p-3 text-right font-semibold">{formatCurrency(lineAmount(p))}</td>
                 </tr>
               ))}
@@ -467,6 +468,7 @@ const QuotationForm = ({ printMode = false }) => {
               kind="quotation"
             />
 
+            <BillDiscount lines={form.products} onLines={(update) => setForm((prev) => ({ ...prev, products: update(prev.products) }))} />
             <div className="rounded-xl p-3 flex items-center justify-between" style={{ backgroundColor: '#FFF6ED' }}>
               <span className="text-sm font-medium text-gray-600">Quotation total</span>
               <span className="text-xl font-bold" style={{ color: accent }}>{formatCurrency(total)}</span>

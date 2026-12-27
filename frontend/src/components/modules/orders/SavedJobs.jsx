@@ -32,7 +32,9 @@ function useTemplates(open) {
 }
 
 /** Button and list to fill a print job from a saved one. */
-export function UseSavedJob({ onUse, testId }) {
+export function UseSavedJob({ quantity, onUse, testId }) {
+  const quantityId = useId();
+  const [pieces, setPieces] = useState('');
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [deleting, setDeleting] = useState('');
@@ -54,15 +56,21 @@ export function UseSavedJob({ onUse, testId }) {
 
   return (
     <>
-      <Button type="button" size="sm" variant="outline" className="h-9 max-md:h-11 border-orange-300 text-[#a73206] hover:bg-orange-50 hover:text-[#a73206]" onClick={() => { setSearch(''); setOpen(true); }} data-testid={`${testId}-use-saved`}>
+      <Button type="button" size="sm" variant="outline" className="h-9 max-md:h-11 border-orange-300 text-[#a73206] hover:bg-orange-50 hover:text-[#a73206]" onClick={() => { setSearch(''); setPieces(quantity || ''); setOpen(true); }} data-testid={`${testId}-use-saved`}>
         <Bookmark className="mr-1.5 h-4 w-4" />Use a saved job
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Saved jobs</DialogTitle>
-            <DialogDescription>Choose one, then type the quantity. Products, services and rates fill in for it.</DialogDescription>
+            <DialogDescription>Write how many you need this time, then choose the job. Its products and services fill in for that quantity.</DialogDescription>
           </DialogHeader>
+          {list?.length > 0 && (
+            <div className="flex items-center justify-between gap-3 rounded-lg bg-[#FFF6ED] px-3 py-2">
+              <Label htmlFor={quantityId}>Quantity for this order</Label>
+              <Input id={quantityId} className="w-32 bg-white text-right" type="number" min="0" step="any" value={pieces} onChange={(e) => setPieces(e.target.value)} placeholder="As saved" data-testid="saved-job-quantity" />
+            </div>
+          )}
           {list?.length > 0 && <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search a saved job" aria-label="Search a saved job" data-testid="saved-job-search" />}
           {!list && !failed && <p className="py-4 text-center text-sm text-gray-600">Loading…</p>}
           {failed && <p className="py-4 text-center text-sm text-red-700">The saved jobs did not load. Close this and try again.</p>}
@@ -75,9 +83,9 @@ export function UseSavedJob({ onUse, testId }) {
             <ul className="max-h-[50vh] divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200">
               {shown.map((t) => (
                 <li key={t.id} className="flex items-center">
-                  <button type="button" className="min-w-0 flex-1 px-3 py-2.5 text-left hover:bg-orange-50" onClick={() => { onUse(t); setOpen(false); }} data-testid={`saved-job-${t.id}`}>
+                  <button type="button" className="min-w-0 flex-1 px-3 py-2.5 text-left hover:bg-orange-50" onClick={() => { onUse(t, pieces); setOpen(false); }} data-testid={`saved-job-${t.id}`}>
                     <span className="block font-semibold text-gray-900">{t.name}</span>
-                    <span className="block text-xs text-gray-600">{[t.size, [...t.materials, ...t.services].map((row) => row.name).join(', ')].filter(Boolean).join(' · ')}</span>
+                    <span className="block text-xs text-gray-600">{[`Saved for ${t.quantity}`, t.size, [...t.materials, ...t.services].map((row) => row.name).join(', ')].filter(Boolean).join(' · ')}</span>
                   </button>
                   <Button type="button" size="icon" variant="ghost" className="mr-1 h-10 w-10 shrink-0" aria-label={`Delete ${t.name}`} disabled={deleting === t.id} onClick={() => remove(t)}>
                     <Trash2 className="h-4 w-4 text-red-600" />

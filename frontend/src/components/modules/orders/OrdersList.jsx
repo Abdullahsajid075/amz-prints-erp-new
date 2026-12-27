@@ -1022,6 +1022,7 @@ const OrdersList = () => {
                         <div className="text-right shrink-0 ml-3">
                           <p className="text-sm text-gray-600">{product.quantity} × {formatCurrency(product.rate)}</p>
                           <p className="font-bold" style={{ color: '#c84208' }}>{formatCurrency(product.quantity * product.rate)}</p>
+                          {Number(product.discount) > 0 && <p className="text-xs text-gray-600">after discount {formatCurrency(product.discount)}</p>}
                         </div>
                         {isJobLine(product) && (
                           <JobApproval

@@ -95,6 +95,7 @@ export const productsAPI = {
   getById: (id) => gasRequest('GET', `/products/${id}`, withToken()),
   create: (data) => gasRequest('POST', '/products', withToken({ data })),
   update: (id, data) => gasRequest('PUT', `/products/${id}`, withToken({ data })),
+  updateVariations: (id, optionGroups) => gasRequest('PUT', `/products/${encodeURIComponent(id)}/variations`, withToken({ data: { optionGroups } })),
   delete: (id) => gasRequest('DELETE', `/products/${id}`, withToken()),
   /** Purchase prices from received purchases, only for products that have none. */
   fillPurchasePrices: () => gasRequest('POST', '/products/fill-purchase-prices', withToken({ data: {} })),
