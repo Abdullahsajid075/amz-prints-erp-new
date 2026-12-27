@@ -124,7 +124,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
   const pricing = (product, choiceIds, unit, sheetsPerPack) => {
     const known = setup[product.id];
     const own = priceOf(product, choiceIds);
-    const packCost = known?.packCost || Number(product.costPrice) || 0;
+    const packCost = Number(product.costPrice) || known?.packCost || 0;
     if (unit === 'own') return { rate: own, cost: packCost };
     const perPack = Number(sheetsPerPack) || 0;
     return {

@@ -6,6 +6,8 @@ import {
   ArrowDownToLine, ArrowLeft, ArrowUpFromLine, BookOpen, Calculator, FileText, FileUp, Lock, MoreHorizontal,
   Pause, Printer, Settings, ShoppingCart, Trash2, Unlock, X,
 } from 'lucide-react';
+import { formatCurrency } from '@/utils/helpers';
+import { purchasePrice, sellsWithoutProfit } from '@/utils/productPrices';
 import { toast as baseToast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogTitle, DialogPortal, DialogOverlay } from '@/components/ui/dialog';
@@ -255,7 +257,10 @@ const POS = () => {
     const key = lineKeyOf(line);
     const existing = cartRef.current.find((c) => lineKeyOf(c) === key);
     if (existing ? !setQuantity(existing, existing.quantity + 1) : !stockAllows(line, 1)) return;
-    if (!existing) updateCart([...cartRef.current, { ...line, quantity: 1 }]);
+    if (!existing) {
+      updateCart([...cartRef.current, { ...line, quantity: 1 }]);
+      if (sellsWithoutProfit(product, line.rate)) toast.error(`${line.name} was bought at ${formatCurrency(purchasePrice(product))}. This price gives no profit.`);
+    }
     setActiveKey(key);
     // After a scan the cursor stays in the search box for the next scan.
     if (!mobile && !scanned && !keypad) setFocus({ key, at: Date.now() });

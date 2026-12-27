@@ -74,7 +74,8 @@ export default function ProductForm({ form, onChange, editing, products = [], ca
 
   const sale = Number(form.basePrice) || 0;
   const discount = Number(form.salePrice) || 0;
-  const cost = Number(form.costPrice) || 0;
+  const costQuantity = isService ? 1 : Number(form.costQuantity) || 1;
+  const cost = (Number(form.costPrice) || 0) / costQuantity;
   const starting = priceChoices(basePrice(form), groups, defaultChoices(groups));
   const most = priceChoices(basePrice(form), groups, groups.flatMap((group) => {
     if (group.type === 'check') return group.choices.map((choice) => choice.id);
@@ -131,10 +132,23 @@ export default function ProductForm({ form, onChange, editing, products = [], ca
         )}
       </FormSection>
 
-      <FormSection title="Price" data-testid="price-section">
+      <FormSection title={isService ? 'Your cost' : 'Purchase'} data-testid="purchase-section"
+        hint={isService ? 'What this service costs you, if anything. Customers never see it.' : 'What you buy it for. Customers never see it. It updates by itself when a purchase is received, and the sale price stays as it is.'}>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {!isService && (
+            <div>
+              <Label htmlFor="costQuantity">Quantity bought</Label>
+              <Input id="costQuantity" type="number" min="0.001" step="any" value={form.costQuantity} onChange={set('costQuantity')} data-testid="product-cost-quantity-input" />
+            </div>
+          )}
+          <Money id="costPrice" label={isService ? 'Cost' : 'Price for that quantity'} value={form.costPrice} onChange={set('costPrice')} data-testid="product-cost-input" />
+        </div>
+        {cost > 0 && costQuantity !== 1 && <p className="mt-1 text-sm text-gray-700" data-testid="unit-cost">Purchase price is <b className="tabular-nums">{formatCurrency(cost)}</b>{unit}.</p>}
+      </FormSection>
+
+      <FormSection title="Sale" data-testid="price-section">
         <div className="grid gap-3 sm:grid-cols-3">
-          <Money id="costPrice" label="Purchase price" hint="Your cost. Customers never see it." value={form.costPrice} onChange={set('costPrice')} data-testid="product-cost-input" />
-          <Money id="basePrice" label="Sale price *" hint="The normal price." value={form.basePrice} onChange={(event) => onChange({ basePrice: parseFloat(event.target.value) || 0 })} required data-testid="product-price-input" />
+          <Money id="basePrice" label="Sale price *" hint="What customers normally pay." value={form.basePrice} onChange={(event) => onChange({ basePrice: parseFloat(event.target.value) || 0 })} required data-testid="product-price-input" />
           <Money id="salePrice" label="Discount price" value={form.salePrice} onChange={set('salePrice')} placeholder="None"
             hint={discount > 0 && discount >= sale ? 'This is not less than the sale price.' : 'Leave blank for no discount.'} data-testid="product-sale-price-input" />
         </div>
@@ -153,12 +167,12 @@ export default function ProductForm({ form, onChange, editing, products = [], ca
             </div>
           </div>
         )}
-        {starting > 0 && (
+        {starting > 0 ? (
           <p className="mt-1 rounded-lg bg-stone-50 px-3 py-2 text-sm text-gray-700" data-testid="price-summary">
             Customer pays <b className="tabular-nums">{formatCurrency(starting)}</b>{unit}{groups.length ? ' with the first variation' : ''}{most > starting && <>, up to <b className="tabular-nums">{formatCurrency(most)}</b> with the most expensive choices</>}.
-            {cost > 0 && <> Your profit is <b className={`tabular-nums ${profit < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{formatCurrency(profit)}</b>.</>}
+            {cost > 0 && <> {profit > 0 ? 'Your profit is' : 'It does not cover the purchase price: profit is'} <b className={`tabular-nums ${profit > 0 ? 'text-emerald-700' : 'text-red-700'}`}>{formatCurrency(profit)}</b>.</>}
           </p>
-        )}
+        ) : cost > 0 && <p className="mt-1 text-sm font-medium text-red-700">Enter the sale price too. The purchase price is never used on a bill.</p>}
       </FormSection>
 
       <FormSection title="Variations" data-testid="variations-section"

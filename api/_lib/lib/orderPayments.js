@@ -12,6 +12,7 @@ const { id, today, nowTime, num } = require('./util');
 const { asArray, collectOrderIds, invoiceStatusFromPaid, posReceiptRef, userLabel } = require('./helpers');
 const { isCancelledStatus } = require('./ledger');
 const { readAll } = require('./readAll');
+const { billsOfPayment, returnToBills } = require('./purchasePayments');
 
 const CENT = 0.009;
 const WALK_IN = 'cust_walkin';
@@ -441,7 +442,7 @@ const wasUsedAsCredit = (payment) => /· applied to invoice/.test(String(payment
 /** Linked receipts must be cancelled, not edited or deleted, or the paid amounts drift apart. */
 async function isLinkedPayment(payment) {
   if (SYSTEM_CATEGORIES.includes(payment.category) || wasUsedAsCredit(payment)) return true;
-  if (/outflow|^out$/i.test(String(payment.type || ''))) return false;
+  if (/outflow|^out$/i.test(String(payment.type || ''))) return (await billsOfPayment(payment)).length > 0;
   return !!(await findInvoiceWithPayment(payment));
 }
 
@@ -457,14 +458,17 @@ async function cancelPayment(paymentId, reason, user) {
   const outflow = /outflow|^out$/i.test(String(payment.type || ''));
   if (payment.category === PAYMENT_CANCELLED) throw fail('This entry is itself a cancellation.');
   if (payment.type === 'adjustment') throw fail('This entry used customer credit. No cash was received, so there is nothing to cancel.');
-  if (outflow && payment.category !== CUSTOMER_REFUND) throw fail('Only customer payments can be cancelled here.');
+  const bills = outflow ? await billsOfPayment(payment) : [];
+  if (outflow && payment.category !== CUSTOMER_REFUND && !bills.length) throw fail('This entry is not linked to a bill. Edit or delete it instead.');
 
   const amount = num(payment.amount);
   const invoice = outflow ? null : await findInvoiceWithPayment(payment);
   const stamp = `Cancelled ${today()} ${nowTime()} by ${userLabel(user)}: ${why}`;
   let apply;
 
-  if (outflow) {
+  if (bills.length) {
+    apply = () => returnToBills(bills);
+  } else if (outflow) {
     apply = () => adjustCredit(payment.customer_id, amount);
   } else if (invoice) {
     const history = historyOf(invoice);
@@ -538,6 +542,9 @@ async function cancelPayment(paymentId, reason, user) {
     balance_due: 0,
   };
   delete reversal.created_at;
+  // Only the payment itself lists the bills it was used on.
+  delete reversal.vendor_allocations;
+  delete reversal.vendor_whatsapp;
   const { error: reversalError } = await supabase.from('payments').insert(reversal);
   if (reversalError) {
     if (/duplicate|unique|already exists/i.test(`${reversalError.message} ${reversalError.code}`) || reversalError.code === '23505') {

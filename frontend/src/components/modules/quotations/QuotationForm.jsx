@@ -1,4 +1,5 @@
 import { todayKey } from '@/utils/today';
+import NoProfitNote from '@/components/shared/NoProfitNote';
 import ProductPicker from '@/components/shared/ProductPicker';
 import { LineOptions } from '@/components/shared/ProductOptionPicker';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
@@ -647,6 +648,7 @@ const QuotationForm = ({ printMode = false }) => {
                   </div>
                 </div>
                 <LineOptions product={catalog.find((p) => String(p.id) === catalogValueFor(line))} line={line} testId={`line-options-${index}`} onChange={(picked) => applyOptions(index, picked)} />
+                <NoProfitNote product={catalog.find((p) => String(p.id) === catalogValueFor(line))} rate={line.rate} />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                   <div>
                     <Label className="text-xs">Size</Label>

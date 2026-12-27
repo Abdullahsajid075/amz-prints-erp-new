@@ -1,4 +1,6 @@
-import { isSpending } from '@/utils/paymentRows';
+import { buildReport } from '@/utils/reportData';
+import { livePurchases, withoutBillPayments } from '@/utils/spending';
+import { isCancelledOrderStatus } from '@/utils/constants';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -6,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { reportsAPI, ordersAPI, expensesAPI, paymentsAPI, purchasesAPI } from '@/services/api';
+import { invoicesAPI, ordersAPI, expensesAPI, paymentsAPI, purchasesAPI } from '@/services/api';
 import { formatCurrency, formatDate, isExpenseApproved } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
@@ -27,7 +29,6 @@ const REPORT_TYPES = [
   { value: 'payments', label: 'Payments Report' },
   { value: 'orders', label: 'Orders Detail' },
   { value: 'customers', label: 'Top Customers / Products' },
-  { value: 'assets', label: 'Assets' },
 ];
 
 function isPosOrder(o) {
@@ -70,122 +71,39 @@ const Reports = () => {
   const [period, setPeriod] = useState('monthly');
   const [reportType, setReportType] = useState('pl');
   const [dateRange, setDateRange] = useState({ from: '', to: '' });
-  const [data, setData] = useState({ sales: [], purchases: [], expenses: [], profitLoss: null, topCustomers: [], topProducts: [], assets: [], comparison: [] });
-  const [orders, setOrders] = useState([]);
-  const [payments, setPayments] = useState([]);
-  const [expenseRows, setExpenseRows] = useState([]);
-  const [purchaseRows, setPurchaseRows] = useState([]);
+  const [lists, setLists] = useState({ orders: [], invoices: [], expenses: [], purchases: [], payments: [] });
+  const { orders, payments, purchases: purchaseRows } = lists;
   const [sort, setSort] = useState({ field: 'date', dir: 'desc' });
   const [loading, setLoading] = useState(false);
 
   const fetchReports = useCallback(async () => {
     setLoading(true);
     try {
-      const [rep, ord, exp, pay, pur] = await Promise.allSettled([
-        reportsAPI.getAll({ period, from: dateRange.from, to: dateRange.to, type: reportType }),
-        ordersAPI.getAll(),
-        expensesAPI.getAll(),
-        paymentsAPI.getAll(),
-        purchasesAPI.getAll(),
-      ]);
-
-      if (rep.status === 'fulfilled' && rep.value.data) {
-        setData((prev) => ({ ...prev, ...rep.value.data }));
-      }
-
-      const orderList = ord.status === 'fulfilled' ? (ord.value.data || []) : [];
-      const expenseList = exp.status === 'fulfilled' ? (exp.value.data || []) : [];
-      const paymentList = pay.status === 'fulfilled' ? (pay.value.data || []) : [];
-      const purchaseList = pur.status === 'fulfilled' ? (pur.value.data || []) : [];
-
-      setOrders(orderList);
-      setPayments(paymentList);
-      setExpenseRows(expenseList);
-      setPurchaseRows(purchaseList);
-
-      // Build client-side summary when GAS reports are thin
-      const filteredOrders = orderList.filter((o) => inRange(o.date, dateRange.from, dateRange.to) && String(o.docType || 'Order').toLowerCase() !== 'quotation');
-      const filteredExpenses = expenseList.filter((e) => inRange(e.date, dateRange.from, dateRange.to) && isExpenseApproved(e));
-      const filteredPurchases = purchaseList.filter((p) => inRange(p.purchaseDate || p.date, dateRange.from, dateRange.to));
-      const orderAmt = (o) => {
-        const direct = Number(o.totalAmount || 0);
-        if (direct > 0) return direct;
-        return (o.products || []).reduce((s, p) => s + (Number(p.quantity) || 0) * (Number(p.rate) || 0), 0);
-      };
-      const income = filteredOrders.reduce((s, o) => s + orderAmt(o), 0);
-      const expenseSum = filteredExpenses.reduce((s, e) => s + Number(e.amount || 0), 0);
-      const paymentOutSum = paymentList
-        .filter((p) => isSpending(p) && inRange(p.date, dateRange.from, dateRange.to))
-        .reduce((s, p) => s + Number(p.amount || 0), 0);
-      // Prefer expenses sheet; if empty, fall back to payment outflows for daily audit
-      const auditExpenses = expenseSum > 0 ? expenseSum : paymentOutSum;
-      const purchaseSum = filteredPurchases.reduce((s, p) => s + Number(p.total || p.totalAmount || 0), 0);
-
-      const expenseByCat = {};
-      filteredExpenses.forEach((e) => {
-        const cat = e.category || 'Other';
-        expenseByCat[cat] = (expenseByCat[cat] || 0) + Number(e.amount || 0);
-      });
-      if (!Object.keys(expenseByCat).length) {
-        paymentList
-          .filter((p) => isSpending(p) && inRange(p.date, dateRange.from, dateRange.to))
-          .forEach((p) => {
-            const cat = p.category || p.party || 'Payment Out';
-            expenseByCat[cat] = (expenseByCat[cat] || 0) + Number(p.amount || 0);
-          });
-      }
-
-      const customerMap = {};
-      const productMap = {};
-      filteredOrders.forEach((o) => {
-        const name = o.customerName || 'Unknown';
-        customerMap[name] = (customerMap[name] || 0) + orderAmt(o);
-        (o.products || []).forEach((p) => {
-          const pn = p.name || 'Item';
-          if (!productMap[pn]) productMap[pn] = { name: pn, quantity: 0, revenue: 0 };
-          productMap[pn].quantity += Number(p.quantity || 0);
-          productMap[pn].revenue += Number(p.quantity || 0) * Number(p.rate || 0);
-        });
-      });
-
-      setData((prev) => ({
-        ...prev,
-        profitLoss: prev.profitLoss?.income != null
-          ? prev.profitLoss
-          : { income, expenses: auditExpenses, purchases: purchaseSum, profit: income - auditExpenses - purchaseSum },
-        expenses: (prev.expenses || []).length ? prev.expenses : Object.entries(expenseByCat).map(([category, amount]) => ({ category, amount })),
-        topCustomers: (prev.topCustomers || []).length
-          ? prev.topCustomers
-          : Object.entries(customerMap).map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount).slice(0, 10),
-        topProducts: (prev.topProducts || []).length
-          ? prev.topProducts
-          : Object.values(productMap).sort((a, b) => b.revenue - a.revenue).slice(0, 10),
-        sales: (prev.sales || []).length ? prev.sales : [{ period: 'Selected', amount: income, orders: filteredOrders.length }],
-        purchases: (prev.purchases || []).length ? prev.purchases : [{ period: 'Selected', amount: purchaseSum }],
-        comparison: (prev.comparison || []).length
-          ? prev.comparison
-          : [{ period: 'Selected', income, expenses: auditExpenses, purchases: purchaseSum, profit: income - auditExpenses - purchaseSum }],
-      }));
+      const names = ['orders', 'invoices', 'expenses', 'purchases', 'payments'];
+      const answers = await Promise.all([ordersAPI, invoicesAPI, expensesAPI, purchasesAPI, paymentsAPI].map((api) => api.getAll()));
+      setLists(Object.fromEntries(names.map((name, i) => [name, answers[i].data || []])));
     } catch (err) {
+      // Totals with a list missing would look like a real profit, so the last complete ones stay.
       console.error('Failed to fetch reports', err);
-      toast.error('Failed to load reports');
+      toast.error('Reports could not be loaded. Press Refresh to try again.');
     } finally {
       setLoading(false);
     }
-  }, [period, dateRange.from, dateRange.to, reportType]);
+  }, []);
 
   useEffect(() => {
     fetchReports();
   }, [fetchReports]);
 
-  const pl = data.profitLoss || { income: 0, expenses: 0, purchases: 0, profit: 0 };
+  const data = useMemo(() => buildReport(lists, { ...dateRange, period }), [lists, dateRange, period]);
+  const pl = data.profitLoss;
   const plBreakdown = useMemo(
     () => [{ name: 'Income', value: pl.income }, { name: 'Expenses', value: pl.expenses }, { name: 'Purchases', value: pl.purchases }],
     [pl.income, pl.expenses, pl.purchases]
   );
 
   const filteredOrders = useMemo(
-    () => orders.filter((o) => inRange(o.date, dateRange.from, dateRange.to) && String(o.docType || 'Order').toLowerCase() !== 'quotation'),
+    () => orders.filter((o) => inRange(o.date, dateRange.from, dateRange.to) && String(o.docType || 'Order').toLowerCase() !== 'quotation' && !isCancelledOrderStatus(o.status)),
     [orders, dateRange.from, dateRange.to]
   );
   const filteredPosOrders = useMemo(
@@ -201,11 +119,11 @@ const Reports = () => {
     [payments, dateRange.from, dateRange.to]
   );
   const filteredExpenseDetails = useMemo(
-    () => expenseRows.filter((e) => inRange(e.date, dateRange.from, dateRange.to) && isExpenseApproved(e)),
-    [expenseRows, dateRange.from, dateRange.to]
+    () => withoutBillPayments(lists.expenses, purchaseRows).filter((e) => inRange(e.date, dateRange.from, dateRange.to) && isExpenseApproved(e)),
+    [lists.expenses, purchaseRows, dateRange.from, dateRange.to]
   );
   const filteredPurchaseDetails = useMemo(
-    () => purchaseRows.filter((p) => inRange(p.purchaseDate || p.date, dateRange.from, dateRange.to)),
+    () => livePurchases(purchaseRows).filter((p) => inRange(p.purchaseDate || p.date, dateRange.from, dateRange.to)),
     [purchaseRows, dateRange.from, dateRange.to]
   );
 
@@ -373,7 +291,7 @@ const Reports = () => {
             </Select>
           </div>
           <div>
-            <label className="text-xs text-gray-500 font-medium uppercase">Period</label>
+            <label className="text-xs text-gray-500 font-medium uppercase">Charts by</label>
             <Select value={period} onValueChange={setPeriod}>
               <SelectTrigger data-testid="period-select"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -382,7 +300,6 @@ const Reports = () => {
                 <SelectItem value="monthly">Monthly</SelectItem>
                 <SelectItem value="quarterly">Quarterly</SelectItem>
                 <SelectItem value="yearly">Yearly</SelectItem>
-                <SelectItem value="custom">Custom</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -396,7 +313,7 @@ const Reports = () => {
           </div>
           <div className="flex items-end lg:col-span-2">
             <Button onClick={fetchReports} style={{ backgroundColor: primary || '#c84208' }} className="text-white w-full" disabled={loading}>
-              <Calendar className="h-4 w-4 mr-2" />{loading ? 'Loading…' : 'Apply'}
+              <Calendar className="h-4 w-4 mr-2" />{loading ? 'Loading…' : 'Refresh'}
             </Button>
           </div>
         </div>
@@ -658,31 +575,6 @@ const Reports = () => {
             </CardContent>
           </Card>
         </TabsContent>
-
-        <TabsContent value="assets"><Card><CardHeader><CardTitle>Assets Management</CardTitle></CardHeader><CardContent>
-          {(data.assets || []).length === 0 ? (<p className="text-center py-8 text-gray-500">No assets recorded.</p>) : (
-            <table className="w-full">
-              <thead><tr className="border-b bg-gray-50">
-                <th className="text-left py-2 px-3 text-xs uppercase font-semibold text-gray-600">Asset</th>
-                <th className="text-left py-2 px-3 text-xs uppercase font-semibold text-gray-600">Category</th>
-                <th className="text-right py-2 px-3 text-xs uppercase font-semibold text-gray-600">Purchase Value</th>
-                <th className="text-right py-2 px-3 text-xs uppercase font-semibold text-gray-600">Current Value</th>
-                <th className="text-right py-2 px-3 text-xs uppercase font-semibold text-gray-600">Depreciation</th>
-              </tr></thead>
-              <tbody>
-                {data.assets.map((a) => (
-                  <tr key={a.id || a.name} className="border-b hover:bg-gray-50">
-                    <td className="py-2 px-3 font-medium">{a.name}</td>
-                    <td className="py-2 px-3"><Badge variant="outline">{a.category}</Badge></td>
-                    <td className="py-2 px-3 text-right">{formatCurrency(a.purchaseValue)}</td>
-                    <td className="py-2 px-3 text-right font-semibold">{formatCurrency(a.currentValue)}</td>
-                    <td className="py-2 px-3 text-right text-red-600">-{formatCurrency(a.purchaseValue - a.currentValue)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </CardContent></Card></TabsContent>
 
         <TabsContent value="customers"><div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <Card><CardHeader><CardTitle>Top Customers</CardTitle></CardHeader><CardContent>

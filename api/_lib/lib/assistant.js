@@ -316,7 +316,7 @@ const TOOLS = [
       items: list(object({
         name: str('Name in English letters.'),
         type: { type: 'string', enum: ['Product', 'Service'] },
-        price: number('Selling price of one.'),
+        price: number('Selling price of one, what a customer pays. Never put the purchase price here: when only that is known, ask what it sells for.'),
         cost_price: number('Purchase price of one, if known.'),
         category: str('Category, the same as similar items use.'),
         unit: str('Such as per piece or pack.'),
