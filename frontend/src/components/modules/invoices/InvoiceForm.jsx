@@ -21,7 +21,7 @@ import { addBeforeSignature, rupees } from '@/utils/whatsappMessages';
 import { notifyOrderEvent, printPaymentSlip, openWhatsAppChat, buildWhatsAppAppUrl, fillTemplate, resolveWhatsAppTemplate, addPaymentDetails, buildTemplateVars, DEFAULT_WHATSAPP_TEMPLATES, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
-import { formatCurrency, formatDate, invoiceBalanceDue } from '@/utils/helpers';
+import { formatCurrency, formatDate, invoiceBalanceDue, isCancelledInvoice } from '@/utils/helpers';
 import { isCancelledOrderStatus } from '@/utils/constants';
 import { LineOptions } from '@/components/shared/ProductOptionPicker';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
@@ -102,7 +102,8 @@ const linesFromOrder = (order, catalog = []) => {
       options: p.options || [],
       name: (p.variationName ? p.name : matched?.name) || p.name || '',
       quantity: service ? 1 : (Number(p.quantity) || 1),
-      rate: Number(p.rate) || 0,
+      // A service is one line with one charge, so several of it become their sum.
+      rate: (Number(p.rate) || 0) * (service ? Number(p.quantity) || 1 : 1),
       size: service ? '' : (p.size || ''),
       material: service ? '' : (p.material || ''),
       description: lineNote,
@@ -241,7 +242,7 @@ const InvoiceForm = () => {
           options: i.options || [],
           name: i.name || '',
           quantity: service ? 1 : (Number(i.quantity) || 1),
-          rate: Number(i.rate) || 0,
+          rate: (Number(i.rate) || 0) * (service ? Number(i.quantity) || 1 : 1),
           size: service ? '' : (i.size || ''),
           material: service ? '' : (i.material || ''),
           description: lineNote,
@@ -317,6 +318,7 @@ const InvoiceForm = () => {
         const claimed = new Set();
         invoices.forEach((inv) => {
           if (invoiceId && String(inv.id) === String(invoiceId)) return;
+          if (isCancelledInvoice(inv)) return;
           const ids = [
             ...(Array.isArray(inv.orderIds) ? inv.orderIds : []),
             inv.orderId,

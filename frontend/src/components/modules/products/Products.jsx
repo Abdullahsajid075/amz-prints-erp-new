@@ -266,9 +266,9 @@ const Products = () => {
             material: formData.material || '',
             size: formData.size || '',
             minQuantity: formData.minQuantity || 1,
-            stock: allowManualStock
-              ? Math.max(0, Math.floor(Number(formData.stock) || 0))
-              : (editingProduct ? Math.max(0, Math.floor(Number(editingProduct.stock) || 0)) : 0),
+            // A sale may have changed the stock since this form was opened, so an untouched quantity is not sent.
+            ...(allowManualStock && (!editingProduct || Number(formData.stock) !== Number(editingProduct.stock))
+              ? { stock: Math.max(0, Number(formData.stock) || 0) } : {}),
             trackInventory: formData.trackInventory !== false,
             images,
             replaceMedia,
@@ -310,29 +310,7 @@ const Products = () => {
       return;
     }
     try {
-      await productsAPI.update(product.id, {
-        name: product.name,
-        category: product.category,
-        productType: product.productType || 'Product',
-        description: product.description || '',
-        fullDescription: product.fullDescription || '',
-        basePrice: product.basePrice ?? product.rate ?? 0,
-        rate: product.basePrice ?? product.rate ?? 0,
-        salePrice: product.salePrice,
-        unit: product.unit || '',
-        material: product.material || '',
-        size: product.size || '',
-        minQuantity: product.minQuantity,
-        designer: product.designer || '',
-        stock: Number(product.stock ?? 0) || 0,
-        images: productImagesList(product),
-        status: product.active === false ? 'Inactive' : (product.status || 'Active'),
-        active: product.active !== false,
-        showOnWebsite: !!visible,
-        showOnTop: visible ? !!product.showOnTop : false,
-        optionGroups: product.optionGroups || [],
-        trackInventory: product.trackInventory,
-      });
+      await productsAPI.update(product.id, { showOnWebsite: !!visible, showOnTop: visible ? !!product.showOnTop : false });
       try { await productsAPI.publishWebsite(); } catch { /* listing refresh is enough */ }
       clearGasCache();
       toast.success(visible ? `${product.name} shown on website` : `${product.name} hidden from website`);
@@ -363,8 +341,8 @@ const Products = () => {
       try { await productsAPI.publishWebsite(); } catch { /* listing refresh is enough */ }
       toast.success('Deleted');
       fetchProducts();
-    } catch {
-      toast.error('Delete failed');
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Delete failed');
     }
   };
 

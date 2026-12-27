@@ -20,6 +20,13 @@ assert.deepStrictEqual(
   'matches on normalized phone, ignoring punctuation'
 );
 
+// The same number written with the country code.
+assert.deepStrictEqual(
+  findDuplicateContact(rows, { name: 'Someone Else', phone: '+92 300 1234567' }).fields,
+  ['Number'],
+  'matches a phone with or without the country code'
+);
+
 // Both fields collide with the same row.
 assert.deepStrictEqual(
   findDuplicateContact(rows, { name: 'Sana Prints', phone: '03007654321' }).fields,

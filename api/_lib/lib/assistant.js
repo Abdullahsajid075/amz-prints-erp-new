@@ -354,7 +354,7 @@ const ACCESS = {
   prepare_stock_count: ['warehouse'],
   prepare_products: ['warehouse'],
 };
-const ALIASES = { warehouse: ['products', 'inventory'], accounts: ['payments', 'expenses'] };
+const ALIASES = { warehouse: ['products', 'inventory'], accounts: ['payments', 'expenses'], hr: ['employees'] };
 
 /** Same rule as canAccessModule in frontend/src/utils/permissions.js. */
 function canUse(user, moduleKey) {

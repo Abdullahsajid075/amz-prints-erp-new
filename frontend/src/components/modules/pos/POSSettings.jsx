@@ -19,7 +19,6 @@ const POSSettings = () => {
   const navigate = useNavigate();
   const { company } = useBrand();
   const [form, setForm] = useState(mergePosSettings({}));
-  const [raw, setRaw] = useState({});
   const [saving, setSaving] = useState(false);
   const [newSvc, setNewSvc] = useState('');
   const [products, setProducts] = useState([]);
@@ -29,7 +28,6 @@ const POSSettings = () => {
   useEffect(() => {
     settingsAPI.get().then((res) => {
       const data = res.data || {};
-      setRaw(data);
       setForm(mergePosSettings(data));
     }).catch(() => toast.error('Could not load POS settings'));
     productsAPI.getAll().then((res) => setProducts(Array.isArray(res.data) ? res.data : [])).catch(() => {});
@@ -40,7 +38,6 @@ const POSSettings = () => {
     try {
       const sticker = posStickerPayload(form);
       await settingsAPI.update({
-        ...raw,
         pos: form,
         priceTags: sticker,
       });

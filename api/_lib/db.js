@@ -19,7 +19,15 @@ if (!url || !key) {
 }
 
 /** Lists kept in memory, by the table they come from. Any write to the table drops them. */
-const CACHED_LISTS = { products: ['products:raw', 'products:inventory'], settings: ['settings:all'] };
+const CACHED_LISTS = {
+  products: ['products:raw', 'products:inventory'],
+  settings: ['settings:all'],
+  // The customer list shows each balance, which comes from these four tables.
+  customers: ['customers:list'],
+  orders: ['customers:list'],
+  invoices: ['customers:list'],
+  payments: ['customers:list'],
+};
 
 async function trackedFetch(input, init = {}) {
   const method = String(init.method || 'GET').toUpperCase();

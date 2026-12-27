@@ -11,7 +11,6 @@ import { useBrand } from '@/context/BrandContext';
 import { formatCurrency, formatDate } from '@/utils/helpers';
 import { customerPortalUrl, downloadDataUrl, canvasPngDataUrl, printCustomerCard } from '@/utils/customerDocuments';
 import { IdCard, QrCode, LogOut, Download, BookOpen, Shield, Package } from 'lucide-react';
-import { INVOICE_REQUIRED_MESSAGE } from '@/utils/deliveryRules';
 import { toast } from 'sonner';
 
 const TOKEN_KEY = 'amz_customer_portal_token';
@@ -27,11 +26,13 @@ export default function CustomerPortal() {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || '');
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState(null);
+  const [problem, setProblem] = useState('');
   const [form, setForm] = useState({ name: '', phone: '', email: '', password: '' });
 
   const loadMe = useCallback(async (tok) => {
     if (!tok) return;
     setLoading(true);
+    setProblem('');
     try {
       const res = await portalAPI.me(tok, qrCustomerId);
       setData(res.data);
@@ -42,7 +43,7 @@ export default function CustomerPortal() {
         setToken('');
         setData(null);
       } else {
-        toast.error(err.response?.data?.message || 'Could not load portal');
+        setProblem(err.response?.data?.message || 'Your account did not load. Refresh the page.');
       }
     } finally {
       setLoading(false);
@@ -133,8 +134,8 @@ export default function CustomerPortal() {
                 {mode === 'register' && (
                   <div><Label>Name</Label><Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
                 )}
-                <div><Label>Phone</Label><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
-                <div><Label>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+                <div><Label>Phone</Label><Input type="tel" required={mode === 'register'} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
+                <div><Label>Email</Label><Input type="email" required={mode === 'register'} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
                 <div><Label>Password</Label><Input type="password" required minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></div>
                 <Button type="submit" className="w-full text-white" style={{ backgroundColor: accent }} disabled={loading}>
                   {loading ? 'Please wait…' : (mode === 'register' ? 'Create account' : 'Sign in')}
@@ -146,6 +147,15 @@ export default function CustomerPortal() {
             </CardContent>
           </Card>
         </div>
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="min-h-screen bg-slate-100 px-4 py-16 text-center" data-testid="customer-portal-waiting">
+        <p className="mx-auto mb-4 max-w-md text-sm text-slate-700">{problem || 'Loading…'}</p>
+        {problem && <Button variant="outline" onClick={logout}><LogOut className="h-4 w-4 mr-1" />Use another account</Button>}
       </div>
     );
   }
@@ -232,9 +242,6 @@ export default function CustomerPortal() {
                       </div>
                       <Badge className="shrink-0">{o.status || 'Open'}</Badge>
                     </div>
-                    {o.invoiceRequired && (
-                      <p className="text-xs text-amber-800 mt-1">{INVOICE_REQUIRED_MESSAGE}</p>
-                    )}
                   </li>
                 ))}
               </ul>
@@ -255,7 +262,7 @@ export default function CustomerPortal() {
                       <p className="font-semibold">{p.category || p.type} · {p.method || '—'}</p>
                       <p className="text-xs text-slate-500">{formatDate(p.date)} · {p.notes || p.refId || ''}</p>
                     </div>
-                    <p className="font-bold">{formatCurrency(p.amount)}</p>
+                    <p className={`shrink-0 font-bold ${p.type === 'outflow' ? 'text-rose-600' : ''}`}>{p.type === 'outflow' && '−'}{formatCurrency(p.amount)}</p>
                   </li>
                 ))}
               </ul>

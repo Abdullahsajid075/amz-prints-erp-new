@@ -229,7 +229,8 @@ function mapPayment(row) {
 
 function mapExpense(row) {
   if (!row) return null;
-  const approved = row.approved === true || String(row.approved).toLowerCase() === 'true';
+  // Entries from before approvals existed hold nothing there and count, as in every total.
+  const approved = row.approved == null || row.approved === true || String(row.approved).toLowerCase() === 'true';
   return {
     id: row.id,
     date: row.date || '',

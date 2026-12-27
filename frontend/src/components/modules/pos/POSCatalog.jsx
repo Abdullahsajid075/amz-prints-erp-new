@@ -21,11 +21,11 @@ function initials(name) {
 const tintFor = (name) => TINTS[[...String(name || '')].reduce((sum, char) => sum + char.charCodeAt(0), 0) % TINTS.length];
 
 /** Tapping anywhere adds one. Memoised so a cart change redraws only the tiles it touched. */
-const ProductTile = memo(function ProductTile({ product, inCart, onPick, onBook }) {
+const ProductTile = memo(function ProductTile({ product, inCart, stockLimited, onPick, onBook }) {
   const image = productImageSrc(product);
   const stock = Number(product.stock ?? 0) || 0;
   const tracked = tracksInventory(product);
-  const out = tracked && stock <= 0;
+  const out = stockLimited && tracked && stock <= 0;
   const { rate } = catalogFieldsForOrderLine(product);
   const several = hasChoice(product);
   return (
@@ -83,7 +83,7 @@ function CategoryChip({ id, active, onSelect }) {
 }
 
 export default function POSCatalog({
-  products, loading, layout, cartCounts, search, onSearch, onSubmitSearch, searchRef, onPick, onBook, onAddProduct, barcodeOn,
+  products, loading, layout, cartCounts, search, onSearch, onSubmitSearch, searchRef, stockLimited, onPick, onBook, onAddProduct, barcodeOn,
 }) {
   const [category, setCategory] = useState('all');
   const [shown, setShown] = useState(PAGE);
@@ -150,7 +150,7 @@ export default function POSCatalog({
           {loading && !products.length
             ? Array.from({ length: 15 }, (_, i) => <div key={i} className="h-[168px] animate-pulse rounded-xl bg-stone-200/70" />)
             : filtered.slice(0, shown).map((p) => (
-              <ProductTile key={p.id} product={p} inCart={cartCounts[p.id] || 0} onPick={onPick} onBook={onBook} />
+              <ProductTile key={p.id} product={p} inCart={cartCounts[p.id] || 0} stockLimited={stockLimited} onPick={onPick} onBook={onBook} />
             ))}
         </div>
         {!loading && !filtered.length && (

@@ -59,7 +59,7 @@ const Expenses = () => {
   const canApprove = canAccessModule('settings');
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [filters, setFilters] = useState({ search: '', category: undefined, from: '', to: '' });
+  const [filters, setFilters] = useState({ search: '', from: '', to: '' });
   const [sort, setSort] = useState({ field: 'date', dir: 'desc' });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -69,11 +69,7 @@ const Expenses = () => {
   const fetchExpenses = useCallback(async () => {
     setLoading(true);
     try {
-      const params = {};
-      if (filters.from) params.from = filters.from;
-      if (filters.to) params.to = filters.to;
-      if (filters.category) params.category = filters.category;
-      const response = await expensesAPI.getAll(params);
+      const response = await expensesAPI.getAll();
       setExpenses(response.data || []);
     } catch (err) {
       console.error('Failed to fetch expenses', err);
@@ -81,16 +77,16 @@ const Expenses = () => {
     } finally {
       setLoading(false);
     }
-  }, [filters.from, filters.to, filters.category]);
+  }, []);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { fetchExpenses(); }, []);
 
-  const filtered = expenses.filter(e =>
-    !filters.search ||
-    e.description?.toLowerCase().includes(filters.search.toLowerCase()) ||
-    e.paidTo?.toLowerCase().includes(filters.search.toLowerCase())
-  );
+  const filtered = expenses.filter((e) => (!filters.search
+      || e.description?.toLowerCase().includes(filters.search.toLowerCase())
+      || e.paidTo?.toLowerCase().includes(filters.search.toLowerCase()))
+    && (!filters.from || String(e.date).slice(0, 10) >= filters.from)
+    && (!filters.to || String(e.date).slice(0, 10) <= filters.to));
 
   const sorted = useMemo(() => sortBy(filtered, sort, {
     date: (e) => e.date || '',
@@ -116,10 +112,12 @@ const Expenses = () => {
     pendingAmount: pendingList.reduce((s, e) => s + (e.amount || 0), 0),
   };
 
+  // Money Out entries bring categories of their own; they count under Miscellaneous.
+  const groupOf = (e) => (CATEGORIES.some((cat) => cat.key === e.category) ? e.category : 'Other');
   const categoryTotals = CATEGORIES.map(cat => ({
     ...cat,
-    total: approvedList.filter(e => e.category === cat.key).reduce((s, e) => s + (e.amount || 0), 0),
-    count: approvedList.filter(e => e.category === cat.key).length
+    total: approvedList.filter(e => groupOf(e) === cat.key).reduce((s, e) => s + (e.amount || 0), 0),
+    count: approvedList.filter(e => groupOf(e) === cat.key).length
   })).filter(c => c.count > 0);
 
   const openCreate = () => {
@@ -163,7 +161,7 @@ const Expenses = () => {
       setDialogOpen(false);
       fetchExpenses();
     } catch (error) {
-      toast.error('Failed to save expense');
+      toast.error(error?.response?.data?.message || 'Failed to save expense');
     } finally {
       setSaving(false);
     }
@@ -176,7 +174,7 @@ const Expenses = () => {
         toast.success('Expense deleted');
         fetchExpenses();
       } catch (error) {
-        toast.error('Failed to delete');
+        toast.error(error?.response?.data?.message || 'Failed to delete');
       }
     }
   };
@@ -191,11 +189,7 @@ const Expenses = () => {
     }
   };
 
-  const applyFilter = () => fetchExpenses();
-  const resetFilter = () => {
-    setFilters({ search: '', category: undefined, from: '', to: '' });
-    setTimeout(fetchExpenses, 100);
-  };
+  const resetFilter = () => setFilters({ search: '', from: '', to: '' });
 
   const getCategoryConfig = (key) => CATEGORIES.find(c => c.key === key) || CATEGORIES[6];
 
@@ -322,10 +316,6 @@ const Expenses = () => {
               data-testid="expense-to-date"
             />
             <div className="flex gap-2">
-              <Button onClick={applyFilter} style={{ backgroundColor: '#c84208' }} className="text-white flex-1">
-                <Filter className="h-4 w-4 mr-1" />
-                Apply
-              </Button>
               <Button onClick={resetFilter} variant="outline" className="flex-1">Reset</Button>
             </div>
           </div>
