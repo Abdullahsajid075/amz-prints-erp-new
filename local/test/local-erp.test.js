@@ -253,6 +253,8 @@ test('another computer restores the backup exactly and cannot overwrite it by ac
   assert.equal(refused.code, 'OTHER_BACKUP');
   const taken = await second.local('setBackup', { connection: cloudUrl('backup'), takeOver: true });
   assert.equal(taken.error, undefined);
+  // The first computer also backs up by itself, and answers only "busy" until that has ended.
+  for (let i = 0; i < 40 && (await first.status()).job; i += 1) await wait(500);
   assert.match((await first.local('backupNow')).error, /kisi aur computer/);
 
   // Row by row, the backup equals the online original.
