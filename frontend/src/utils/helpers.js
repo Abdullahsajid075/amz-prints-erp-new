@@ -128,13 +128,16 @@ export const invoiceLineItems = (invoice) => {
   return Array.isArray(items) ? items.filter(Boolean) : [];
 };
 
+/** A cancelled bill owes nothing. */
+export const isCancelledInvoice = (invoice) => /cancel|void/i.test(String(invoice?.status || ''));
+
 export const invoiceBalanceDue = (invoice) =>
-  Math.max(
+  (isCancelledInvoice(invoice) ? 0 : Math.max(
     0,
     Number(invoice?.totalAmount ?? invoice?.total ?? 0)
       + Number(invoice?.previousBalance ?? invoice?.previousbalance ?? 0)
       - Number(invoice?.paidAmount ?? invoice?.paid ?? 0)
-  );
+  ));
 
 /** 2 = unpaid, 1 = partial due, 0 = paid / cancelled — used to pin pending invoices on top. */
 export function invoicePendingScore(invoice) {

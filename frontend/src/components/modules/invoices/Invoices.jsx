@@ -16,7 +16,7 @@ import { invoicesAPI } from '@/services/api';
 import { notifyOrderEvent, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
-import { formatCardCurrency, formatCurrency, formatDate, invoiceOrderIds, invoiceBalanceDue, invoicePendingScore } from '@/utils/helpers';
+import { formatCardCurrency, formatCurrency, formatDate, invoiceOrderIds, invoiceBalanceDue, invoicePendingScore, isCancelledInvoice } from '@/utils/helpers';
 import { sortBy, pinFirst } from '@/utils/sortBy';
 import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
@@ -286,7 +286,7 @@ const Invoices = () => {
     total: invoices.length,
     paid: invoices.filter(i => i.status === 'Paid').length,
     unpaid: invoices.filter(i => i.status === 'Unpaid' || i.status === 'Partial').length,
-    totalAmount: invoices.reduce((s, i) => s + (i.totalAmount || 0), 0),
+    totalAmount: invoices.reduce((s, i) => s + (isCancelledInvoice(i) ? 0 : i.totalAmount || 0), 0),
     receivable: invoices.reduce((s, i) => s + invoiceBalance(i), 0)
   };
 

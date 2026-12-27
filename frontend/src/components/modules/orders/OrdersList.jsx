@@ -13,6 +13,7 @@ import JobApproval, { JobApprovalCount } from './JobApproval';
 import { isJobLine, jobApprovals } from '@/utils/jobCosting';
 import { ordersAPI, settingsAPI, invoicesAPI, productsAPI } from '@/services/api';
 import { openInvoicesForCustomer } from '@/utils/invoiceOrders';
+import { escapeHtml } from '@/utils/priceTags';
 import { formatCardCurrency, formatCurrency, formatDate, getStatusColor, invoiceBalanceDue } from '@/utils/helpers';
 import { documentFileName } from '@/utils/printHelpers';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
@@ -184,7 +185,7 @@ const OrdersList = () => {
       await ordersAPI.duplicate(orderId);
       toast.success('Order duplicated successfully');
       fetchOrders();
-    } catch { toast.error('Failed to duplicate order'); }
+    } catch (err) { toast.error(err?.response?.data?.message || 'Failed to duplicate order'); }
   };
 
   const handleDelete = async (orderId) => {
@@ -198,7 +199,7 @@ const OrdersList = () => {
       await ordersAPI.delete(orderId);
       toast.success('Order deleted successfully');
       fetchOrders();
-    } catch { toast.error('Failed to delete order'); }
+    } catch (err) { toast.error(err?.response?.data?.message || 'Failed to delete order'); }
   };
 
   /** `isUndo` puts an order back without messaging the customer again. */
@@ -509,8 +510,12 @@ const OrdersList = () => {
   const handlePrint = async (order) => {
     try {
       const res = await ordersAPI.getById(order.id);
-      const full = res.data;
-      const productRows = (full.products || []).map((p, i) => `
+      // A name or note such as "5 < 10" has to print as it was typed.
+      const asTyped = (row) => Object.fromEntries(Object.entries(row || {})
+        .map(([key, value]) => [key, typeof value === 'string' ? escapeHtml(value) : value]));
+      const full = asTyped(res.data);
+      const firm = asTyped(company);
+      const productRows = (full.products || []).map(asTyped).map((p, i) => `
         <tr>
           <td>${i + 1}</td>
           <td>${p.name}${p.size ? ` <small>(${p.size})</small>` : ''}${p.material ? ` <small>· ${p.material}</small>` : ''}</td>
@@ -520,12 +525,12 @@ const OrdersList = () => {
         </tr>`).join('');
       const printTitle = documentFileName({
         docType: 'Order',
-        customerName: full.customerName,
-        orderNumber: full.orderId,
+        customerName: res.data.customerName,
+        orderNumber: res.data.orderId,
       });
       const win = window.open('', '_blank', 'width=900,height=1100');
       if (!win) { toast.error('Popup blocked — please allow popups to print'); return; }
-      win.document.write(`<!doctype html><html><head><title>${printTitle}</title>
+      win.document.write(`<!doctype html><html><head><title>${escapeHtml(printTitle)}</title>
         <style>
           @page { size: A4; margin: 12mm; }
           body { font-family: 'Poppins', system-ui, sans-serif; color: #1F2937; margin: 0; }
@@ -548,9 +553,9 @@ const OrdersList = () => {
         </style></head><body>
         <div class="head">
           <div>
-            <div class="brand">${company.name || 'AMZ Prints'}</div>
-            <div class="tag">${company.tagline || 'Professional Printing & Advertising'}</div>
-            <div class="tag">${[company.address, company.phone, company.email].filter(Boolean).join(' · ')}</div>
+            <div class="brand">${firm.name || 'AMZ Prints'}</div>
+            <div class="tag">${firm.tagline || 'Professional Printing & Advertising'}</div>
+            <div class="tag">${[firm.address, firm.phone, firm.email].filter(Boolean).join(' · ')}</div>
           </div>
           <div class="meta">
             <div>ORDER</div>
@@ -583,7 +588,7 @@ const OrdersList = () => {
           <div><span>Advance</span><span>${formatCurrency(full.advancePayment || 0)}</span></div>
           <div class="grand"><span>Balance Due</span><span>${formatCurrency(orderBalanceDue(full))}</span></div>
         </div>
-        <div class="footer">Thank you for your business! · ${company.name || 'AMZ Prints'} · ${company.website || ''}</div>
+        <div class="footer">Thank you for your business! · ${firm.name || 'AMZ Prints'} · ${firm.website || ''}</div>
         <script>window.onload = () => { window.print(); setTimeout(() => window.close(), 300); };</script>
       </body></html>`);
       win.document.close();

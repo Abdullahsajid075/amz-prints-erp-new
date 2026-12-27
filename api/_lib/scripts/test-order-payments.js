@@ -170,6 +170,13 @@ const job = ({ quantity = 5, sheetsPerPack = 100, sheetsPerPiece = 20, extraShee
 });
 const bookJob = () => ok('POST', '/orders', { ...customer, products: [job()], totalAmount: 2000, status: 'Order Received', docType: 'Order' });
 
+const mugs = (quantity, rate = 100) => [{ productId: 'mug', name: 'Mug', quantity, rate }];
+async function mugOrder(quantity, extra = {}) {
+  tables.products = [{ id: 'mug', name: 'Mug', stock: 50, rate: 100, status: 'Active', product_type: 'Product', track_inventory: true, variations: [] }];
+  const order = await newOrder(quantity * 100, 0, { products: mugs(quantity), ...extra });
+  return { order, stock: () => row('products', 'mug').stock };
+}
+
 const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
 const OTHER_PICTURE = 'data:image/jpeg;base64,/9j/4AAQ';
 
@@ -711,6 +718,130 @@ const tests = {
     assert.deepEqual([bill(1), receipts()], [[1000, 250, 'Partial'], [250]]);
     await ok('POST', `/payments/${active(250).id}/cancel`, { reason: 'wrong customer' });
     assert.deepEqual([bill(1), money(order)], [[1000, 0, 'Unpaid'], [1000, 0, 1000]]);
+  },
+  async 'a cancelled order that is opened again is owed again'() {
+    const order = await newOrder(1000, 300);
+    await setStage(order, 'Cancelled');
+    assert.deepEqual([money(order), await ledger()], [[1000, 300, 0], [0, 0]]);
+    await setStage(order, 'Printing');
+    assert.deepEqual([money(order), await ledger()], [[1000, 300, 700], [700, 0]]);
+    await setStage(order, 'Cancelled');
+    await ok('PUT', `/orders/${order.id}`, { status: 'Printing' });
+    assert.deepEqual(money(order), [1000, 300, 700]);
+  },
+  async 'money left on a shared invoice is not counted twice when the order is opened again'() {
+    const one = await newOrder(1000);
+    await ok('POST', `/orders/${one.id}/invoice`);
+    const two = await newOrder(500);
+    await ok('POST', `/invoices/${tables.invoices[0].id}/add-order`, { orderId: two.orderId });
+    await ok('POST', `/orders/${two.id}/payment`, { amount: 200 });
+    await setStage(two, 'Cancelled');
+    assert.equal(tables.invoices[0].paid, 200);
+    await setStage(two, 'Printing');
+    assert.deepEqual(money(two), [500, 0, 500]);
+  },
+  async 'stock follows a delivered order that is opened, edited, cancelled or deleted'() {
+    const { order, stock } = await mugOrder(5);
+    await ok('POST', `/orders/${order.id}/invoice`);
+    await setStage(order, 'Delivered');
+    assert.equal(stock(), 45);
+    await setStage(order, 'Printing');
+    assert.equal(stock(), 50, 'back in the shop');
+    await setStage(order, 'Delivered');
+    assert.equal(stock(), 45, 'cut once, not twice');
+    await ok('PUT', `/orders/${order.id}`, { products: mugs(2), totalAmount: 200 });
+    assert.deepEqual([stock(), money(order), bill()], [48, [200, 0, 200], [200, 0, 'Unpaid']]);
+    await refused(400, 'PUT', `/orders/${order.id}`, { products: mugs(80), totalAmount: 8000 });
+    assert.deepEqual([stock(), money(order)[0]], [48, 200]);
+    await ok('PUT', `/orders/${order.id}`, { status: 'Printing' });
+    assert.equal(stock(), 50);
+    await ok('PUT', `/orders/${order.id}`, { status: 'Delivered' });
+    assert.equal(stock(), 48);
+    await setStage(order, 'Cancelled');
+    assert.equal(stock(), 50);
+    await ok('DELETE', `/orders/${order.id}`);
+    assert.equal(stock(), 50);
+  },
+  async 'a counter sale edited on the order form stays a counter sale'() {
+    const { order: sale, stock } = await mugOrder(5, { docType: 'POS', status: 'Delivered', advancePayment: 500 });
+    assert.equal(stock(), 45);
+    await ok('PUT', `/orders/${sale.id}`, { docType: 'Order', status: 'Delivered', products: mugs(3), totalAmount: 300 });
+    assert.deepEqual([row('orders', sale.id).doc_type, stock(), money(sale), tables.customers[0].credit_balance], ['POS', 47, [300, 300, 0], 200]);
+    await setStage(sale, 'Cancelled');
+    assert.equal(stock(), 50);
+    await setStage(sale, 'Delivered');
+    assert.deepEqual([stock(), row('orders', sale.id).status, money(sale)], [47, 'Delivered', [300, 300, 0]]);
+    const walkIn = await ok('POST', '/orders', { docType: 'POS', status: 'Delivered', products: mugs(1), totalAmount: 100, advancePayment: 100 });
+    await refused(409, 'PUT', `/orders/${walkIn.id}`, { products: mugs(2), totalAmount: 200 });
+    assert.equal(stock(), 46);
+  },
+  async 'a refused sale takes nothing from stock'() {
+    const { stock } = await mugOrder(1);
+    tables.products.push({ id: 'cup', name: 'Cup', rate: 10, status: 'Active', product_type: 'Product', track_inventory: true, stock: 1, variations: [] });
+    const answer = await call('POST', '/orders', {
+      ...customer, docType: 'POS', products: [...mugs(5), { productId: 'cup', name: 'Cup', quantity: 3, rate: 10 }], totalAmount: 530, advancePayment: 530,
+    });
+    assert.match(answer.message, /Insufficient stock for Cup/);
+    assert.deepEqual([stock(), tables.orders.length], [50, 1]);
+  },
+  async 'a copied order starts fresh'() {
+    const { order } = await mugOrder(2, { date: '2026-01-05', deliveryDate: '2026-01-09', remarks: 'Blue box | Advance applied 50' });
+    await setStage(order, 'Designing');
+    const copy = row('orders', (await ok('POST', `/orders/${order.id}/duplicate`)).id);
+    assert.deepEqual([copy.status, copy.delivery_date, copy.remarks, copy.status_history.length, copy.total_amount, copy.advance_payment, copy.balance_amount],
+      ['Order Received', '', 'Blue box', 1, 200, 0, 200]);
+    assert.notEqual(copy.date, '2026-01-05');
+    assert.notEqual(copy.order_id, order.orderId);
+    const { order: sale, stock } = await mugOrder(2, { docType: 'POS', status: 'Delivered', advancePayment: 200, remarks: 'POS Sale' });
+    const before = stock();
+    const again = row('orders', (await ok('POST', `/orders/${sale.id}/duplicate`)).id);
+    assert.deepEqual([again.doc_type, again.status, again.remarks, stock()], ['Order', 'Order Received', '', before]);
+  },
+  async 'a note or date taken off an order is gone, and an unsent one stays'() {
+    const order = await newOrder(100, 0, { remarks: 'Old note', deliveryDate: '2026-12-30', assignedDesigner: 'Ali' });
+    await ok('PUT', `/orders/${order.id}`, { status: 'Printing' });
+    assert.deepEqual([row('orders', order.id).remarks, row('orders', order.id).assigned_designer], ['Old note', 'Ali']);
+    await ok('PUT', `/orders/${order.id}`, { remarks: '', deliveryDate: '', assignedDesigner: '' });
+    const saved = row('orders', order.id);
+    assert.deepEqual([saved.remarks, saved.delivery_date, saved.assigned_designer, saved.customer_name], ['', '', '', 'Test']);
+  },
+  async 'items changed on an invoice change the order too'() {
+    const { order, stock } = await mugOrder(5);
+    await ok('POST', `/orders/${order.id}/invoice`);
+    await ok('POST', `/orders/${order.id}/payment`, { amount: 450 });
+    await setStage(order, 'Delivered');
+    const saveInvoice = async (change, extra = []) => {
+      const full = await ok('GET', `/invoices/${tables.invoices[0].id}`);
+      const items = [...full.items.map((item) => ({ ...item, ...change })), ...extra];
+      const total = items.reduce((sum, item) => sum + item.quantity * item.rate, 0);
+      return call('PUT', `/invoices/${full.id}`, { items, subtotal: total, totalAmount: total, orderIds: full.orderIds });
+    };
+    await saveInvoice({ rate: 80 });
+    assert.deepEqual([money(order), bill(), row('orders', order.id).products[0].rate, tables.customers[0].credit_balance],
+      [[400, 400, 0], [400, 400, 'Paid'], 80, 50]);
+    await saveInvoice({ quantity: 6, rate: 100 });
+    assert.deepEqual([money(order), bill(), stock(), tables.customers[0].credit_balance], [[600, 450, 150], [600, 450, 'Partial'], 44, 0]);
+    await saveInvoice({}, [{ name: 'Delivery', quantity: 1, rate: 50 }]);
+    assert.deepEqual([money(order)[0], bill()[0]], [600, 650], 'a line of the invoice alone stays off the order');
+    assert.match((await saveInvoice({ sourceOrderId: '' }))?.message, /Take the order off the invoice/);
+    assert.equal(bill()[0], 650);
+  },
+  async 'a print job is changed on its order, not on the invoice'() {
+    paperShop();
+    const order = await bookJob();
+    await ok('POST', `/orders/${order.id}/invoice`);
+    const full = await ok('GET', `/invoices/${tables.invoices[0].id}`);
+    const items = full.items.map((item) => ({ ...item, rate: item.rate / 2 }));
+    assert.match((await refused(409, 'PUT', `/invoices/${full.id}`, { items, subtotal: 1000, totalAmount: 1000 })).message, /print job/);
+    assert.equal(bill()[0], full.totalAmount);
+    await ok('PUT', `/invoices/${full.id}`, { items: full.items, notes: 'Thanks', subtotal: full.subtotal, totalAmount: full.totalAmount });
+    assert.ok(row('orders', order.id).products[0].costing);
+  },
+  async 'the quotation pages touch quotations only'() {
+    const order = await newOrder(100);
+    await refused(404, 'PUT', `/quotations/${order.id}`, { remarks: 'x' });
+    await refused(404, 'DELETE', `/quotations/${order.id}`);
+    assert.equal(row('orders', order.id).doc_type, 'Order');
   },
   async 'old differences are listed, kept and corrected by an administrator'() {
     const first = await newOrder(1000);
