@@ -1,0 +1,17 @@
+{
+  "name": "amazon-printings",
+  "title": "Amazon Printings",
+  "version": "1.0.0",
+  "description": "Read-only tools: search the product catalogue and track an order.",
+  "documentationUrl": "https://api.amzprints.com/llms.txt",
+  "transport": {
+    "type": "streamable-http",
+    "endpoint": "https://api.amzprints.com/mcp"
+  },
+  "capabilities": {
+    "tools": {}
+  },
+  "authentication": {
+    "required": false
+  }
+}
