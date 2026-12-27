@@ -7,18 +7,67 @@
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="AMZ ERP" />
         <link rel="apple-touch-icon" href="/amz-app-apple-180.png" />
-        <meta name="description" content="AMAZON ERP — AMZ Prints" />
+        <meta name="description" content="Staff system of Amazon Printings, a printing company in Mandi Bahauddin, Pakistan. Customers can track an order or check a document here." />
+        <link rel="canonical" href="https://erp.amzprints.com/" />
         <title>AMAZON ERP</title>
         <link rel="icon" href="/amz-erp-icon.png" type="image/png" />
         <link rel="stylesheet" href="/amz-app-loader-v2.css" />
+        <!-- Same business details as amzprints.com/contact/. Change both together. -->
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":["Organization","LocalBusiness"],"@id":"https://amzprints.com/#organization","name":"Amazon Printings","legalName":"Amazon Printings (Pvt) Ltd","url":"https://amzprints.com/","telephone":"+923276650001","email":"info@amzprints.com","address":{"@type":"PostalAddress","streetAddress":"King Road","addressLocality":"Mandi Bahauddin","addressRegion":"Punjab","addressCountry":"PK"},"sameAs":["https://www.facebook.com/amazonprintings/","https://www.instagram.com/amazonprintings/","https://www.tiktok.com/@amazonprintings"]},{"@type":"WebSite","@id":"https://erp.amzprints.com/#website","name":"Amazon Printings ERP","url":"https://erp.amzprints.com/","publisher":{"@id":"https://amzprints.com/#organization"}},{"@type":"WebApplication","@id":"https://erp.amzprints.com/#app","name":"Amazon Printings ERP","url":"https://erp.amzprints.com/","applicationCategory":"BusinessApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript","provider":{"@id":"https://amzprints.com/#organization"}}]}</script>
     </head>
     <body>
-        <noscript>You need to enable JavaScript to run this app.</noscript>
+        <!-- For search engines and AI agents, which do not run the app. Same text as public/index.md. -->
+        <noscript>
+            <h1>Amazon Printings ERP</h1>
+            <p>You need to enable JavaScript to run this app.</p>
+            <p>This is the staff system of Amazon Printings, a printing and advertising company on King Road, Mandi Bahauddin, with a branch in Johar Town, Lahore. Staff use it for orders, invoices, stock and accounts, and need a login. Customers do not need this system to order: use the shop on our website or contact us.</p>
+            <h2>Open to customers</h2>
+            <ul>
+                <li><a href="/track">Track an order</a>: enter the tracking ID on your slip or message.</li>
+                <li><a href="/portal">Customer portal</a>: log in to see your account and card.</li>
+            </ul>
+            <h2>Our website</h2>
+            <ul>
+                <li><a href="https://amzprints.com/products/">Shop</a></li>
+                <li><a href="https://amzprints.com/pricing/">Pricing</a></li>
+                <li><a href="https://amzprints.com/about/">About</a></li>
+                <li><a href="https://amzprints.com/contact/">Contact</a></li>
+                <li><a href="https://amzprints.com/privacy/">Privacy policy</a></li>
+            </ul>
+            <h2>Contact</h2>
+            <p>Phone and WhatsApp: <a href="tel:+923276650001">+92 327 6650001</a>. Email: <a href="mailto:info@amzprints.com">info@amzprints.com</a>. Open Monday to Saturday, 9:00 am to 8:00 pm.</p>
+        </noscript>
         <div id="root">
             <div class="erp-app-loader" role="status" aria-label="Loading ERP">
                 <img src="/amz-erp-icon.png" width="64" height="64" alt="" />
             </div>
         </div>
         <script type="module" src="/src/main.jsx"></script>
+        <script>
+            // Offers product search and order tracking to an AI agent in the browser. Public data only,
+            // never the signed-in user's. Browsers without this feature do nothing.
+            (function () {
+                var context = document.modelContext || navigator.modelContext;
+                if (!context || typeof context.registerTool !== 'function') return;
+                function ask(method, params) {
+                    return fetch('https://api.amzprints.com/mcp', {
+                        method: 'POST',
+                        credentials: 'omit',
+                        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+                        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: method, params: params }),
+                    }).then(function (response) { return response.json(); }).then(function (answer) {
+                        if (answer.error) throw new Error(answer.error.message);
+                        return answer.result;
+                    });
+                }
+                ask('tools/list', {}).then(function (list) {
+                    list.tools.forEach(function (tool) {
+                        context.registerTool(Object.assign({}, tool, {
+                            execute: function (input) { return ask('tools/call', { name: tool.name, arguments: input || {} }); },
+                        }));
+                    });
+                }).catch(function (error) { console.warn('Agent tools not available', error); });
+            })();
+        </script>
     </body>
 </html>

@@ -2,6 +2,22 @@ const { defineConfig, loadEnv } = require('vite');
 const react = require('@vitejs/plugin-react');
 const path = require('path');
 
+/** The homepage changes with each release, so the sitemap carries the build date. */
+const sitemap = {
+  name: 'sitemap',
+  generateBundle() {
+    this.emitFile({
+      type: 'asset',
+      fileName: 'sitemap.xml',
+      source: `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://erp.amzprints.com/</loc><lastmod>${new Date().toISOString().slice(0, 10)}</lastmod></url>
+</urlset>
+`,
+    });
+  },
+};
+
 module.exports = defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['VITE_', 'REACT_APP_']);
 
@@ -24,7 +40,7 @@ module.exports = defineConfig(({ mode }) => {
   }
 
   return {
-    plugins: [react({ include: /\.(jsx|js)$/ })],
+    plugins: [react({ include: /\.(jsx|js)$/ }), sitemap],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, 'src'),

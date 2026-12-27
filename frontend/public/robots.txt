@@ -1,0 +1,10 @@
+# Private links to customers' invoices, orders and documents are not for crawlers
+User-agent: *
+Content-Signal: search=yes, ai-train=no
+Allow: /
+Disallow: /invoice/
+Disallow: /po/
+Disallow: /track/
+Disallow: /verify/
+
+Sitemap: https://erp.amzprints.com/sitemap.xml
