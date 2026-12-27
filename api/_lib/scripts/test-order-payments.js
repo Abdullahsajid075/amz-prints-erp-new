@@ -173,7 +173,143 @@ const bookJob = () => ok('POST', '/orders', { ...customer, products: [job()], to
 const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
 const OTHER_PICTURE = 'data:image/jpeg;base64,/9j/4AAQ';
 
+const PAPER = { productId: 'paper', name: 'Photo paper 200g', quantity: 10, rate: 1000, unit: 'pack' };
+function paperShop() {
+  jobShop();
+  tables.vendors = [{ id: 'v1', name: 'Paper House', phone: '0300' }, { id: 'v2', name: 'Spare' }];
+}
+const buy = (extra = {}) => ok('POST', '/purchases', { vendorId: 'v1', vendorName: 'Paper House', status: 'Submitted', items: [PAPER], total: 10000, ...extra });
+const owed = (bill) => { const p = row('purchases', bill.id); return [p.total, p.paid_amount]; };
+const stockNow = () => row('products', 'paper').stock;
+
 const tests = {
+  async 'a vendor bill is paid only by payment entries'() {
+    paperShop();
+    const po = await buy({ paidAmount: 4000 });
+    assert.deepEqual([owed(po), tables.payments.length], [[10000, 0], 0]);
+    // The form of an older page: it saves the order first, then sends the payment.
+    await ok('POST', '/payments', { type: 'outflow', vendorBill: true, category: 'Purchase Payment', amount: 4000, refId: po.id, method: 'Cash' });
+    assert.deepEqual(owed(po), [10000, 4000]);
+    const paid = await ok('POST', `/purchases/${po.id}/pay`, { amount: 1000, method: 'Cash' });
+    assert.deepEqual([owed(po), paid.payment.balanceDue], [[10000, 5000], 5000]);
+    // A page opened before those payments still shows 0 paid. Saving it must not lose them.
+    await ok('PUT', `/purchases/${po.id}`, { ...po, paidAmount: 0, status: 'Received' });
+    assert.deepEqual(owed(po), [10000, 5000]);
+    await refused(409, 'POST', `/purchases/${po.id}/pay`, { amount: 5001, method: 'Cash' });
+    await refused(409, 'PUT', `/purchases/${po.id}`, { ...po, items: [{ ...PAPER, quantity: 4 }], total: 4000 });
+    await refused(409, 'PUT', `/purchases/${po.id}`, { ...po, status: 'Cancelled' });
+    await refused(409, 'DELETE', `/purchases/${po.id}`);
+    assert.deepEqual([owed(po), stockNow()], [[10000, 5000], 13]);
+  },
+  async 'a wrong vendor payment is cancelled and the bill is due again'() {
+    paperShop();
+    const po = await buy();
+    const { payment } = await ok('POST', `/purchases/${po.id}/pay`, { amount: 3000, method: 'Cash' });
+    await refused(409, 'DELETE', `/payments/${payment.id}`);
+    await refused(409, 'PUT', `/payments/${payment.id}`, { ...payment, amount: 100 });
+    await ok('POST', `/payments/${payment.id}/cancel`, { reason: 'wrong bill' });
+    assert.deepEqual(owed(po), [10000, 0]);
+    await refused(409, 'POST', `/payments/${payment.id}/cancel`, { reason: 'wrong bill' });
+
+    // One payment that was spread over two bills.
+    const second = await buy({ total: 2000 });
+    row('purchases', po.id).paid_amount = 10000;
+    row('purchases', second.id).paid_amount = 500;
+    tables.payments.push({ id: 'vpay_1', type: 'outflow', category: 'Vendor Payment', ref_id: 'vpay_1', customer_id: 'v1', amount: 10500, vendor_allocations: [{ id: po.id, amountCents: 1000000 }, { id: second.id, amountCents: 50000 }] });
+    await refused(409, 'DELETE', '/payments/vpay_1');
+    await ok('POST', '/payments/vpay_1/cancel', { reason: 'cheque returned' });
+    assert.deepEqual([owed(po), owed(second)], [[10000, 0], [2000, 0]]);
+    await ok('DELETE', `/purchases/${po.id}`);
+  },
+  async 'stock follows a received purchase when it is corrected'() {
+    paperShop();
+    const po = await buy({ status: 'Received' });
+    assert.equal(stockNow(), 13);
+    await ok('PUT', `/purchases/${po.id}`, { ...po, status: 'Received', items: [{ ...PAPER, quantity: 6 }], total: 6000 });
+    assert.equal(stockNow(), 9);
+    const back = await ok('PUT', `/purchases/${po.id}`, { ...po, status: 'Submitted', items: [{ ...PAPER, quantity: 6 }], total: 6000, actualDeliveryDate: '2026-12-27' });
+    assert.deepEqual([stockNow(), back.actualDeliveryDate], [3, '']);
+    await ok('PUT', `/purchases/${po.id}`, { ...po, status: 'Received', items: [{ ...PAPER, quantity: 6 }], total: 6000 });
+    await ok('DELETE', `/purchases/${po.id}`);
+    assert.equal(stockNow(), 3);
+    // Nothing enters stock when the order itself could not be saved.
+    failInsert = 'purchases';
+    await call('POST', '/purchases', { status: 'Received', vendorId: 'v1', items: [PAPER], total: 1 });
+    assert.equal(stockNow(), 3);
+  },
+  async 'a customer order becomes ready only when what it sells has arrived'() {
+    paperShop();
+    const linked = async (products, buyLines = [PAPER], more = {}) => {
+      const order = await newOrder(1000, 0, { products, status: 'Order Received', ...more });
+      const po = await buy({ status: 'Received', linkedOrderId: order.orderId, items: buyLines });
+      return [row('orders', order.id).status, po.linkedOrderReady];
+    };
+    const sold = [{ productId: 'paper', name: 'Photo paper 200g', quantity: 5, rate: 200 }];
+    assert.deepEqual(await linked(sold), ['Ready for Delivery', true]);
+    // Paper for a job, or for something still to be printed, does not finish the order.
+    assert.deepEqual(await linked([job()]), ['Order Received', false]);
+    assert.deepEqual(await linked([{ name: 'Business cards', quantity: 1, rate: 1000 }]), ['Order Received', false]);
+    // Another order for the same customer order is still on its way.
+    const order = await newOrder(1000, 0, { products: sold, status: 'Order Received' });
+    const other = await buy({ linkedOrderId: order.orderId });
+    await buy({ status: 'Received', linkedOrderId: order.orderId });
+    assert.equal(row('orders', order.id).status, 'Order Received');
+    await ok('PUT', `/purchases/${other.id}`, { ...other, status: 'Received' });
+    assert.equal(row('orders', order.id).status, 'Ready for Delivery');
+  },
+  async 'goods that arrive set the purchase price and never the sale price'() {
+    paperShop();
+    const paper = async () => (await ok('GET', '/products')).find((p) => p.id === 'paper');
+    const before = await paper();
+    const saleSide = (p) => [p.rate, p.basePrice, p.salePrice, p.effectivePrice];
+    const po = await buy();
+    assert.equal((await paper()).costPrice, null);
+    await ok('PUT', `/purchases/${po.id}`, { ...po, status: 'Received' });
+    assert.equal((await paper()).costPrice, 1000);
+
+    // The same goods again at another price: the newest purchase counts.
+    const later = await buy({ status: 'Received', items: [{ ...PAPER, quantity: 2, rate: 1250 }, { ...PAPER, quantity: 2, rate: 1350 }], total: 5200 });
+    assert.equal((await paper()).costPrice, 1300);
+    // Correcting the older purchase leaves the newer price, correcting the newer one follows.
+    await ok('PUT', `/purchases/${po.id}`, { ...po, status: 'Received', items: [{ ...PAPER, rate: 900 }], total: 9000 });
+    assert.equal((await paper()).costPrice, 1300);
+    await ok('PUT', `/purchases/${later.id}`, { ...later, items: [{ ...PAPER, quantity: 4, rate: 1200 }], total: 4800 });
+    assert.equal((await paper()).costPrice, 1200);
+    assert.deepEqual(saleSide(await paper()), saleSide(before));
+
+    // Products bought before this existed can be filled in once. A price that is there stays.
+    delete tables.settings.find((s) => s.key === 'product_costs').value.paper;
+    await ok('PUT', '/settings', { note: 1 });
+    assert.equal((await ok('POST', '/products/fill-purchase-prices')).filled, 1);
+    assert.ok([900, 1200].includes((await paper()).costPrice));
+    assert.equal((await ok('POST', '/products/fill-purchase-prices')).filled, 0);
+  },
+  async 'a purchase is one expense and a sale counts in full'() {
+    paperShop();
+    tables.expenses = [
+      { id: 'rent', date: '2026-12-02', category: 'Rent', amount: 500 },
+      { id: 'mirror', date: '2026-12-02', category: 'Purchase Payment', amount: 300, description: 'Payment Out · Paper House · Ref ' },
+      { id: 'other', date: '2026-12-02', category: 'Purchase Payment', amount: 40, description: 'Payment Out · Someone else · Ref ' },
+    ];
+    tables.purchases = [{ id: 'gone', date: '2026-12-03', vendor_name: 'Paper House', total: 9999, status: 'Cancelled' }];
+    tables.orders = [{ id: 'o1', order_id: 'ORD-1', date: '2026-12-04', total_amount: 25000, status: 'Delivered' }];
+    const po = await buy({ status: 'Received' });
+    const expect = async () => {
+      const { summary } = await ok('GET', '/reports');
+      assert.deepEqual([summary.revenue, summary.expenses, summary.purchases, summary.profit], [25000, 540, 10000, 14460]);
+      assert.equal((await ok('GET', '/dashboard/stats')).expenses, 10540);
+    };
+    await expect();
+    // Paying the vendor is not a second expense.
+    await ok('POST', `/purchases/${po.id}/pay`, { amount: 10000, method: 'Cash' });
+    await expect();
+  },
+  async 'a vendor with bills or payments cannot be deleted'() {
+    paperShop();
+    await buy();
+    await refused(409, 'DELETE', '/vendors/v1');
+    await ok('DELETE', '/vendors/v2');
+  },
   async 'a purchase order keeps its pictures and the vendor sees only their copy'() {
     tables.vendors = [{ id: 'v1', name: 'Paper House', phone: '0300', address: 'Lahore', notes: 'pays late' }];
     const line = { productId: 'p1', name: 'Art paper', quantity: 20, rate: 50, unit: 'pack' };

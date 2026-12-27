@@ -162,8 +162,8 @@ const Vendors = () => {
       await vendorsAPI.delete(id);
       toast.success('Deleted');
       fetchAll();
-    } catch {
-      toast.error('Failed');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'The vendor could not be deleted');
     }
   };
 

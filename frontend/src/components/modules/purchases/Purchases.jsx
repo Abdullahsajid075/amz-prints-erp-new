@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { FormSection } from '@/components/ui/form-section';
-import { purchasesAPI, vendorsAPI, ordersAPI, productsAPI, paymentsAPI, expensesAPI, settingsAPI } from '@/services/api';
+import { purchasesAPI, vendorsAPI, ordersAPI, productsAPI, settingsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { formatCurrency, formatDate, toDateInputValue, PO_WORKFLOW_STATUSES, normalizePoStatus, isPoPayable, isPoReceived } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
@@ -28,6 +28,9 @@ import { sendPurchaseOrder } from './sendPurchaseOrder';
 import { finishPaymentRecording } from '@/utils/paymentActions';
 import { showVendorPaymentNotification } from '@/utils/vendorPaymentMessage';
 import { useBrand } from '@/context/BrandContext';
+import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
+import { purchasePrice, sellingPrice } from '@/utils/productPrices';
+import { isServiceItem } from '@/utils/inventoryTrack';
 import ProductPicker from '@/components/shared/ProductPicker';
 import { Plus, Search, Edit, Trash2, ShoppingBag, PackageCheck, X, Save, FileText, PackagePlus, Building2, Truck, CreditCard, CalendarDays, Clock3, Eye, Printer } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
@@ -77,7 +80,10 @@ const emptyPurchase = {
   linkedOrderId: '',
   items: [{ _key: 'i_init', productId: '', name: '', quantity: 1, rate: 0, unit: 'piece', variationId: '', variationName: '' }],
   notes: '', totalAmount: 0, paidAmount: 0, poNumber: '',
+  payNow: 0, payMethod: '',
 };
+
+const errorText = (error, fallback) => error?.response?.data?.message || fallback;
 
 /** Normalize GAS/API purchase shapes → UI fields */
 const normalizePurchase = (p = {}) => {
@@ -123,6 +129,7 @@ const normalizePurchase = (p = {}) => {
 
 const Purchases = () => {
   const navigate = useNavigate();
+  const [quickProduct, setQuickProduct] = useState({ open: false, index: 0, name: '' });
   const { company } = useBrand();
   const [deadlineNow, setDeadlineNow] = useState(Date.now);
   useEffect(() => {
@@ -148,6 +155,7 @@ const Purchases = () => {
   const [paymentData, setPaymentData] = useState({ amount: 0, method: 'Cash', date: todayKey(), notes: '' });
   const [paymentMethods, setPaymentMethods] = useState(['Cash', 'Bank Transfer', 'UPI', 'Card', 'Cheque']);
   const [paying, setPaying] = useState(false);
+  const [busyId, setBusyId] = useState('');
   const [searchParams] = useSearchParams();
   const ackPrefillDone = useRef(false);
   // Lists carry no pictures. They are read with one order and kept here by their id.
@@ -206,7 +214,7 @@ const Purchases = () => {
         productId: product?.id || '',
         name: product?.name || pid,
         quantity: qty,
-        rate: Number(product?.costPrice ?? product?.purchasePrice ?? product?.rate ?? 0) || 0,
+        rate: purchasePrice(product),
         unit: product?.unit || 'piece',
       }],
     });
@@ -256,7 +264,7 @@ const Purchases = () => {
     total: purchases.length,
     pending: purchases.filter(isOpenPurchase).length,
     received: purchases.filter((p) => isPoReceived(p.status)).length,
-    totalValue: purchases.reduce((s, p) => s + (p.totalAmount || 0), 0),
+    totalValue: purchases.filter((p) => isPoPayable(p.status)).reduce((s, p) => s + (p.totalAmount || 0), 0),
     unpaid: purchases.filter((p) => isPoPayable(p.status))
       .reduce((s, p) => s + Math.max(0, (p.totalAmount || 0) - (p.paidAmount || 0)), 0),
   };
@@ -298,7 +306,7 @@ const Purchases = () => {
   );
 
   const thisPoTotal = calcTotal();
-  const thisPoPaid = Number(formData.paidAmount) || 0;
+  const thisPoPaid = editing ? Number(editing.paidAmount) || 0 : Number(formData.payNow) || 0;
   const thisPoDue = Math.max(0, thisPoTotal - thisPoPaid);
   const totalPayable = previousPayable + thisPoDue;
 
@@ -313,8 +321,14 @@ const Purchases = () => {
     items: form.items.map((item) => (item._key === key ? { ...item, image, imageId: '' } : item)),
   }));
 
-  const pickProduct = (i, product) => {
+  /** Index -1 puts a new product on the first empty line, or on a line of its own. */
+  const pickProduct = (index, product) => {
     const items = [...formData.items];
+    let i = index < 0 ? items.findIndex((item) => !item.productId && !item.name) : index;
+    if (i < 0) {
+      i = items.length;
+      items.push({ _key: `i_${Date.now()}`, quantity: 1, image: '' });
+    }
     if (!product) {
       items[i] = { ...items[i], productId: '', name: '', variationId: '', variationName: '' };
       setFormData({ ...formData, items });
@@ -324,7 +338,7 @@ const Purchases = () => {
       ...items[i],
       productId: product.id,
       name: product.name || items[i].name,
-      rate: product.costPrice ?? product.purchasePrice ?? items[i].rate,
+      rate: purchasePrice(product) || (items[i].productId === product.id ? items[i].rate : 0),
       unit: product.unit || items[i].unit || 'piece',
       variationId: '',
       variationName: '',
@@ -358,54 +372,50 @@ const Purchases = () => {
     purchase, vendorPhoneFor(purchase, purchase.vendorName), company, { reminder: type === 'delivery' },
   );
 
-  const createVendorPayment = async ({ vendorName, vendorPhone, amount, refId, poNumber, method, date, notes, totalAmount, balanceDue, playChime }) => {
-    if (!paymentsAPI?.create || !(Number(amount) > 0)) return;
+  /** Records a payment on a saved bill, then offers its slip and the vendor's message. */
+  const recordVendorPayment = async (purchase, vendor, { amount, method, date, notes, requestId }) => {
+    const poNumber = purchase.poNumber || purchase.id;
+    const { data } = await purchasesAPI.pay(purchase.id, { amount, requestId, date, method, notes });
+    clearGasCache();
+    const payment = data.payment;
     try {
-      const payment = {
-        type: 'outflow',
-        vendorBill: true,
-        amount: Number(amount),
-        vendorName: vendorName || '',
-        refId: refId || poNumber || '',
-        date: date || todayKey(),
-        category: 'Purchase Payment',
-        method: method || 'Cash',
-        party: vendorName || '',
-        partyPhone: vendorPhone || '',
-        phone: vendorPhone || '',
-        reference: poNumber || refId || '',
-        notes: notes || `Vendor payment — PO ${poNumber || refId || ''}`,
-        totalAmount: Number(totalAmount != null ? totalAmount : amount),
-        balanceDue: Number(balanceDue != null ? balanceDue : 0),
-      };
-      const res = await paymentsAPI.create(payment);
-      playChime?.();
-      const saved = res?.data || payment;
-      const slip = await finishPaymentRecording(saved, {
+      const slip = await finishPaymentRecording(payment, {
         company: company || {},
         extras: {
-          customerName: vendorName,
-          customerPhone: vendorPhone,
-          reference: poNumber || refId || '',
+          customerName: purchase.vendorName,
+          customerPhone: payment.partyPhone || vendor?.phone || '',
+          reference: poNumber,
           notes: payment.notes,
           totalAmount: payment.totalAmount,
           balanceDue: payment.balanceDue,
-          category: 'Purchase Payment',
+          category: payment.category,
         },
         notify: false,
         sendEmail: false,
       });
-      showVendorPaymentNotification(slip, saved.whatsapp, company);
-    } catch (err) {
-      console.error('Payment create failed', err);
-      toast.error('Purchase saved but payment record failed');
+      showVendorPaymentNotification(slip, data.whatsapp, company);
+    } catch (slipErr) {
+      console.warn('Vendor payment slip/WhatsApp failed', slipErr);
     }
+    return Number(payment.balanceDue) || 0;
+  };
+
+  const tellReceived = (saved) => {
+    toast.success('Purchase received. Stock is updated.');
+    if (!saved.linkedOrderId) return;
+    toast.info(saved.linkedOrderReady
+      ? `Order ${saved.linkedOrderId} is Ready for Delivery.`
+      : `Order ${saved.linkedOrderId} keeps its stage: it still has work or items left.`);
   };
 
   const handleSave = async (e) => {
     e.preventDefault();
     if (!formData.vendorId) {
       toast.error('Select a vendor — or add a new vendor first');
+      return;
+    }
+    if (!formData.items.length) {
+      toast.error('Add at least one item');
       return;
     }
     if (!formData.items.every((it) => it.productId)) {
@@ -421,6 +431,21 @@ const Purchases = () => {
       toast.error(`Select a variation — ${missingVar.name || 'item'}`);
       return;
     }
+    const noQuantity = formData.items.find((it) => !(Number(it.quantity) > 0));
+    if (noQuantity) {
+      toast.error(`Enter the quantity of ${noQuantity.name || 'every item'}`);
+      return;
+    }
+    const totalAmount = calcTotal();
+    const payNow = editing ? 0 : Number(formData.payNow) || 0;
+    if (payNow > totalAmount) {
+      toast.error(`The payment cannot be more than the bill (${formatCurrency(totalAmount)})`);
+      return;
+    }
+    if (payNow > 0 && !isPoPayable(formData.status)) {
+      toast.error('A cancelled or reversed purchase cannot be paid');
+      return;
+    }
     // The server takes 4 MB at once; pictures saved before are not sent again.
     if (formData.items.reduce((size, item) => size + (item.image?.length || 0), 0) > 3500000) {
       toast.error('Too many new pictures at once. Save some first, then edit this PO to add the rest.');
@@ -433,9 +458,6 @@ const Purchases = () => {
       setSaving(false);
       return;
     }
-    const totalAmount = calcTotal();
-    let paidAmount = Number(formData.paidAmount) || 0;
-    if (paidAmount > totalAmount) paidAmount = totalAmount;
     const payload = {
       vendorId: String(vendor.id),
       vendorName: String(vendor.name || '').trim(),
@@ -443,9 +465,7 @@ const Purchases = () => {
       purchaseDate: toDateInputValue(formData.purchaseDate) || todayKey(),
       date: toDateInputValue(formData.purchaseDate) || todayKey(),
       expectedDeliveryDate: toDateInputValue(formData.expectedDeliveryDate) || '',
-      actualDeliveryDate: formData.status === 'Received'
-        ? (toDateInputValue(formData.actualDeliveryDate) || todayKey())
-        : (toDateInputValue(formData.actualDeliveryDate) || ''),
+      actualDeliveryDate: formData.status === 'Received' ? (toDateInputValue(formData.actualDeliveryDate) || todayKey()) : '',
       status: normalizePoStatus(formData.status || 'Draft'),
       linkedOrderId: formData.linkedOrderId || '',
       items: formData.items.map(({ productId, name, quantity, rate, unit, variationId, variationName, image, imageId }) => ({
@@ -456,15 +476,10 @@ const Purchases = () => {
       notes: formData.notes || '',
       totalAmount,
       total: totalAmount,
-      paidAmount,
-      paid: paidAmount,
       poNumber: formData.poNumber || editing?.poNumber || '',
       purchaseNo: formData.poNumber || editing?.poNumber || '',
-      paymentStatus: paidAmount >= totalAmount && totalAmount > 0 ? 'Paid'
-        : paidAmount > 0 ? 'Partially Paid' : 'Unpaid',
     };
-    const paymentAmount = Math.max(0, paidAmount - (Number(editing?.paidAmount) || 0));
-    const playChime = paymentAmount > 0 && isPoPayable(payload.status) ? preparePaymentChime() : undefined;
+    const playChime = payNow > 0 ? preparePaymentChime() : undefined;
     try {
       let saved;
       const wasReceived = isPoReceived(editing?.status);
@@ -489,62 +504,53 @@ const Purchases = () => {
         sendVendorWhatsApp({ ...saved, vendorName: vendor?.name || payload.vendorName }, 'po');
       }
 
-      if (paymentAmount > 0 && isPoPayable(payload.status)) {
-        await createVendorPayment({
-          playChime,
-          vendorName: vendor?.name || payload.vendorName,
-          vendorPhone: vendor?.phone || '',
-          amount: paymentAmount,
-          refId: saved?.id || editing?.id,
-          poNumber: saved?.poNumber || editing?.poNumber,
-          method: 'Cash',
-          date: payload.purchaseDate,
-          totalAmount,
-          balanceDue: Math.max(0, totalAmount - paidAmount),
-        });
-      }
-
-      if (formData.status === 'Received' && !wasReceived) {
-        toast.success('Purchase received — inventory updated from this PO');
-      }
-
+      if (payload.status === 'Received' && !wasReceived) tellReceived(saved);
       setDialogOpen(false);
+
+      if (payNow > 0) {
+        try {
+          await recordVendorPayment(saved, vendor, {
+            amount: payNow, method: formData.payMethod || paymentMethods[0] || 'Cash', date: payload.purchaseDate, requestId: vendorPaymentRequestId(),
+          });
+          playChime?.();
+        } catch (payErr) {
+          console.error('Payment on new PO failed', payErr);
+          toast.error(`${errorText(payErr, 'The payment was not recorded.')} The purchase order is saved. Use Pay vendor on it.`, { duration: 10000 });
+        }
+      }
       fetchAll();
     } catch (err) {
       console.error(err);
-      toast.error('Failed');
+      toast.error(errorText(err, 'The purchase order could not be saved'));
     } finally { setSaving(false); }
   };
 
   const markReceived = async (p) => {
-    if (!window.confirm('Mark as received? Inventory will update automatically from this PO.')) return;
+    if (busyId || !window.confirm('Mark as received? Stock will update from this PO.')) return;
     const row = normalizePurchase(p);
+    setBusyId(row.id);
     try {
-      await purchasesAPI.update(row.id, {
-        ...row,
-        vendorId: row.vendorId,
-        vendorName: row.vendorName,
-        purchaseDate: row.purchaseDate,
-        items: row.items,
-        totalAmount: row.totalAmount,
-        paidAmount: row.paidAmount,
-        status: 'Received',
-        actualDeliveryDate: todayKey(),
+      const { data } = await purchasesAPI.update(row.id, {
+        ...row, notes: purchaseNotes(row.notes), status: 'Received', actualDeliveryDate: todayKey(),
       });
-      toast.success('Marked received. Inventory updated from this purchase.');
-      if (row.linkedOrderId) toast.info(`Linked order ${row.linkedOrderId} is Ready for Delivery when stock covers it.`);
+      tellReceived(normalizePurchase(data));
       fetchAll();
     } catch (err) {
       console.error(err);
-      toast.error('Failed');
-    }
+      toast.error(errorText(err, 'The purchase could not be marked as received'));
+    } finally { setBusyId(''); }
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Delete this purchase?')) {
-      try { await purchasesAPI.delete(id); toast.success('Deleted'); fetchAll(); }
-      catch (e) { toast.error('Failed'); }
-    }
+    if (busyId || !window.confirm('Delete this purchase?')) return;
+    setBusyId(id);
+    try {
+      await purchasesAPI.delete(id);
+      toast.success('Deleted');
+      fetchAll();
+    } catch (err) {
+      toast.error(errorText(err, 'The purchase could not be deleted'), { duration: 8000 });
+    } finally { setBusyId(''); }
   };
 
   const openPayment = (purchase) => {
@@ -586,110 +592,16 @@ const Purchases = () => {
     setPaying(true);
     try {
       const vendor = vendors.find((v) => String(v.id) === String(paymentPurchase.vendorId));
-      const poNumber = paymentPurchase.poNumber || paymentPurchase.purchaseNo || paymentPurchase.id;
-      const notes = paymentData.notes || `Vendor bill payment — PO ${poNumber}`;
-      const payBody = {
+      const remaining = await recordVendorPayment(paymentPurchase, vendor, {
         amount,
         requestId: paymentData.requestId,
         date: paymentData.date,
         method: paymentData.method,
-        notes,
-        partyPhone: vendor?.phone || '',
-        partyEmail: vendor?.email || '',
-      };
-
-      let result;
-      try {
-        const res = await purchasesAPI.pay(paymentPurchase.id, payBody);
-        result = res?.data || {};
-      } catch (atomicErr) {
-        // Only a confirmed missing route is safe to retry through the legacy flow.
-        if (atomicErr.response?.status !== 404
-          || !/^not found:/i.test(atomicErr.response?.data?.message || '')) throw atomicErr;
-        console.warn('Atomic pay endpoint unavailable, using fallback', atomicErr);
-        const paidAmount = Number(paymentPurchase.paidAmount) + amount;
-        const fullyPaid = paidAmount >= Number(paymentPurchase.totalAmount);
-        const purchaseStatus = isPoReceived(paymentPurchase.status)
-          ? 'Received'
-          : (paymentPurchase.status || 'Submitted');
-        await purchasesAPI.update(paymentPurchase.id, {
-          ...paymentPurchase,
-          paidAmount,
-          paid: paidAmount,
-          status: purchaseStatus,
-          paymentStatus: fullyPaid ? 'Paid' : 'Partially Paid',
-        });
-        const payment = {
-          date: paymentData.date,
-          type: 'outflow',
-          vendorBill: true,
-          category: 'Purchase Payment',
-          method: paymentData.method,
-          vendorId: paymentPurchase.vendorId || '',
-          vendorName: paymentPurchase.vendorName || '',
-          party: paymentPurchase.vendorName || '',
-          partyPhone: vendor?.phone || '',
-          phone: vendor?.phone || '',
-          reference: poNumber,
-          refId: paymentPurchase.id,
-          amount,
-          totalAmount: paymentPurchase.totalAmount,
-          balanceDue: Math.max(0, outstanding - amount),
-          notes,
-        };
-        const payRes = await paymentsAPI.create(payment);
-        await expensesAPI.create({
-          date: paymentData.date,
-          category: 'Purchase Payment',
-          amount,
-          description: `Vendor bill payment · ${paymentPurchase.vendorName || 'Vendor'} · PO ${poNumber}`,
-          paymentMethod: paymentData.method,
-        });
-        result = {
-          purchase: { paidAmount, outstanding: Math.max(0, outstanding - amount) },
-          payment: { ...payment, ...(payRes?.data || {}) },
-          whatsapp: payRes?.data?.whatsapp,
-        };
-      }
-
+        notes: paymentData.notes || `Vendor bill payment — PO ${paymentPurchase.poNumber || paymentPurchase.id}`,
+      });
       playChime?.();
-      const savedPayment = {
-        type: 'outflow',
-        category: 'Purchase Payment',
-        party: paymentPurchase.vendorName || '',
-        partyPhone: vendor?.phone || result?.payment?.partyPhone || '',
-        amount,
-        method: paymentData.method,
-        reference: poNumber,
-        date: paymentData.date,
-        notes,
-        totalAmount: Number(paymentPurchase.totalAmount) || 0,
-        balanceDue: Number(result?.payment?.balanceDue ?? Math.max(0, outstanding - amount)) || 0,
-        ...(result?.payment || {}),
-      };
-      try {
-        const slip = await finishPaymentRecording(savedPayment, {
-          company: company || {},
-          extras: {
-            customerName: paymentPurchase.vendorName,
-            customerPhone: savedPayment.partyPhone,
-            reference: poNumber,
-            notes,
-            totalAmount: savedPayment.totalAmount,
-            balanceDue: savedPayment.balanceDue,
-            category: 'Purchase Payment',
-          },
-          notify: false,
-          sendEmail: false,
-        });
-        showVendorPaymentNotification(slip, result.whatsapp, company);
-      } catch (slipErr) {
-        console.warn('Vendor payment slip/WhatsApp failed', slipErr);
-      }
-
-      clearGasCache();
       setPaymentPurchase(null);
-      const remaining = Number(result?.purchase?.outstanding ?? Math.max(0, outstanding - amount));
+      setViewOpen(false);
       toast.success(remaining <= 0 ? 'Vendor bill paid in full' : 'Partial vendor payment recorded');
       fetchAll();
     } catch (err) {
@@ -724,7 +636,8 @@ const Purchases = () => {
           {
             items: [
               isPoPayable(purchase.status) && balance > 0 && { label: 'Pay vendor', icon: CreditCard, iconClass: 'text-emerald-700', hint: formatCurrency(balance), onSelect: () => openPayment(purchase), testId: `pay-vendor-bill-${purchase.id}` },
-              canReceive && { label: 'Mark received', icon: PackageCheck, onSelect: () => markReceived(purchase) },
+              canReceive && { label: 'Mark received', icon: PackageCheck, hint: 'Adds to stock', onSelect: () => markReceived(purchase) },
+              { label: 'View details', icon: Eye, onSelect: () => openView(purchase) },
               { label: 'Open purchase order', icon: FileText, hint: 'Print / PDF', onSelect: () => navigate(`/purchases/orders/${purchase.id}`), testId: `open-purchase-${purchase.id}` },
               { label: 'Edit purchase order', icon: Edit, onSelect: () => openEdit(purchase) },
             ],
@@ -863,15 +776,15 @@ const Purchases = () => {
                 <section aria-labelledby="closed-purchases-heading" className="erp-panel min-w-0 p-3 sm:p-4">
                   <h3 id="closed-purchases-heading" className="mb-3 font-display text-lg font-bold text-ink">Closed purchase orders</h3>
                   <div className="overflow-x-auto rounded-md" role="region" aria-labelledby="closed-purchases-heading" tabIndex={0}>
-                    <table className="w-full min-w-[720px] text-left text-sm" aria-labelledby="closed-purchases-heading">
+                    <table className="w-full md:min-w-[720px] text-left text-sm" aria-labelledby="closed-purchases-heading">
                       <thead className="border-b bg-muted text-xs font-semibold text-muted-foreground">
                         <tr>
                           <th scope="col" className="px-3 py-2">PO #</th>
-                          <th scope="col" className="px-3 py-2">Vendor</th>
-                          <th scope="col" className="px-3 py-2">Date</th>
-                          <th scope="col" className="px-3 py-2">Delivery</th>
-                          <th scope="col" className="px-3 py-2">Status</th>
-                          <th scope="col" className="px-3 py-2 text-right">Paid</th>
+                          <th scope="col" className="px-3 py-2 max-md:hidden">Vendor</th>
+                          <th scope="col" className="px-3 py-2 max-md:hidden">Date</th>
+                          <th scope="col" className="px-3 py-2 max-md:hidden">Delivery</th>
+                          <th scope="col" className="px-3 py-2 max-md:hidden">Status</th>
+                          <th scope="col" className="px-3 py-2 text-right max-md:hidden">Paid</th>
                           <th scope="col" className="px-3 py-2 text-right">Amount</th>
                           <th scope="col" className="px-3 py-2 text-right">Actions</th>
                         </tr>
@@ -880,17 +793,24 @@ const Purchases = () => {
                         {closedPurchases.map((purchase) => (
                           <tr key={purchase.id} className="hover:bg-muted/50" data-testid={`purchase-row-${purchase.id}`}>
                             <th scope="row" className="px-3 py-2 font-bold text-ink">
-                              {purchase.poNumber || 'Purchase order'}
+                              <span className="block md:hidden">{purchase.vendorName || 'Vendor unspecified'}</span>
+                              <span className="max-md:text-xs max-md:font-normal max-md:text-muted-foreground">{purchase.poNumber || 'Purchase order'}</span>
+                              <span className="mt-1 block md:hidden"><Badge className={statusColor(purchase.status)}>{purchase.status}</Badge></span>
                               {purchase.vendorInvoiceNumber && <p className="text-xs font-normal text-muted-foreground">Inv: {purchase.vendorInvoiceNumber}</p>}
                               {purchase.linkedOrderId && <p className="text-xs font-normal text-primary">{purchase.linkedOrderId}</p>}
                             </th>
-                            <td className="px-3 py-2">{purchase.vendorName || 'Vendor unspecified'}</td>
-                            <td className="whitespace-nowrap px-3 py-2">{formatDate(purchase.purchaseDate) || '—'}</td>
-                            <td className="whitespace-nowrap px-3 py-2">{formatDate(purchase.actualDeliveryDate || purchase.expectedDeliveryDate) || '—'}</td>
-                            <td className="px-3 py-2"><Badge className={statusColor(purchase.status)}>{purchase.status}</Badge></td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right">{formatCurrency(purchase.paidAmount)}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right font-bold text-ink">{formatCurrency(purchase.totalAmount)}</td>
-                            <td className="px-3 py-2"><div className="flex items-center justify-end gap-1">{viewPurchaseButton(purchase)}{purchaseMenu(purchase)}</div></td>
+                            <td className="px-3 py-2 max-md:hidden">{purchase.vendorName || 'Vendor unspecified'}</td>
+                            <td className="whitespace-nowrap px-3 py-2 max-md:hidden">{formatDate(purchase.purchaseDate) || '—'}</td>
+                            <td className="whitespace-nowrap px-3 py-2 max-md:hidden">{formatDate(purchase.actualDeliveryDate || purchase.expectedDeliveryDate) || '—'}</td>
+                            <td className="px-3 py-2 max-md:hidden"><Badge className={statusColor(purchase.status)}>{purchase.status}</Badge></td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right max-md:hidden">{formatCurrency(purchase.paidAmount)}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right font-bold text-ink">
+                              {formatCurrency(purchase.totalAmount)}
+                              {isPoPayable(purchase.status) && purchase.totalAmount - purchase.paidAmount > 0.009 && (
+                                <p className="text-xs font-semibold text-red-600">{formatCurrency(purchase.totalAmount - purchase.paidAmount)} due</p>
+                              )}
+                            </td>
+                            <td className="px-3 py-2"><div className="flex items-center justify-end gap-1"><span className="max-md:hidden">{viewPurchaseButton(purchase)}</span>{purchaseMenu(purchase)}</div></td>
                           </tr>
                         ))}
                       </tbody>
@@ -979,16 +899,34 @@ const Purchases = () => {
                   <SelectContent>{PO_STATUS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
-              <div><Label>Paid Amount</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={formData.paidAmount}
-                  onChange={(e) => setFormData({ ...formData, paidAmount: parseFloat(e.target.value) || 0 })}
-                  data-testid="paid-amount"
-                />
-              </div>
+              {editing ? (
+                <div>
+                  <Label>Paid</Label>
+                  <Input disabled value={formatCurrency(thisPoPaid)} data-testid="paid-amount" />
+                  {isPoPayable(editing.status) && <p className="mt-1 text-xs text-gray-500">To pay more, use Pay vendor on this order.</p>}
+                </div>
+              ) : (
+                <>
+                  <div><Label>Paying now</Label>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={formData.payNow}
+                      onChange={(e) => setFormData({ ...formData, payNow: parseFloat(e.target.value) || 0 })}
+                      data-testid="paid-amount"
+                    />
+                  </div>
+                  {formData.payNow > 0 && (
+                    <div><Label>Payment Method</Label>
+                      <Select value={formData.payMethod || paymentMethods[0]} onValueChange={(v) => setFormData({ ...formData, payMethod: v })}>
+                        <SelectTrigger data-testid="pay-method"><SelectValue /></SelectTrigger>
+                        <SelectContent>{paymentMethods.map((method) => <SelectItem key={method} value={method}>{method}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </div>
+                  )}
+                </>
+              )}
               <div className="col-span-full"><Label>Linked Customer Order</Label>
                 <Select value={formData.linkedOrderId || undefined} onValueChange={(v) => setFormData({ ...formData, linkedOrderId: v === 'none' ? '' : v })}>
                   <SelectTrigger><SelectValue placeholder="Open orders only" /></SelectTrigger>
@@ -1002,7 +940,7 @@ const Purchases = () => {
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-gray-500 mt-1">
-                  Only open orders (not Delivered / Cancelled). Auto-updates to &quot;Ready for Delivery&quot; when PO is received.
+                  Only open orders. When this PO is received, the order moves to &quot;Ready for Delivery&quot; only if everything it sells is in stock and nothing is left to print.
                 </p>
                 {!linkableOrders.length && (
                   <p className="text-[11px] text-amber-700 mt-1">No open customer orders available to link.</p>
@@ -1015,7 +953,7 @@ const Purchases = () => {
               className="block"
               action={(
                 <div className="flex gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={() => navigate('/warehouse/products?new=1')}>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setQuickProduct({ open: true, index: -1, name: '' })}>
                     <PackagePlus className="h-3 w-3 mr-1" />Add New Product
                   </Button>
                   <Button type="button" size="sm" variant="outline" onClick={addItem}><Plus className="h-3 w-3 mr-1" />Add Item</Button>
@@ -1025,7 +963,7 @@ const Purchases = () => {
               {!products.length && (
                 <div className="mb-2 rounded-lg border border-dashed border-orange-300 bg-orange-50/60 p-3 text-center text-sm">
                   Catalog empty —{' '}
-                  <button type="button" className="underline font-medium text-orange-700" onClick={() => navigate('/warehouse/products?new=1')}>
+                  <button type="button" className="underline font-medium text-orange-700" onClick={() => setQuickProduct({ open: true, index: -1, name: '' })}>
                     Add New Product
                   </button>
                 </div>
@@ -1041,7 +979,7 @@ const Purchases = () => {
                         value={item.productId || ''}
                         selectedName={item.name}
                         onSelect={(p) => pickProduct(i, p)}
-                        onAddNew={() => navigate('/warehouse/products?new=1')}
+                        onAddNew={(name) => setQuickProduct({ open: true, index: i, name: typeof name === 'string' ? name : '' })}
                         allowCreate
                         label="Product * (search and select)"
                         placeholder="Search product or service by name"
@@ -1078,11 +1016,18 @@ const Purchases = () => {
                         testId={`purchase-picture-${i}`}
                       />
                       <div className="grid grid-cols-12 gap-2 items-end">
-                        <div className="col-span-3"><Label className="text-xs">Quantity</Label><Input type="number" min="1" value={item.quantity} onChange={(e) => updateItem(i, 'quantity', parseInt(e.target.value) || 0)} /></div>
+                        <div className="col-span-3"><Label className="text-xs">Quantity</Label><Input type="number" min="0" step="any" value={item.quantity} onChange={(e) => updateItem(i, 'quantity', parseFloat(e.target.value) || 0)} /></div>
                         <div className="col-span-3"><Label className="text-xs">Purchase Price</Label><Input type="number" step="0.01" min="0" value={item.rate} onChange={(e) => updateItem(i, 'rate', parseFloat(e.target.value) || 0)} /></div>
                         <div className="col-span-4"><Label className="text-xs">Subtotal</Label><Input disabled value={formatCurrency(item.quantity * item.rate)} /></div>
                         <div className="col-span-2 flex justify-end"><Button type="button" size="icon" variant="ghost" onClick={() => removeItem(i)}><Trash2 className="h-4 w-4 text-red-600" /></Button></div>
                       </div>
+                      {product && !isServiceItem(product) && (
+                        <p className={`text-xs ${Number(item.rate) > 0 && Number(item.rate) >= sellingPrice(product) ? 'font-medium text-red-700' : 'text-gray-600'}`} data-testid={`po-sale-price-${i}`}>
+                          {!(sellingPrice(product) > 0) ? 'This product has no sale price yet. Add it on the product.'
+                            : Number(item.rate) >= sellingPrice(product) ? `You sell this at ${formatCurrency(sellingPrice(product))}, so there is no profit. Raise its sale price on the product.`
+                              : `You sell this at ${formatCurrency(sellingPrice(product))}. Receiving this order updates only the purchase price.`}
+                        </p>
+                      )}
                     </div>
                   );
                 })}
@@ -1273,6 +1218,16 @@ const Purchases = () => {
           )}
         </DialogContent>
       </Dialog>
+
+      <ProductQuickCreate
+        open={quickProduct.open}
+        initialName={quickProduct.name}
+        onOpenChange={(open) => setQuickProduct((q) => ({ ...q, open }))}
+        onCreated={(created) => {
+          setProducts((list) => [created, ...list]);
+          pickProduct(quickProduct.index, created);
+        }}
+      />
     </div>
   );
 };

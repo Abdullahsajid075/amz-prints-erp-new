@@ -107,6 +107,8 @@ const {
   syncLinkedOrderBalances,
   updateLinkedInvoice,
 } = require('../lib/orderPayments');
+const { assertPaidStays, payPurchase } = require('../lib/purchasePayments');
+const { livePurchases, purchaseSpending, withoutBillPayments } = require('../lib/spending');
 const { linesOf, linesToSave, purchaseIdFromCode, vendorCopy, withoutPictures } = require('../lib/purchaseOrders');
 const { findDuplicateContact, duplicateContactMessage } = require('../lib/duplicateGuard');
 const { assistantStep, assistantStatus, canUse } = require('../lib/assistant');
@@ -324,7 +326,7 @@ const LEAN_PAYMENT_COLS = 'id,date,type,amount,customer_id,customer_name,party_p
 /** Live expenses table has approved, not status. */
 const LEAN_EXPENSE_COLS = 'id,date,amount,approved,description,category,payment_method,paid_to';
 /** Live purchases table has date, not purchase_date. */
-const LEAN_PURCHASE_COLS = 'id,date,vendor_id,vendor_name,total,paid_amount,status';
+const LEAN_PURCHASE_COLS = 'id,purchase_no,date,vendor_id,vendor_name,total,paid_amount,status';
 
 async function loadVendorPayables(vendors) {
   const { data, error } = await supabase.rpc('erp_vendor_payable_totals');
@@ -345,7 +347,7 @@ function canRecordVendorPayment(user) {
   return !permissions.length || permissions.includes('accounts') || permissions.some((permission) => /vendor|payable/.test(permission));
 }
 
-function buildMonthlySales(orders, expenses) {
+function buildMonthlySales(orders, expenses, purchases) {
   const months = [];
   const [year, month] = today().split('-').map(Number);
   for (let i = 5; i >= 0; i -= 1) {
@@ -372,6 +374,10 @@ function buildMonthlySales(orders, expenses) {
     const key = dateKey(e.date).slice(0, 7);
     if (!index[key]) return;
     index[key].expenses += num(e.amount);
+  });
+  livePurchases(purchases).forEach((p) => {
+    const key = dateKey(p.date).slice(0, 7);
+    if (index[key]) index[key].expenses += num(p.total);
   });
   return months;
 }
@@ -770,14 +776,20 @@ async function rememberMaterials(products) {
   if (Object.keys(fresh).length) await saveSettingsObject({ [MATERIALS_KEY]: { ...setup, ...fresh } });
 }
 
-async function applyPurchaseStockDelta(items, sign) {
-  const catalog = await dbSelectSafe('products', 'id,name,stock,product_type,category,track_inventory,variations');
-  const rows = catalog || [];
-  for (const item of Array.isArray(items) ? items : []) {
-    const qty = num(item.quantity) * Number(sign);
-    if (!qty) continue;
-    const row = findCatalogProduct(rows, item);
-    if (!row || isServiceProduct(row) || !productTracksInventory(row)) continue;
+/** Brings `arrived` lines into stock and takes `returned` lines out. The same line in both changes nothing. */
+async function movePurchaseStock(arrived, returned = []) {
+  const rows = await dbSelect('products', 'id,name,stock,product_type,category,track_inventory,variations');
+  const moves = new Map();
+  for (const [items, sign] of [[arrived, 1], [returned, -1]]) {
+    for (const item of asArray(items)) {
+      const row = findCatalogProduct(rows, item);
+      if (!row || isServiceProduct(row) || !productTracksInventory(row)) continue;
+      const key = `${row.id}|${item.variationId || item.variation_id || ''}`;
+      moves.set(key, { row, item, qty: (moves.get(key)?.qty || 0) + num(item.quantity) * sign });
+    }
+  }
+  for (const { row, item, qty } of moves.values()) {
+    if (Math.abs(qty) < 1e-9) continue;
     const next = applyOnHandDelta(row, {
       variationId: item.variationId || item.variation_id || '',
       qty,
@@ -831,29 +843,111 @@ async function vendorOf(purchase) {
   return data;
 }
 
-async function applyPurchaseInventoryTransition(existing, row, user) {
-  const wasReceived = isReceivedPurchaseStatus(existing?.status);
+/** Moves stock for a purchase about to be saved. Returns how to undo that, and whether the goods arrived just now. */
+async function applyPurchaseInventoryTransition(existing, row) {
+  const wasIn = isReceivedPurchaseStatus(existing?.status) && purchaseHasStockApplied(existing);
   const nowReceived = isReceivedPurchaseStatus(row.status);
-  const applied = purchaseHasStockApplied(existing) || purchaseHasStockApplied(row);
-  if (nowReceived && !wasReceived && !applied) {
-    await applyPurchaseStockDelta(row.items, 1);
-    row.notes = withStockAppliedNote(row.notes);
-    if (!row.actual_delivery_date) row.actual_delivery_date = today();
-    await markLinkedOrderReady(row, user);
-  } else if (!nowReceived && wasReceived && applied) {
-    await applyPurchaseStockDelta(existing.items || row.items, -1);
-    row.notes = withoutStockAppliedNote(row.notes);
-  } else if (nowReceived && applied) {
-    row.notes = withStockAppliedNote(row.notes);
+  const arrived = nowReceived && !isReceivedPurchaseStatus(existing?.status) && !purchaseHasStockApplied(existing);
+  row.notes = withoutStockAppliedNote(row.notes);
+  if (nowReceived && !row.actual_delivery_date) row.actual_delivery_date = today();
+  // Screens read a delivery date as "received", so an order that is not received has none.
+  if (!nowReceived) row.actual_delivery_date = '';
+  if (nowReceived && (arrived || purchaseHasStockApplied(existing))) row.notes = withStockAppliedNote(row.notes);
+
+  const before = wasIn ? existing.items : [];
+  const after = arrived || (wasIn && nowReceived) ? row.items : [];
+  await movePurchaseStock(after, before);
+  return { arrived, undo: () => movePurchaseStock(before, after) };
+}
+
+/** What one unit of each product cost in these lines. A product on several lines gets their average. */
+function unitCosts(items, catalog) {
+  const bought = new Map();
+  for (const item of asArray(items)) {
+    const product = findCatalogProduct(catalog, item);
+    if (!product || isServiceProduct(product) || !(num(item.rate) > 0) || !(num(item.quantity) > 0)) continue;
+    const { quantity, amount } = bought.get(product.id) || { quantity: 0, amount: 0 };
+    bought.set(product.id, { quantity: quantity + num(item.quantity), amount: amount + num(item.quantity) * num(item.rate) });
   }
+  return new Map([...bought].map(([productId, { quantity, amount }]) => [productId, Number((amount / quantity).toFixed(4))]));
+}
+
+/**
+ * Goods that arrive set the purchase price of their products. The sale price is never touched.
+ * Correcting an old purchase changes the price only while that purchase is where the price came from.
+ */
+async function rememberPurchasePrices(existing, row, arrived) {
+  if (!isReceivedPurchaseStatus(row.status)) return;
+  const catalog = await dbSelect('products', 'id,name,product_type,category');
+  const costs = productCosts(await getSettingsObject());
+  const before = arrived ? new Map() : unitCosts(existing?.items, catalog);
+  const changed = [...unitCosts(row.items, catalog)].filter(([productId, cost]) => {
+    const saved = costs[productId];
+    return cost !== saved && (arrived || saved == null || saved === before.get(productId));
+  });
+  if (changed.length) await saveSettingsObject({ [COSTS_KEY]: { ...costs, ...Object.fromEntries(changed) } });
+}
+
+/** Purchase prices from goods already received, newest first, for products that have none. Returns how many were filled. */
+async function fillMissingPurchasePrices() {
+  const [catalog, purchases, settings] = await Promise.all([
+    dbSelect('products', 'id,name,product_type,category'),
+    dbSelect('purchases', 'id,date,created_at,status,items'),
+    getSettingsObject(),
+  ]);
+  const costs = productCosts(settings);
+  const found = {};
+  const newest = (row) => `${dateKey(row.date)} ${row.created_at || ''}`;
+  const received = purchases.filter((row) => isReceivedPurchaseStatus(row.status)).sort((a, b) => newest(b).localeCompare(newest(a)));
+  for (const purchase of received) {
+    for (const [productId, cost] of unitCosts(purchase.items, catalog)) {
+      if (!(costs[productId] > 0)) found[productId] ??= cost;
+    }
+  }
+  const count = Object.keys(found).length;
+  if (count) await saveSettingsObject({ [COSTS_KEY]: { ...costs, ...found } });
+  return count;
+}
+
+/** Saves a purchase with its stock. Stock goes back if the purchase could not be saved. */
+async function savePurchase(existing, row, user) {
+  const { arrived, undo } = await applyPurchaseInventoryTransition(existing, row);
+  try {
+    if (existing) await dbWrite('purchases', row, { mode: 'update', id: existing.id });
+    else await dbWrite('purchases', row, { mode: 'insert' });
+  } catch (err) {
+    await undo();
+    throw err;
+  }
+  await rememberPurchasePrices(existing, row, arrived)
+    .catch((err) => console.error('purchase prices', dbErrorMessage(err)));
+  return arrived ? markLinkedOrderReady({ id: existing?.id, ...row }, user) : false;
+}
+
+/** True when everything the order sells is here: nothing left to print, and nothing left to arrive. */
+async function orderGoodsArrived(order, purchase) {
+  const lines = asArray(order.products);
+  if (!lines.length || jobLines(lines).length) return false;
+  const ref = [order.order_id, order.id].map(String);
+  const linked = await dbSelect('purchases', 'id,linked_order_id,status');
+  const waiting = linked.some((other) => other.id !== purchase.id && ref.includes(String(other.linked_order_id))
+    && !isReceivedPurchaseStatus(other.status) && !/cancel|revers/i.test(String(other.status || '')));
+  if (waiting) return false;
+  const catalog = await dbSelect('products', 'id,name,stock,product_type,category,track_inventory,variations');
+  if (orderDeliveryShortages(order, catalog).length) return false;
+  const bought = new Set(asArray(purchase.items).map((item) => findCatalogProduct(catalog, item)?.id).filter(Boolean));
+  return lines.every((line) => {
+    const product = findCatalogProduct(catalog, line);
+    return product && !isServiceProduct(product) && (productTracksInventory(product) || bought.has(product.id));
+  });
 }
 
 async function markLinkedOrderReady(purchase, user) {
-  const ref = purchase.linked_order_id || purchase.linkedOrderId;
-  if (!ref) return;
-  const order = await loadOrderByRef(ref);
-  if (!order || isCancelledStatus(order.status) || isDeliveredStatus(order.status)) return;
-  if (/^ready(\s+for\s+delivery)?$/i.test(String(order.status || '').trim())) return;
+  if (!purchase.linked_order_id) return false;
+  const order = await loadOrderByRef(purchase.linked_order_id);
+  if (!order || isCancelledStatus(order.status) || isDeliveredStatus(order.status)) return false;
+  if (/^ready(\s+for\s+delivery)?$/i.test(String(order.status || '').trim())) return true;
+  if (!(await orderGoodsArrived(order, purchase))) return false;
   const hist = Array.isArray(order.status_history) ? [...order.status_history] : [];
   hist.push(buildHistoryEntry({
     status: 'Ready for Delivery',
@@ -864,7 +958,9 @@ async function markLinkedOrderReady(purchase, user) {
     process: 'purchase-received',
   }));
   const { error } = await supabase.from('orders').update({ status: 'Ready for Delivery', status_history: hist }).eq('id', order.id);
-  if (!error) await emailStageChange({ ...order, status: 'Ready for Delivery' }, order.status);
+  if (error) return false;
+  await emailStageChange({ ...order, status: 'Ready for Delivery' }, order.status);
+  return true;
 }
 
 async function withInvoiceMeta(apiOrder) {
@@ -2366,7 +2462,8 @@ async function dispatch(req, res) {
         if (to && dk > to) return false;
         return true;
       };
-      const { orders, customers, expenses, purchases, invoices, payments } = await getDashboardRawData();
+      const { orders, customers, purchases, invoices, payments, ...related } = await getDashboardRawData();
+      const expenses = withoutBillPayments(related.expenses, purchases);
       const quotations = (orders || []).filter((o) => isQuotation(o) && inRange(o.date));
       const realOrders = (orders || []).filter((o) => !isQuotation(o) && inRange(o.date) && !isCancelledStatus(o.status));
       const allDatedOrders = (orders || []).filter((o) => !isQuotation(o) && inRange(o.date));
@@ -2375,7 +2472,7 @@ async function dispatch(req, res) {
       const invoiceRows = (invoices || []).filter((inv) => inRange(inv.date) && !isCancelledStatus(inv.status));
       const paymentRows = (payments || []).filter((p) => inRange(p.date));
       const revenue = realOrders.reduce((s, o) => s + num(o.total_amount), 0);
-      const expenseSum = expenseRows.reduce((s, e) => s + num(e.amount), 0);
+      const expenseSum = expenseRows.reduce((s, e) => s + num(e.amount), 0) + purchaseSpending(purchaseRows);
       const payables = purchaseRows.reduce((s, p) => s + purchaseOutstanding(p), 0);
       const statusMap = {};
       realOrders.forEach((o) => {
@@ -2443,7 +2540,7 @@ async function dispatch(req, res) {
           recentOrders: realOrders.slice(-8).reverse().map(mapOrder).filter(Boolean),
           recentExpenses: expenseRows.slice(-6).reverse().map(mapExpense).filter(Boolean),
           charts: {
-            monthlySales: buildMonthlySales(orders || [], expenses || []),
+            monthlySales: buildMonthlySales(orders || [], expenses, purchases),
             dailySales: from && to ? buildDailySales(realOrders, from, to) : [],
             orderStatus: Object.keys(statusMap).map((name) => ({ name, value: statusMap[name] })),
           },
@@ -2453,8 +2550,8 @@ async function dispatch(req, res) {
       return send(res, stats);
     }
     if (method === 'GET' && path === '/dashboard/charts') {
-      const { orders, expenses } = await getDashboardRawData();
-      const monthly = buildMonthlySales(orders || [], expenses || []);
+      const { orders, expenses, purchases } = await getDashboardRawData();
+      const monthly = buildMonthlySales(orders || [], withoutBillPayments(expenses, purchases), purchases);
       return send(res, { sales: monthly, expenses: monthly, monthlySales: monthly });
     }
     if (method === 'GET' && path === '/dashboard/recent-orders') {
@@ -3111,6 +3208,9 @@ async function dispatch(req, res) {
         }
         return send(res, products);
       }
+      if (path === '/products/fill-purchase-prices' && method === 'POST') {
+        return send(res, { filled: await fillMissingPurchasePrices() });
+      }
       if (path === '/products/publish-website' && (method === 'POST' || method === 'PUT')) {
         const data = await readAll('products');
         const sync = await syncWebsiteCatalogFlags(data || []);
@@ -3247,6 +3347,17 @@ async function dispatch(req, res) {
         const dupe = findDuplicateContact(allVendors, { name: body.name, phone: body.phone });
         if (dupe) return sendError(res, duplicateContactMessage('Vendor', dupe.fields), 409);
       }
+      if (method === 'DELETE') {
+        const vid = decodeURIComponent(path.split('/')[2] || '');
+        const [bills, payments] = await Promise.all([
+          supabase.from('purchases').select('id').eq('vendor_id', vid).limit(1),
+          supabase.from('payments').select('id').eq('customer_id', vid).limit(1),
+        ]);
+        if (bills.error || payments.error) throw bills.error || payments.error;
+        if (bills.data.length || payments.data.length) {
+          return sendError(res, 'This vendor has purchase orders or payments, so it cannot be deleted.', 409);
+        }
+      }
       const done = await handleCollection('vendors', '/vendors', mapVendor, (b, rid) => ({
         id: rid || b.id || id('vend'),
         name: b.name || '',
@@ -3272,19 +3383,14 @@ async function dispatch(req, res) {
         if (requestId && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(requestId)) {
           return sendError(res, 'Invalid payment reference', 400);
         }
-        const { data, error } = await supabase.rpc('erp_pay_purchase_bill', {
-          p_purchase_id: pid,
-          p_payment_id: requestId ? `pay_po_${requestId}` : id('pay'),
-          p_amount: amount,
-          p_date: body.date || today(),
-          p_method: body.method || 'Cash',
-          p_notes: String(body.notes || '').trim().slice(0, 2000),
+        const data = await payPurchase({
+          purchaseId: pid,
+          paymentId: requestId ? `pay_po_${requestId}` : id('pay'),
+          amount,
+          date: body.date,
+          method: body.method,
+          notes: body.notes,
         });
-        if (error?.code === 'P0002') return sendError(res, 'Purchase not found', 404);
-        if (error?.code === 'PT409') return sendError(res, error.message, 409);
-        if (error?.code === '22023') return sendError(res, error.message, 400);
-        if (['PGRST202', '42883', '42501'].includes(error?.code)) return sendError(res, 'Purchase payment service is not ready', 503);
-        if (error) throw error;
         return send(res, {
           purchase: mapPurchase(data.purchase),
           payment: mapPayment(data.payment),
@@ -3296,9 +3402,10 @@ async function dispatch(req, res) {
         if (repeated) return send(res, mapPurchase(repeated));
         const row = purchaseFromBody(body);
         row.items = linesToSave(row.items);
-        await applyPurchaseInventoryTransition(null, row, user);
-        await dbWrite('purchases', row, { mode: 'insert' });
-        return send(res, mapPurchase(row));
+        // Money is entered as a payment on the saved bill, never typed into it.
+        row.paid_amount = 0;
+        const linkedOrderReady = await savePurchase(null, row, user);
+        return send(res, { ...mapPurchase(row), linkedOrderReady });
       }
       if (path === '/purchases' && method === 'GET') return send(res, (await listPurchases()).map(mapPurchase));
       const purId = path.split('/')[2];
@@ -3321,19 +3428,25 @@ async function dispatch(req, res) {
         const row = purchaseFromBody(body, purId);
         delete row.id;
         row.items = linesToSave(row.items, existing.items);
-        await applyPurchaseInventoryTransition(existing, row, user);
-        await dbWrite('purchases', row, { mode: 'update', id: purId });
+        assertPaidStays(existing, row);
+        // The page may be older than the last payment, so the paid amount is never taken from it.
+        delete row.paid_amount;
+        const linkedOrderReady = await savePurchase(existing, row, user);
         const { data } = await supabase.from('purchases').select('*').eq('id', purId).maybeSingle();
-        return send(res, mapPurchase(data || { ...row, id: purId }));
+        return send(res, { ...mapPurchase(data || { ...existing, ...row }), linkedOrderReady });
       }
       if (purId && method === 'DELETE') {
         const { data: existing } = await supabase.from('purchases').select('*').eq('id', purId).maybeSingle();
-        if (existing && isReceivedPurchaseStatus(existing.status) && purchaseHasStockApplied(existing)) {
-          await applyPurchaseStockDelta(existing.items, -1);
+        if (!existing) return sendError(res, 'Not found', 404);
+        assertPaidStays(existing, null);
+        const { error } = await supabase.from('purchases').delete().eq('id', purId);
+        if (error) throw error;
+        if (isReceivedPurchaseStatus(existing.status) && purchaseHasStockApplied(existing)) {
+          await movePurchaseStock([], existing.items);
         }
+        return send(res, { success: true });
       }
-      const done = await handleCollection('purchases', '/purchases', mapPurchase, purchaseFromBody);
-      if (done !== null) return done;
+      return sendError(res, `Not found: ${path}`, 404);
     }
 
     if (path === '/expenses' || path.startsWith('/expenses/')) {
@@ -3385,8 +3498,8 @@ async function dispatch(req, res) {
 
     if (path === '/payments' || path.startsWith('/payments/')) {
       const ledgerId = path.split('/')[2] || body.id;
-      if (method !== 'GET' && /^vpay_/i.test(String(ledgerId || ''))) {
-        return sendError(res, 'Vendor account payments are locked because they settle purchase orders', 409);
+      if (method !== 'GET' && path.split('/')[3] !== 'cancel' && /^vpay_/i.test(String(ledgerId || ''))) {
+        return sendError(res, 'This payment settles purchase orders. Cancel it with a reason and enter the correct one.', 409);
       }
       const paymentRow = (b, rid) => ({
         id: rid || b.id || id('pay'),
@@ -3406,25 +3519,11 @@ async function dispatch(req, res) {
 
       if (method === 'POST' && path === '/payments' && body.vendorBill === true
         && body.type === 'outflow' && body.category === 'Purchase Payment' && num(body.amount) > 0) {
-        const { data: purchase, error } = await supabase.from('purchases')
-          .select('id,purchase_no,vendor_id,vendor_name').eq('id', body.refId).maybeSingle();
-        if (error) throw error;
-        if (!purchase) return sendError(res, 'Purchase not found', 404);
-        let vendor;
-        if (purchase.vendor_id) {
-          const result = await supabase.from('vendors').select('id,name,phone').eq('id', purchase.vendor_id).maybeSingle();
-          if (result.error) throw result.error;
-          vendor = result.data;
-        }
-        const row = {
-          ...paymentRow(body),
-          customer_id: purchase.vendor_id || '',
-          customer_name: vendor?.name || purchase.vendor_name || '',
-          party_phone: vendor?.phone || '',
-          ref_id: purchase.purchase_no || purchase.id,
-        };
-        await dbWrite('payments', row, { mode: 'insert' });
-        return send(res, { ...mapPayment(row), whatsapp: await notifyVendorPayment(row, getSettingsObject) });
+        const { payment } = await payPurchase({
+          purchaseId: String(body.refId || ''), paymentId: id('pay'),
+          amount: body.amount, date: body.date, method: body.method, notes: body.notes,
+        });
+        return send(res, { ...mapPayment(payment), whatsapp: await notifyVendorPayment(payment, getSettingsObject) });
       }
       if (path === '/payments/mismatches' && method === 'GET') {
         if (!isAdminRole(user)) return sendError(res, 'Only an administrator can review payment differences.', 403);
@@ -3440,7 +3539,7 @@ async function dispatch(req, res) {
         if (error) throw error;
         if (!saved) return sendError(res, 'Payment not found', 404);
         if (await isLinkedPayment(saved)) {
-          return sendError(res, 'This payment is linked to an order, invoice or customer credit. Cancel it with a reason and enter the correct one.', 409);
+          return sendError(res, 'This payment is linked to an order, invoice, vendor bill or customer credit. Cancel it with a reason and enter the correct one.', 409);
         }
       }
       const done = await handleCollection('payments', '/payments', mapPayment, paymentRow);
@@ -4253,8 +4352,9 @@ async function dispatch(req, res) {
     }
 
     if (path === '/reports' && method === 'GET') {
-      const [orders, expenses, payments, invoices, customers] = await Promise.all([
+      const [orders, purchases, expenses, payments, invoices, customers] = await Promise.all([
         dbSelectSafe('orders', LEAN_ORDER_COLS),
+        dbSelectSafe('purchases', LEAN_PURCHASE_COLS),
         dbSelectSafe('expenses', LEAN_EXPENSE_COLS),
         dbSelectSafe('payments', LEAN_PAYMENT_COLS),
         dbSelectSafe('invoices', LEAN_INVOICE_COLS),
@@ -4262,7 +4362,8 @@ async function dispatch(req, res) {
       ]);
       const realOrders = (orders || []).filter((o) => !isQuotation(o) && !isCancelledStatus(o.status));
       const revenue = realOrders.reduce((s, o) => s + num(o.total_amount), 0);
-      const expenseSum = (expenses || []).filter(expenseIsApproved).reduce((s, e) => s + num(e.amount), 0);
+      const expenseSum = withoutBillPayments(expenses, purchases).filter(expenseIsApproved).reduce((s, e) => s + num(e.amount), 0);
+      const purchaseSum = purchaseSpending(purchases);
       const receivables = computeCompanyReceivables(orders || [], invoices || [], customers || [], payments || []);
       return send(res, {
         period: req.query.period || 'month',
@@ -4270,9 +4371,10 @@ async function dispatch(req, res) {
           totalOrders: realOrders.length,
           revenue,
           expenses: expenseSum,
+          purchases: purchaseSum,
           payments: cashTotals(payments || []).cashIn,
           receivables,
-          profit: revenue - expenseSum,
+          profit: revenue - expenseSum - purchaseSum,
         },
       });
     }

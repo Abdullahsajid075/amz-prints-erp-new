@@ -139,6 +139,7 @@ export default function FinanceSummary({
                 {label}
               </div>
               <p className="mt-1 break-words font-display text-lg font-bold tabular-nums" data-testid={`finance-value-${key}`}>{value}</p>
+              {key === 'expenses' && <p className={`mt-1 text-[11px] ${dark ? 'text-white/70' : 'text-muted-foreground'}`}>Purchases included</p>}
               {key === 'net' && <p className={`mt-1 text-[11px] ${dark ? 'text-white/70' : 'text-muted-foreground'}`}>Sale − Expenses − Receivable</p>}
             </>
           );

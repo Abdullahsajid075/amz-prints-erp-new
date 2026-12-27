@@ -22,6 +22,7 @@ import { DEFAULT_PRODUCT_CATEGORIES, DEFAULT_PRODUCT_MATERIALS, mergeInventorySe
 import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
 import useInventoryMode from '@/hooks/useInventoryMode';
 import { groupsForSave, groupsProblem } from '@/utils/productOptions';
+import { priceProblem, purchasePrice, sellingPrice } from '@/utils/productPrices';
 import ProductForm from './ProductForm';
 
 const PRODUCT_SORT_OPTS = [
@@ -43,6 +44,7 @@ const emptyProduct = {
   basePrice: 0,
   salePrice: '',
   costPrice: '',
+  costQuantity: 1,
   unit: 'per piece',
   material: '',
   size: '',
@@ -67,8 +69,7 @@ function isCatalogReady(product) {
   return imgs.length > 0 && desc.length >= 3;
 }
 
-/** The price with the first variation, or the plain price when there are none. */
-const shownPrice = (product) => Number(product.effectivePrice ?? product.basePrice ?? product.rate) || 0;
+const shownPrice = sellingPrice;
 
 const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -83,6 +84,7 @@ const Products = () => {
   const [formData, setFormData] = useState(emptyProduct);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [filling, setFilling] = useState(false);
   const [catalogOptions, setCatalogOptions] = useState({
     categories: PRODUCT_CATEGORIES,
     materials: MATERIALS,
@@ -131,9 +133,11 @@ const Products = () => {
     const matchSearch = !search || p.name?.toLowerCase().includes(search.toLowerCase());
     const matchCategory = !categoryFilter || p.category === categoryFilter;
     const productType = p.productType || 'Product';
-    const matchType = typeFilter === 'all' || productType === typeFilter;
+    const matchType = typeFilter === 'all' || (typeFilter === 'prices' ? priceProblem(p) : productType === typeFilter);
     return matchSearch && matchCategory && matchType;
   });
+
+  const toCheck = useMemo(() => products.filter(priceProblem).length, [products]);
 
   const sorted = useMemo(() => sortBy(filteredProducts, sort, {
     name: (p) => p.name || '',
@@ -166,6 +170,8 @@ const Products = () => {
       basePrice: product.basePrice ?? product.rate ?? 0,
       salePrice: product.salePrice > 0 ? product.salePrice : '',
       costPrice: product.costPrice > 0 ? product.costPrice : '',
+      // Products added from an order or a purchase have no minimum, and 0 would stop the form from saving.
+      minQuantity: Math.max(1, Number(product.minQuantity) || 1),
       productType: product.productType || 'Product',
       description: product.description || '',
       fullDescription: product.fullDescription || '',
@@ -192,7 +198,9 @@ const Products = () => {
     try {
       const service = String(formData.productType || '').toLowerCase() === 'service';
       const optionGroups = groupsForSave(formData.optionGroups);
-      const costPrice = Math.max(0, Number(formData.costPrice) || 0);
+      const costPrice = Math.max(0, Number(((Number(formData.costPrice) || 0) / (service ? 1 : Number(formData.costQuantity) || 1)).toFixed(4)));
+      // A purchase may have arrived since this form was opened, so an untouched purchase price is not sent.
+      const cost = editingProduct && costPrice === purchasePrice(editingProduct) ? {} : { costPrice };
       const salePrice = Number(formData.salePrice) > 0 ? Number(formData.salePrice) : 0;
       const links = [...new Set((formData.mediaLinks || []).map((link) => link.trim()).filter(Boolean))];
       const validLink = (link) => {
@@ -243,7 +251,7 @@ const Products = () => {
             showOnWebsite,
             showOnTop: showOnWebsite && !!formData.showOnTop,
             optionGroups,
-            costPrice,
+            ...cost,
           }
         : {
             name: formData.name,
@@ -269,7 +277,7 @@ const Products = () => {
             showOnWebsite,
             showOnTop: showOnWebsite && !!formData.showOnTop,
             optionGroups,
-            costPrice,
+            ...cost,
           };
       const save = (body) => (editingProduct
         ? productsAPI.update(editingProduct.id, body)
@@ -334,6 +342,20 @@ const Products = () => {
     }
   };
 
+  const fillPurchasePrices = async () => {
+    setFilling(true);
+    try {
+      const { data } = await productsAPI.fillPurchasePrices();
+      if (data.filled) toast.success(`Purchase price filled for ${data.filled} product(s)`);
+      else toast.message('No received purchase has a price for the products that are missing one.');
+      fetchProducts();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not fill purchase prices');
+    } finally {
+      setFilling(false);
+    }
+  };
+
   const handleDelete = async (product) => {
     if (!window.confirm(`Delete "${product.name}"?`)) return;
     try {
@@ -395,6 +417,7 @@ const Products = () => {
               { value: 'all', label: 'All' },
               { value: 'Product', label: 'Products' },
               { value: 'Service', label: 'Services' },
+              ...(toCheck || typeFilter === 'prices' ? [{ value: 'prices', label: `Check prices (${toCheck})` }] : []),
             ].map((tab) => (
               <Button
                 key={tab.value}
@@ -433,6 +456,12 @@ const Products = () => {
               </SelectContent>
             </Select>
           </div>
+          {typeFilter === 'prices' && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-orange-50 px-3 py-2 text-sm text-gray-800" data-testid="price-check-help">
+              <p className="min-w-0 flex-1 basis-60">These items have a price missing, or sell for no more than they cost. Edit each one, or fill missing purchase prices from purchases already received. Sale prices are not changed.</p>
+              <Button type="button" variant="outline" size="sm" className="bg-white" disabled={filling} onClick={fillPurchasePrices} data-testid="fill-purchase-prices">{filling ? 'Filling…' : 'Fill from purchases'}</Button>
+            </div>
+          )}
           <div className="mt-2 max-w-md">
             <SortBar value={sort} onChange={setSort} options={PRODUCT_SORT_OPTS} />
           </div>
@@ -539,6 +568,13 @@ const Products = () => {
                         )}
                         {formatCurrency(price)}
                       </p>
+                      {purchasePrice(product) > 0 && (
+                        <p className="text-[11px] text-gray-700" data-testid={`product-cost-${product.id}`}>
+                          Bought at {formatCurrency(purchasePrice(product))}, profit{' '}
+                          <b className={price > purchasePrice(product) ? 'text-emerald-700' : 'text-red-700'}>{formatCurrency(price - purchasePrice(product))}</b>
+                        </p>
+                      )}
+                      {typeFilter === 'prices' && <p className="text-[11px] font-semibold text-red-700">{priceProblem(product)}</p>}
                       {(product.optionGroups || []).length > 0 && (
                         <p className="truncate text-[11px] text-gray-600">{product.optionGroups.map((group) => `${group.name} (${group.choices.length})`).join(', ')}</p>
                       )}

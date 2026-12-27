@@ -1,5 +1,6 @@
 const PAYMENT_CANCELLED = 'Payment Cancelled';
-const CANCELLABLE = ['Invoice Payment', 'Order Advance', 'Customer Credit', 'Customer Refund'];
+const CANCELLABLE = ['Invoice Payment', 'Order Advance', 'Customer Credit', 'Customer Refund', 'Vendor Payment'];
+const PAID_OUT = ['Customer Refund', 'Vendor Payment'];
 const SYSTEM_ONLY = ['Order Advance', 'Advance Applied', 'Customer Credit', 'Customer Refund', PAYMENT_CANCELLED];
 
 const isOut = (row) => /outflow|^out$/i.test(String(row?.type || ''));
@@ -28,8 +29,10 @@ export const isSpending = (row) => isOut(row) && row.category !== PAYMENT_CANCEL
 export function paymentAction(row, cancelledIds = new Set()) {
   if (row.category === PAYMENT_CANCELLED) return 'none';
   if (cancelledIds.has(String(row.id))) return 'cancelled';
-  if (String(row.id).startsWith('vpay_') || isCredit(row)) return 'none';
-  if (CANCELLABLE.includes(row.category) && (!isOut(row) || row.category === 'Customer Refund')) return 'cancel';
+  if (isCredit(row)) return 'none';
+  // A vendor payment is tied to its bills, so it is cancelled and entered again.
+  if (String(row.id).startsWith('vpay_')) return 'cancel';
+  if (CANCELLABLE.includes(row.category) && (!isOut(row) || PAID_OUT.includes(row.category))) return 'cancel';
   return SYSTEM_ONLY.includes(row.category) ? 'none' : 'edit';
 }
 

@@ -1,5 +1,6 @@
 import { todayKey } from '@/utils/today';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
+import NoProfitNote from '@/components/shared/NoProfitNote';
 import ProductPicker from '@/components/shared/ProductPicker';
 import AppLoader from '@/components/shared/AppLoader';
 import { preparePaymentChime } from '@/utils/paymentSound';
@@ -997,6 +998,7 @@ const InvoiceForm = () => {
                 </div>
                 <div className="col-span-12 empty:hidden">
                   <LineOptions product={catalog.find((p) => String(p.id) === catalogValueFor(it))} line={it} testId={`line-options-${i}`} onChange={(fields) => applyOptions(i, fields)} />
+                  <NoProfitNote product={catalog.find((p) => String(p.id) === catalogValueFor(it))} rate={it.rate} />
                 </div>
                 <div className="col-span-12">
                   <Label className="text-xs">Line note / description</Label>

@@ -67,7 +67,7 @@ export function CancelPaymentDialog({ payment, onClose, onDone }) {
       onSubmit={submit}
       onClose={onClose}
     >
-      <p className="text-sm text-slate-600">The order and invoice balance will go back up. This entry stays in the list with your name and reason.</p>
+      <p className="text-sm text-slate-600">{payment?.type === 'outflow' && payment?.category !== 'Customer Refund' ? 'The vendor bill will be due again.' : 'The order and invoice balance will go back up.'} This entry stays in the list with your name and reason.</p>
     </CorrectionDialog>
   );
 }
