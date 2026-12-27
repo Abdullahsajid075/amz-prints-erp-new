@@ -13,6 +13,7 @@ import { deleteChats, newChat, openChat, useAssistantChat } from './assistantCha
 
 const EXAMPLES = [
   { module: 'orders', text: 'Ali Traders ka order: 1000 visiting cards, delivery Monday' },
+  { module: 'reports', text: 'Is mahine ki business report PDF mein do' },
   { module: 'purchases', text: 'Yeh vendor ka bill hai, maal stock mein daal do' },
   { module: 'warehouse', text: 'Kaun se items khatam hone wale hain?' },
   { module: 'calculator', text: 'Offset ka rate nikalo: 1000 letterhead, A4, 4 colour' },
@@ -101,7 +102,11 @@ export default function AgentWindow({ onClose }) {
               </div>
             ) : (
               <>
-                <p className="erp-agent-bubble">Assalam o Alaikum{user?.name ? ` ${user.name}` : ''}! Order, stock, naya item ya koi sawal: likhein, bolein ya tasveer dein. Save aap ke check karne ke baad hi hota hai.</p>
+                <p className="erp-agent-bubble">
+                  {isAdmin
+                    ? `Assalam o Alaikum ${!user?.name || /admin/i.test(user.name) ? 'Abdullah' : user.name} sahab! Main aap ki assistant hoon. Order, invoice, stock, report, jo bhi kaam ho likhein, bolein ya tasveer dein, main foran kar doongi.`
+                    : `Assalam o Alaikum${user?.name ? ` ${user.name}` : ''}! Main aap ki madad ke liye hoon. Order, stock, naya item ya koi sawal: likhein, bolein ya tasveer dein. Save aap ke check karne ke baad hi hota hai.`}
+                </p>
                 <div className="flex flex-col items-start gap-2">
                   {EXAMPLES.filter(({ module }) => canAccessModule(module)).map(({ text }) => (
                     <button key={text} type="button" onClick={() => setExample({ text })} className="erp-agent-chip">{text}</button>

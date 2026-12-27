@@ -55,7 +55,7 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   await assert.rejects(assistantStep({ message: 'hi' }, { role: 'Staff', permissions: ['all'] }, context), (e) => e.statusCode === 403);
 
   // Staff are offered only the tools of the screens they may open.
-  assert.deepEqual(toolsFor({ role: 'Staff', permissions: ['assistant', 'orders'] }).map((t) => t.name), ['find_products', 'find_customers', 'find_orders', 'calculate', 'prepare_order', 'prepare_order_status', 'prepare_order_edit', 'prepare_invoice']);
+  assert.deepEqual(toolsFor({ role: 'Staff', permissions: ['assistant', 'orders'] }).map((t) => t.name), ['find_products', 'find_customers', 'find_orders', 'find_records', 'make_document', 'calculate', 'prepare_order', 'prepare_order_status', 'prepare_order_edit', 'prepare_invoice']);
 
   const card = async (name, input, user = admin) => {
     answers = [call(name, input)];
@@ -192,6 +192,39 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   assert.deepEqual(await bills('invoice 12'), ['INV-2026-00012']);
   assert.deepEqual(await bills('ORD-0021ONL', 'Open'), ['INV-2026-00012']);
   DATA['/orders'] = savedOrders;
+
+  // An admin's word is done at once; staff check a card first.
+  const staff = { name: 'Sana', role: 'Staff', permissions: ['assistant', 'orders'] };
+  assert.equal((await card('prepare_order', { customer_id: 'c1', lines: line })).step.saveNow, true);
+  assert.match(asked.at(-1).systemInstruction.parts[0].text, /your boss.*Being asked is the permission/s);
+  assert.equal((await card('prepare_order', { customer_id: 'c1', lines: line }, staff)).step.saveNow, false);
+  assert.doesNotMatch(asked.at(-1).systemInstruction.parts[0].text, /Being asked is the permission/);
+
+  // Documents hold the ERP's figures; the AI is told only the totals.
+  Object.assign(DATA, {
+    '/payments': [{ date: '2026-12-02', customerName: 'Hamid', type: 'inflow', category: 'Invoice Payment', amount: 500 }, { date: '2026-12-03', customerName: 'Paper House', type: 'outflow', category: 'Purchase Payment', amount: 200 }, { date: '2026-12-03', type: 'adjustment', amount: 999 }],
+    '/expenses': [{ date: '2026-12-04', category: 'Tea', amount: 50, approved: true, status: 'Approved' }, { date: '2026-11-04', category: 'Rent', amount: 900, approved: true, status: 'Approved' }],
+    '/dashboard/stats': { totalOrders: 3, revenue: 300, cashIn: 500, cashOut: 200, expenses: 50, payables: 0, receivables: 900 },
+    '/customers/c1/ledger': { statement: [{ date: '2026-11-01', particular: 'Invoice 1', debit: 1000, credit: 0, balance: 1000 }, { date: '2026-12-05', particular: 'Payment', debit: 0, credit: 100, balance: 900 }] },
+  });
+  const paper = async (input, user) => (await card('make_document', input, user)).card.save.doc;
+  const totals = (doc) => Object.fromEntries(doc.totals.map((row) => [row.label, row.value]));
+  assert.deepEqual(totals(await paper({ type: 'payments' })), { Entries: 2, Received: 500, 'Paid out': 200 });
+  assert.deepEqual(totals(await paper({ type: 'expenses', from: '2026-12-01', to: '2026-12-31' })), { Entries: 1, Amount: 50 });
+  assert.deepEqual(totals(await paper({ type: 'customer_statement', customer_id: 'c1', from: '2026-12-01' })), { Billed: 0, Paid: 100, 'Balance due': 900 });
+  assert.equal((await paper({ type: 'customer_statement', customer_id: 'c1', from: '2026-12-01' })).sections[0].rows[0][4], 1000);
+  assert.deepEqual(totals(await paper({ type: 'invoice', number: 'INV-2026-00012' })), { Total: 3900, Paid: 3800, 'Balance due': 100 });
+  assert.deepEqual(totals(await paper({ type: 'stock' })).Value, 7500);
+  assert.equal(totals(await paper({ type: 'business_report', from: '2026-12-01', to: '2026-12-31' })).Sales, 300);
+  assert.equal((await paper({ type: 'letter', title: 'Notice', text: 'Office band rahega.' })).body, 'Office band rahega.');
+  assert.ok(!JSON.stringify((await card('make_document', { type: 'payments' })).told).includes('Paper House'));
+  await refused('make_document', { type: 'payments' }, /no access/, staff);
+  await refused('make_document', { type: 'employees' }, /no access/, staff);
+  await refused('make_document', { type: 'invoice', number: 'INV-1' }, /no invoice/);
+  await refused('make_document', { type: 'expenses', query: 'nothing like it' }, /Nothing matches/);
+  await refused('find_records', { kind: 'expenses' }, /no access/, staff);
+  answers = [call('find_records', { kind: 'expenses', query: 'rent' })];
+  assert.deepEqual((await assistantStep({ message: 'x' }, admin, context)).append[2].parts[0].functionResponse.response.output.totals, { Amount: 900 });
 
   // What an admin teaches is prepared as a card, and goes along with every later question.
   const taught = await card('prepare_lessons', { save: [{ topic: 'Offset printing', text: 'Plate Rs 700 each' }] });

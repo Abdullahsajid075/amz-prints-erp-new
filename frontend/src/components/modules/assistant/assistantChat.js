@@ -20,10 +20,14 @@ const STEPS = {
   find_vendors: 'Checking vendors',
   find_orders: 'Checking orders',
   find_invoices: 'Checking invoices',
+  find_records: 'Checking the records',
+  make_document: 'Making the document',
   calculator_rates: 'Checking the rates',
   calculate: 'Working out the price',
   business_summary: 'Adding up the numbers',
 };
+
+const NOTHING_TO_SAVE = ['costing', 'document'];
 
 let serial = 0;
 const newId = (prefix) => `${prefix}_${Date.now().toString(36)}_${serial += 1}`;
@@ -99,8 +103,8 @@ export async function openChat(id) {
     history: saved.history,
     notes: saved.notes,
     retry: saved.retry,
-    items: saved.items.map((item) => (item.state === 'saving'
-      ? { ...item, state: 'failed', problem: 'The page closed while this was being saved. Press Save again; it will not be saved twice.' }
+    items: saved.items.map((item) => (item.state === 'saving' || (item.auto && item.state === 'open')
+      ? { ...item, auto: false, state: 'failed', problem: 'The page closed while this was being saved. Press Save again; it will not be saved twice.' }
       : item)),
   });
 }
@@ -117,12 +121,12 @@ export async function deleteChats(ids = chat.chats.map((row) => row.id)) {
 
 const isOpenCard = (item) => item.card && (item.state === 'open' || item.state === 'failed');
 
-function addCard(card, files) {
+function addCard(card, files, auto) {
   if (card.replaces) {
     const old = chat.items.findLast((item) => isOpenCard(item) && item.card.kind === card.kind);
     if (old) changeCard(old.card.id, { state: 'replaced' });
   }
-  addItem({ card, files, state: 'open' });
+  addItem({ card, files, auto, state: 'open' });
 }
 
 const errorText = (err) => err?.response?.data?.message || err?.message || 'Something went wrong. Try again.';
@@ -167,8 +171,17 @@ async function run(question, files) {
         retry: done ? null : { question: null, files },
       });
       if (data.reply) update({ typing: addItem({ from: 'assistant', text: data.reply }) });
-      data.cards.forEach((card) => addCard(card, files));
+      const toSave = data.saveNow ? data.cards.filter((card) => !NOTHING_TO_SAVE.includes(card.kind)) : [];
+      data.cards.forEach((card) => addCard(card, files, toSave.includes(card)));
       save();
+      // An admin's word is enough. One after the other, because the next may build on the last.
+      for (const card of toSave) {
+        if (mine !== turn) return;
+        update({ busy: 'Saving' });
+        await confirmCard(chat.items.findLast((item) => item.card?.id === card.id));
+      }
+      if (mine !== turn) return;
+      if (toSave.length) update({ busy: 'Thinking' });
     }
   } catch (err) {
     if (mine !== turn) return;
@@ -209,11 +222,20 @@ export const answerSeen = () => { if (chat.typing) update({ typing: '' }); };
 export function stop() {
   if (!chat.busy) return;
   turn += 1;
-  update({ busy: '' });
+  // Cards still waiting their turn are saved only if the person presses Save.
+  update({ busy: '', items: chat.items.map((item) => (item.auto && item.state === 'open' ? { ...item, auto: false } : item)) });
   save();
 }
 
 // ---- Cards ----
+
+/** Tells the AI in its own turn what came of a card that was saved for it. */
+const answerCall = (cardId, outcome) => chat.history.map((message) => (message.role !== 'user' ? message : {
+  ...message,
+  parts: message.parts.map((part) => (part.functionResponse?.response?.output?.card?.id === cardId
+    ? { functionResponse: { ...part.functionResponse, response: { output: { ...part.functionResponse.response.output, ...outcome } } } }
+    : part)),
+}));
 
 export async function confirmCard(item) {
   if (!isOpenCard(chat.items.find((other) => other.key === item.key) || {})) return;
@@ -233,7 +255,8 @@ export async function confirmCard(item) {
   // Another chat is open by now: this card asks to press Save again, which finds the saved row.
   if (chat.id !== mine) return;
   changeCard(id, patch);
-  if (note) update({ notes: [...chat.notes, note] });
+  if (item.auto) update({ history: answerCall(id, note ? { saved: true, result: [note, patch.result.warning].filter(Boolean).join(' ') } : { saved: false, not_saved_because: patch.problem }) });
+  else if (note) update({ notes: [...chat.notes, note] });
   save();
 }
 
