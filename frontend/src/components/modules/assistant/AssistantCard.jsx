@@ -1,13 +1,14 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Calculator, Check, FilePen, GraduationCap, ListChecks, Loader2, PackageCheck, PackagePlus, Receipt, Scale, ShoppingCart } from 'lucide-react';
+import { Calculator, Check, FilePen, FileText, GraduationCap, ListChecks, Loader2, PackageCheck, PackagePlus, Receipt, Scale, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import WhatsAppIcon from '@/components/shared/WhatsAppIcon';
 import { notifyOrderEvent } from '@/services/notifications';
 import { formatCurrency } from '@/utils/helpers';
 import { confirmCard, dismissCard } from './assistantChat';
+import DocumentCard from './DocumentCard';
 
-const ICONS = { costing: Calculator, order: ShoppingCart, order_status: ListChecks, order_edit: FilePen, invoice: Receipt, invoice_edit: FilePen, lessons: GraduationCap, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
+const ICONS = { costing: Calculator, order: ShoppingCart, order_status: ListChecks, order_edit: FilePen, invoice: Receipt, invoice_edit: FilePen, document: FileText, lessons: GraduationCap, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
 
 const CHANGE_STYLES = { New: 'bg-emerald-100 text-emerald-900', Changed: 'bg-amber-100 text-amber-900', Removed: 'bg-red-100 text-red-900' };
 
@@ -72,14 +73,14 @@ function Price({ price }) {
   );
 }
 
-/** What the assistant prepared. Nothing is saved until Save is pressed. */
+/** What the assistant prepared. An admin's cards save themselves (assistantChat.js); staff press Save. */
 export default function AssistantCard({ item }) {
   const { card, state, problem, result } = item;
   const Icon = ICONS[card.kind];
   if (state === 'replaced' || state === 'dismissed') {
     return <p className="text-xs text-gray-500" data-testid="assistant-card-closed">{card.title}: {state === 'replaced' ? 'corrected below' : 'not saved'}</p>;
   }
-  const waiting = state === 'open' || state === 'failed';
+  const waiting = state === 'failed' || (state === 'open' && !item.auto);
   return (
     <section className={`w-full max-w-xl overflow-hidden rounded-xl border bg-white text-sm shadow-sm ${state === 'saved' ? 'border-emerald-300' : 'border-gray-200'}`} data-testid={`assistant-card-${card.kind}`}>
       <h3 className="flex items-center gap-2 border-b border-gray-200 bg-stone-50 px-3 py-2 font-semibold text-gray-900">
@@ -111,7 +112,7 @@ export default function AssistantCard({ item }) {
             {card.note && <p className="mb-2 text-xs text-gray-600">{card.note}</p>}
             <Link to="/calculator" state={{ costing: card.save.form }} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-gray-300 px-3 font-medium text-gray-900 hover:bg-orange-50" data-testid="assistant-open-calculator"><Calculator className="h-4 w-4" />Open in calculator</Link>
           </>
-        ) : state === 'saved' ? (
+        ) : card.kind === 'document' ? <DocumentCard doc={card.save.doc} /> : state === 'saved' ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p className="flex items-center gap-1.5 font-semibold text-emerald-800" data-testid="assistant-card-saved"><Check className="h-4 w-4" />{result.done}</p>
             {result.link && <Link to={result.link} className="font-medium text-[#a73206] underline max-md:py-2">{result.linkText}</Link>}
@@ -128,10 +129,10 @@ export default function AssistantCard({ item }) {
             {problem && <p role="alert" className="mb-2 text-red-700" data-testid="assistant-card-problem">{problem}</p>}
             <div className="flex gap-2">
               <Button type="button" className="bg-[#c84208] text-white hover:bg-[#a73206]" disabled={!waiting} onClick={() => confirmCard(item)} data-testid="assistant-card-save">
-                {state === 'saving' ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Check className="mr-1.5 h-4 w-4" />}
-                {state === 'saving' ? 'Saving…' : 'Save'}
+                {waiting ? <Check className="mr-1.5 h-4 w-4" /> : <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
+                {waiting ? 'Save' : 'Saving…'}
               </Button>
-              <Button type="button" variant="outline" disabled={!waiting} onClick={() => dismissCard(item)} data-testid="assistant-card-dismiss">Do not save</Button>
+              {(!item.auto || state === 'failed') && <Button type="button" variant="outline" disabled={!waiting} onClick={() => dismissCard(item)} data-testid="assistant-card-dismiss">Do not save</Button>}
             </div>
           </>
         )}
