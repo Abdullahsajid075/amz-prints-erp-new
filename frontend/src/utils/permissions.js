@@ -11,7 +11,8 @@ export const APP_MODULES = [
   { key: 'warehouse', label: 'Warehouse' },
   { key: 'pos', label: 'POS' },
   { key: 'hr', label: 'HR' },
-  { key: 'tasks', label: 'Internal Tasks', always: true },
+  { key: 'lab', label: 'Printing Lab', always: true },
+  { key: 'tasks', label: 'Internal Tasks', adminOnly: true },
   { key: 'acknowledgments', label: 'Acknowledgments', always: true },
   { key: 'calculator', label: 'Cost Calculator' },
   { key: 'assistant', label: 'AI Agent' },
@@ -53,7 +54,8 @@ export function hasFullAccess(user) {
 /**
  * Effective module access:
  * - Admin / Super Admin / Owner → all modules
- * - Settings → admin roles only
+ * - Settings and the board of everyone's tasks → admin roles only
+ * - Printing Lab → always; the server sends each person only their own work
  * - Dashboard → always for signed-in users
  * - Other modules → only if listed in user.permissions
  */
@@ -61,9 +63,9 @@ export function canAccessModule(user, moduleKey) {
   if (!user || !moduleKey) return false;
   const key = String(moduleKey).trim().toLowerCase();
   if (!key) return false;
-  if (key === 'dashboard' || key === 'tasks' || key === 'acknowledgments') return true;
+  if (key === 'dashboard' || key === 'lab' || key === 'acknowledgments') return true;
   if (hasFullAccess(user)) return true;
-  if (key === 'settings') return false;
+  if (key === 'settings' || key === 'tasks') return false;
 
   const perms = normalizePermissions(user.permissions);
   if (!perms.length) return false;
@@ -99,7 +101,9 @@ export function moduleForPath(pathname) {
   }
   if (path.startsWith('/pos')) return 'pos';
   if (path.startsWith('/hr') || path.startsWith('/employees') || path.startsWith('/designers')) return 'hr';
-  if (path.startsWith('/tasks')) return 'tasks';
+  if (path.startsWith('/lab')) return 'lab';
+  // Staff who open the board are sent to their own tasks.
+  if (path.startsWith('/tasks')) return 'lab';
   if (path.startsWith('/broadcasts') || path.startsWith('/announcements')) return 'dashboard';
   if (path.startsWith('/acknowledgments') || path.startsWith('/acknowledgements')) return 'acknowledgments';
   if (path.startsWith('/calculator')) return 'calculator';

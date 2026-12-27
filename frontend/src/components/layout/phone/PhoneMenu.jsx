@@ -27,8 +27,8 @@ function tileGroups(canAccessModule) {
 function Tiles({ onClose, reload }) {
   const { canAccessModule } = useAuth();
   const { pathname } = useLocation();
-  const { openOrderCount, ackCount, openCrmCount } = useNavCounts();
-  const counts = { '/orders': openOrderCount, '/acknowledgments': ackCount, '/crm': openCrmCount };
+  const { openOrderCount, ackCount, openCrmCount, labJobCount, labTaskCount } = useNavCounts();
+  const counts = { '/orders': openOrderCount, '/acknowledgments': ackCount, '/crm': openCrmCount, '/lab/jobs': labJobCount, '/lab/tasks': labTaskCount };
   const groups = useMemo(() => tileGroups(canAccessModule), [canAccessModule]);
 
   return groups.map((group) => (

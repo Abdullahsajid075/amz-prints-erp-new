@@ -6,12 +6,14 @@ import { productsAPI, purchasesAPI, customersAPI } from '@/services/api';
 import { isOpenOrder } from '@/utils/constants';
 import { buildPurchaseNeeds, buildLowQuantityAlerts } from '@/utils/purchaseNeeds';
 import { countOpenCrmQueries } from '@/utils/crmStages';
+import { useLabCounts } from '@/hooks/useLab';
 
 /** Counts shown beside menu entries. Loads its lists again on every screen change while mounted. */
 export function useNavCounts() {
   const { canAccessModule } = useAuth();
   const location = useLocation();
   const { orders } = useLiveOrderData();
+  const { jobs: labJobCount, tasks: labTaskCount } = useLabCounts();
   const [openCrmCount, setOpenCrmCount] = useState(0);
   const [ackData, setAckData] = useState(null);
 
@@ -55,5 +57,5 @@ export function useNavCounts() {
     return () => { cancelled = true; };
   }, [location.pathname, canAccessModule]);
 
-  return { openOrderCount, ackCount, openCrmCount };
+  return { openOrderCount, ackCount, openCrmCount, labJobCount, labTaskCount };
 }

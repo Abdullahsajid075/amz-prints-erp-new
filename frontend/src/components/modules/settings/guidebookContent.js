@@ -212,11 +212,14 @@ export const GUIDE_SECTIONS = [
   },
   {
     id: 'tasks',
-    title: '20. Internal task management',
+    title: '20. Printing Lab and internal tasks',
     audience: 'Managers / all staff',
     body: [
-      'Internal Tasks is the daily operations board. Create a task, assign it to an employee from HR, set priority (Low / Medium / High / Urgent) and a deadline.',
-      'Statuses: Pending → In Progress → On Hold → Completed, or Cancelled. Employees update the status of work assigned to them. Filters cover employee, priority, deadline, and status.',
+      'Printing Lab has two screens. Custom Printing Jobs shows each person the orders given to them; Your Tasks shows their own tasks. Neither shows prices.',
+      'Only an admin gives an order to someone. An order an admin books without choosing a person waits with the admins under Not given. An order that other staff book stays with them until an admin moves it.',
+      'On a job: Start work, change the stage up to Ready for Delivery, mark the customer approval, then My work is done. The admin sees it under Work done and gives it to the next person, for example from the designer to printing. Delivery and cancelling stay on Orders.',
+      'Internal Tasks is the admin board of all tasks. Create a task, assign it to a person, set priority (Low / Medium / High / Urgent) and a deadline.',
+      'Statuses: Pending → In Progress → On Hold → Completed, or Cancelled. Staff see their own tasks in Your Tasks and update the status there. Filters cover employee, priority, deadline, and status.',
       'Overdue tasks (deadline before today, not completed/cancelled) are highlighted. Dashboard shows pending / in progress / overdue counts.',
     ],
   },

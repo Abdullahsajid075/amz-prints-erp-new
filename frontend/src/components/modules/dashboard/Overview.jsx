@@ -210,7 +210,7 @@ const Overview = () => {
   const retryOverview = useLiveRefresh('accounting', fetchOverviewData, 7000, snapshotKey);
 
   useEffect(() => {
-    if (!canAccessModule('tasks')) {
+    if (!canAccessModule('lab')) {
       setTaskSummary(null);
       return undefined;
     }
@@ -339,12 +339,12 @@ const Overview = () => {
       {taskSummary && (
         <button
           type="button"
-          onClick={() => goIfAllowed('/tasks', 'tasks')}
+          onClick={() => goIfAllowed('/lab/tasks', 'lab')}
           className="erp-panel w-full text-left px-4 py-3 flex flex-wrap items-center gap-4 hover:shadow-md transition-shadow"
           data-testid="dashboard-tasks"
         >
           <ListTodo className="h-5 w-5 text-slate-600" />
-          <span className="font-semibold text-ink">Internal tasks</span>
+          <span className="font-semibold text-ink">{monthly ? 'Internal tasks' : 'Your tasks'}</span>
           <span className="text-sm text-amber-700">{taskSummary.pending} pending</span>
           <span className="text-sm text-sky-700">{taskSummary.progress} in progress</span>
           <span className="text-sm text-rose-700">{taskSummary.overdue} overdue</span>

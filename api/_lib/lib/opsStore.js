@@ -1,5 +1,6 @@
 const { supabase } = require('../db');
 const { id } = require('./util');
+const { readAll } = require('./readAll');
 
 function relationMissing(err) {
   const msg = String(err?.message || err || '');
@@ -30,6 +31,16 @@ async function listRows(table, settingsKey) {
   } catch (err) {
     if (!relationMissing(err)) throw err;
     return settingsItems(settingsKey);
+  }
+}
+
+/** Rows that `shape` selects, past Supabase's 1000 per request. `test` picks the same rows from the settings copy. */
+async function rowsWhere(table, settingsKey, shape, test) {
+  try {
+    return await readAll(table, '*', shape);
+  } catch (err) {
+    if (!relationMissing(err)) throw err;
+    return (await settingsItems(settingsKey)).filter(test);
   }
 }
 
@@ -151,6 +162,7 @@ async function insertSend(row) {
 
 module.exports = {
   listRows,
+  rowsWhere,
   getRow,
   insertRow,
   updateRow,

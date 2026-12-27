@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Home, LayoutGrid, Plus } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLiveOrderData } from '@/context/LiveOrdersContext';
+import { useLabCounts } from '@/hooks/useLab';
 import { isOpenOrder } from '@/utils/constants';
 import PhoneMenu from './PhoneMenu';
 import PhoneCreate from './PhoneCreate';
@@ -29,6 +30,8 @@ function Tab({ item, current, reload, badge }) {
 export default function PhoneTabBar({ tabs, reload, onTour }) {
   const { pathname } = useLocation();
   const { orders } = useLiveOrderData();
+  const lab = useLabCounts();
+  const badges = { '/orders': orders.filter(isOpenOrder).length, '/lab/jobs': lab.jobs, '/lab/tasks': lab.tasks };
   const [sheet, setSheet] = useState(null);
   const close = () => setSheet(null);
   const isCurrent = (path) => pathname === path || pathname.startsWith(`${path}/`);
@@ -38,12 +41,12 @@ export default function PhoneTabBar({ tabs, reload, onTour }) {
     <>
       <nav className="erp-phone-tabs" aria-label="Main" data-testid="phone-tab-bar">
         <Tab item={{ icon: Home, label: 'Home', path: '/overview' }} current={isCurrent('/overview')} reload={reload} />
-        {tabs[0] && <Tab item={tabs[0]} current={isCurrent(tabs[0].path)} reload={reload} badge={tabs[0].path === '/orders' ? orders.filter(isOpenOrder).length : 0} />}
+        {tabs[0] && <Tab item={tabs[0]} current={isCurrent(tabs[0].path)} reload={reload} badge={badges[tabs[0].path]} />}
         <button type="button" className="erp-phone-tab" onClick={() => setSheet('create')} aria-haspopup="dialog" data-testid="phone-create">
           <span className="erp-phone-plus"><Plus className="h-6 w-6" strokeWidth={2.5} /></span>
           <span className="sr-only">Create</span>
         </button>
-        {tabs[1] && <Tab item={tabs[1]} current={isCurrent(tabs[1].path)} reload={reload} />}
+        {tabs[1] && <Tab item={tabs[1]} current={isCurrent(tabs[1].path)} reload={reload} badge={badges[tabs[1].path]} />}
         <button type="button" className="erp-phone-tab" onClick={() => setSheet('menu')} aria-haspopup="dialog" data-current={!onTab || undefined} data-testid="phone-menu-button">
           <span className="erp-phone-tab-icon"><LayoutGrid className="h-[22px] w-[22px]" /></span>
           Menu

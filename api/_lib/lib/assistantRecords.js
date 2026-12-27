@@ -79,7 +79,7 @@ const RECORDS = {
   },
   tasks: {
     title: 'Tasks',
-    // Every signed-in user has the Tasks screen.
+    // Every signed-in user has tasks; the route sends staff only their own.
     access: ['assistant'],
     path: '/tasks',
     date: (t) => String(t.createdAt || '').slice(0, 10),

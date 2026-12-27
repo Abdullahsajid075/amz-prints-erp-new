@@ -1,7 +1,7 @@
 import { todayKey } from '@/utils/today';
 import { preparePaymentChime } from '@/utils/paymentSound';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { GuardedPage } from '@/components/ui/unsaved-guard';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ordersAPI, customersAPI, designersAPI, productsAPI, vendorsAPI, jobMaterialsAPI } from '@/services/api';
+import { ordersAPI, customersAPI, labAPI, productsAPI, vendorsAPI, jobMaterialsAPI } from '@/services/api';
 import { notifyOrderEvent } from '@/services/notifications';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import LineItemsEditor from '@/components/modules/orders/LineItemsEditor';
@@ -21,6 +21,7 @@ import { ORDER_STATUS, ORDER_STATUS_OPTIONS, isWebsiteOrder, isPendingStatus, no
 import { confirmCancelOrder } from '@/utils/confirmCancelOrder';
 import { formatCurrency } from '@/utils/helpers';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver } from '@/utils/deliveryRules';
+import { useAuth } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
 import { Trash2, Save, ArrowLeft, ClipboardList, AlertTriangle, Wallet, Receipt } from 'lucide-react';
@@ -37,6 +38,7 @@ const OrderForm = () => {
   const [searchParams] = useSearchParams();
   const calculatedJob = useLocation().state?.job;
   const isEdit = !!orderId;
+  const { hasFullAccess } = useAuth();
   const { primary, company } = useBrand();
   const accent = primary || '#c84208';
 
@@ -46,7 +48,7 @@ const OrderForm = () => {
     customerPhone: '',
     customerAddress: '',
     customerId: '',
-    assignedDesigner: '',
+    assignee: '',
     deliveryDate: '',
     remarks: '',
     advancePayment: 0,
@@ -57,7 +59,7 @@ const OrderForm = () => {
   const [materialSetup, setMaterialSetup] = useState({});
 
   const [customers, setCustomers] = useState([]);
-  const [designers, setDesigners] = useState([]);
+  const [people, setPeople] = useState([]);
   const [catalog, setCatalog] = useState([]);
   const [loading, setLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -73,8 +75,6 @@ const OrderForm = () => {
   const [linkedInvoiceNumber, setLinkedInvoiceNumber] = useState('');
   const [loaded, setLoaded] = useState(!isEdit);
   const [applyCredit, setApplyCredit] = useState(0);
-  const [addDesignerOpen, setAddDesignerOpen] = useState(false);
-  const [newDesigner, setNewDesigner] = useState({ name: '', phone: '', email: '' });
   const [createdInfo, setCreatedInfo] = useState(null);
 
   const fetchCustomers = useCallback(async () => {
@@ -86,14 +86,10 @@ const OrderForm = () => {
     }
   }, []);
 
-  const fetchDesigners = useCallback(async () => {
-    try {
-      const response = await designersAPI.getAll();
-      setDesigners(Array.isArray(response.data) ? response.data : []);
-    } catch (error) {
-      console.error('Error fetching designers:', error);
-    }
-  }, []);
+  // Only an admin chooses who does the work. Others keep the orders they book.
+  useEffect(() => {
+    if (hasFullAccess && !isEdit) labAPI.people().then((res) => setPeople(res.data)).catch(() => {});
+  }, [hasFullAccess, isEdit]);
 
   const fetchCatalog = useCallback(async () => {
     try {
@@ -162,11 +158,10 @@ const OrderForm = () => {
 
   useEffect(() => {
     fetchCustomers();
-    fetchDesigners();
     fetchCatalog();
     fetchCostingLists();
     if (isEdit) fetchOrder();
-  }, [isEdit, fetchCustomers, fetchDesigners, fetchCatalog, fetchCostingLists, fetchOrder]);
+  }, [isEdit, fetchCustomers, fetchCatalog, fetchCostingLists, fetchOrder]);
 
   // Prefill from token / query — never overwrite an edit load
   useEffect(() => {
@@ -208,16 +203,6 @@ const OrderForm = () => {
       customerAddress: match.address || prev.customerAddress,
     }));
   }, [customers, formData.customerId, formData.customerPhone, isEdit]);
-
-  const designerSelectValue = useMemo(() => {
-    const v = formData.assignedDesigner;
-    if (!v) return 'none';
-    const byId = designers.find((d) => String(d.id) === String(v));
-    if (byId) return String(byId.id);
-    const byName = designers.find((d) => String(d.name).toLowerCase() === String(v).toLowerCase());
-    if (byName) return String(byName.id);
-    return String(v);
-  }, [formData.assignedDesigner, designers]);
 
   const selectedCustomer = useMemo(
     () => customers.find((c) => String(c.id) === String(formData.customerId)) || null,
@@ -303,11 +288,6 @@ const OrderForm = () => {
 
     setLoading(true);
     try {
-      const designerId = formData.assignedDesigner;
-      const designerRow = designers.find((d) => String(d.id) === String(designerId))
-        || designers.find((d) => String(d.name).toLowerCase() === String(designerId || '').toLowerCase());
-      const designerName = designerRow?.name || formData.assignedDesigner || '';
-
       const cleanProducts = formData.products.map((p) => lineForSave(p, catalog));
       const shortLines = cleanProducts.filter((p) => (Number(p.backorder) || 0) > 0);
       if (shortLines.length) {
@@ -325,7 +305,7 @@ const OrderForm = () => {
         customerPhone: formData.customerPhone || '',
         customerEmail: formData.customerEmail || '',
         customerAddress: formData.customerAddress || '',
-        assignedDesigner: designerName,
+        assignees: !isEdit && formData.assignee ? [formData.assignee] : undefined,
         deliveryDate: formData.deliveryDate || '',
         deliveryAddress: formData.deliveryAddress || formData.customerAddress || '',
         remarks: formData.remarks || '',
@@ -380,7 +360,6 @@ const OrderForm = () => {
           customerPhone: server.customerPhone || orderData.customerPhone,
           customerEmail: server.customerEmail || orderData.customerEmail,
           customerAddress: server.customerAddress || orderData.customerAddress,
-          assignedDesigner: server.assignedDesigner || orderData.assignedDesigner,
           remarks: server.remarks != null ? server.remarks : orderData.remarks,
           trackingNumber: server.trackingNumber || orderData.trackingNumber,
         };
@@ -594,38 +573,23 @@ const OrderForm = () => {
                   </Select>
                 </div>
                 <div>
-                  <Label className="text-xs">Assigned Designer</Label>
-                  <Select
-                    value={designerSelectValue}
-                    onValueChange={(value) => {
-                      if (value === 'none') {
-                        setFormData((prev) => ({ ...prev, assignedDesigner: '' }));
-                        return;
-                      }
-                      const d = designers.find((x) => String(x.id) === String(value));
-                      setFormData((prev) => ({
-                        ...prev,
-                        assignedDesigner: d?.name || value,
-                      }));
-                    }}
-                  >
-                    <SelectTrigger data-testid="designer-select"><SelectValue placeholder="Select designer" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Unassigned</SelectItem>
-                      {designers.map((designer) => (
-                        <SelectItem key={designer.id} value={String(designer.id)}>
-                          {designer.name}
-                        </SelectItem>
-                      ))}
-                      {formData.assignedDesigner && designerSelectValue !== 'none'
-                        && !designers.some((d) => String(d.id) === designerSelectValue) && (
-                        <SelectItem value={designerSelectValue}>{formData.assignedDesigner}</SelectItem>
-                      )}
-                    </SelectContent>
-                  </Select>
-                  <Button type="button" variant="link" className="h-auto p-0 text-xs mt-1" onClick={() => setAddDesignerOpen(true)}>
-                    + Add designer
-                  </Button>
+                  <Label className="text-xs" htmlFor="order-assignee">Who does the work</Label>
+                  {hasFullAccess && !isEdit ? (
+                    <Select value={formData.assignee || 'none'} onValueChange={(value) => setFormData((prev) => ({ ...prev, assignee: value === 'none' ? '' : value }))}>
+                      <SelectTrigger id="order-assignee" data-testid="assignee-select"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">Not given yet</SelectItem>
+                        {people.map((person) => (
+                          <SelectItem key={person.id} value={person.id}>{person.name}{person.role ? ` · ${person.role}` : ''}{person.login ? '' : ' (no login)'}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <p className="flex min-h-10 flex-wrap items-center gap-x-2 text-sm font-medium text-ink" data-testid="order-assignee">
+                      {isEdit ? formData.assignedDesigner || 'Not given yet' : 'You'}
+                      {isEdit && hasFullAccess && <Link className="text-xs font-semibold text-[#a73206] underline-offset-2 hover:underline" to="/lab/jobs">Change in Printing Lab</Link>}
+                    </p>
+                  )}
                 </div>
               <div className="sm:col-span-2">
                 <Label className="text-xs">Remarks</Label>
@@ -764,47 +728,6 @@ const OrderForm = () => {
           setFormData((previous) => ({ ...previous, advancePayment: Number(order.advancePayment) || 0 }));
         }}
       />
-
-      <Dialog open={addDesignerOpen} onOpenChange={setAddDesignerOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add designer</DialogTitle>
-            <DialogDescription>Saved in HR employees with role Designer, then assigned to this order.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div><Label>Name</Label><Input value={newDesigner.name} onChange={(e) => setNewDesigner((p) => ({ ...p, name: e.target.value }))} /></div>
-            <div><Label>Phone</Label><Input value={newDesigner.phone} onChange={(e) => setNewDesigner((p) => ({ ...p, phone: e.target.value }))} /></div>
-            <div><Label>Email</Label><Input value={newDesigner.email} onChange={(e) => setNewDesigner((p) => ({ ...p, email: e.target.value }))} /></div>
-          </div>
-          <DialogFooter>
-            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-            <Button
-              type="button"
-              className="text-white"
-              style={{ backgroundColor: accent }}
-              onClick={async () => {
-                if (!newDesigner.name.trim()) {
-                  toast.error('Designer name required');
-                  return;
-                }
-                try {
-                  const res = await designersAPI.create(newDesigner);
-                  const d = res.data;
-                  setDesigners((prev) => [d, ...prev.filter((x) => x.id !== d.id)]);
-                  setFormData((prev) => ({ ...prev, assignedDesigner: d.name }));
-                  setAddDesignerOpen(false);
-                  setNewDesigner({ name: '', phone: '', email: '' });
-                  toast.success('Designer added');
-                } catch (err) {
-                  toast.error(err.response?.data?.message || 'Could not add designer');
-                }
-              }}
-            >
-              Save designer
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={!!createdInfo} onOpenChange={(open) => { if (!open) { setCreatedInfo(null); navigate('/orders'); } }}>
         <DialogContent>

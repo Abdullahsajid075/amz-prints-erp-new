@@ -56,6 +56,15 @@ export const ordersAPI = {
   addToInvoice: (id, invoiceId) => syncing('orders')(invoicesAPI.addOrder(invoiceId, { orderId: id })),
 };
 
+/** Printing Lab: open orders by the person who has them. */
+export const labAPI = {
+  getAll: () => gasRequest('GET', '/lab', withToken()),
+  counts: () => gasRequest('GET', '/lab/counts', withToken()),
+  people: () => gasRequest('GET', '/lab/people', withToken()),
+  assign: (data) => syncing('orders')(gasRequest('POST', '/lab/assign', withToken({ data }))),
+  setWork: (id, status) => gasRequest('POST', `/lab/${encodeURIComponent(id)}/work`, withToken({ data: { status } })),
+};
+
 export const customersAPI = {
   getAll: (params) => gasRequest('GET', '/customers', withToken({ params })),
   getById: (id) => gasRequest('GET', `/customers/${id}`, withToken()),
