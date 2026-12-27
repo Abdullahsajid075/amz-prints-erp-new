@@ -5,6 +5,8 @@
  */
 import { useSyncExternalStore } from 'react';
 import { assistantAPI } from '@/services/api';
+import { loadCalculatorRates } from '@/services/calculatorRates';
+import { ratesForAgent } from '@/utils/printingCostEngine';
 import { listChats, readChat, removeChats, writeChat } from './chatStore';
 import { saveCard } from './saveCard';
 
@@ -17,6 +19,7 @@ const STEPS = {
   find_customers: 'Checking customers',
   find_vendors: 'Checking vendors',
   find_orders: 'Checking orders',
+  calculator_rates: 'Checking the rates',
   calculate: 'Working out the price',
   business_summary: 'Adding up the numbers',
 };
@@ -25,7 +28,7 @@ let serial = 0;
 const newId = (prefix) => `${prefix}_${Date.now().toString(36)}_${serial += 1}`;
 const emptyChat = () => ({ id: newId('chat'), title: '', items: [], history: [], notes: [], busy: '', retry: null, typing: '' });
 
-let chat = { userId: '', chats: [], loading: false, ...emptyChat() };
+let chat = { userId: '', chats: [], loading: false, summoned: 0, ...emptyChat() };
 /** Goes up whenever the running answer is no longer wanted. */
 let turn = 0;
 const listeners = new Set();
@@ -147,9 +150,11 @@ async function run(question, files) {
   update({ busy: question?.images?.length ? 'Looking at the picture' : 'Thinking', retry: { question, files } });
   save();
   try {
+    const calculator = ratesForAgent((await loadCalculatorRates()).values);
+    if (mine !== turn) return;
     for (let done = false; !done;) {
       const sentNotes = next ? chat.notes : [];
-      const { data } = await assistantAPI.chat(makeFit({ history: chat.history, ...next, ...(next ? { saved: sentNotes } : {}) }));
+      const { data } = await assistantAPI.chat(makeFit({ calculator, history: chat.history, ...next, ...(next ? { saved: sentNotes } : {}) }));
       if (mine !== turn) return;
       next = null;
       done = data.done;
@@ -180,6 +185,13 @@ export function ask(message, pictures = []) {
   if (chat.history.at(-1)?.role === 'user') update({ history: [...chat.history, { role: 'model', parts: [{ text: '(Stopped.)' }] }] });
   addItem({ from: 'user', text: message, pictures: pictures.map((picture) => picture.src) });
   run({ message, images: pictures.map((picture) => picture.src) }, pictures.map((picture) => picture.file));
+}
+
+/** A question asked on another screen gets a chat of its own, and the window opens. */
+export function askFromScreen(message) {
+  newChat();
+  ask(message);
+  update({ summoned: chat.summoned + 1 });
 }
 
 export function askAgain() {
