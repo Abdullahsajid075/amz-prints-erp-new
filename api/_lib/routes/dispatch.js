@@ -23,6 +23,7 @@ const {
 const { sendWhatsAppCloud, cloudConfigured } = require('../lib/whatsappCloud');
 const { notifyVendorPayment } = require('../lib/vendorPaymentWhatsApp');
 const { noteStageChange, waitingEmail, resumeWaiting, recentEmails } = require('../lib/orderEmail');
+const { runBackup, backupStatus, backupFile } = require('../lib/onlineBackup');
 const { sendMail, mailConfigured, mailFrom, mailErrorText } = require('../lib/mailer');
 const {
   isAdminRole, userLabel, collectOrderIds, invoiceStatusFromPaid, asArray, uniqueStrings,
@@ -2295,6 +2296,22 @@ async function dispatch(req, res) {
       if (saved.error) throw saved.error;
       clearCache('settings:all');
       return send(res, next);
+    }
+
+    if (path === '/backups' || path === '/backups/file') {
+      if (!isAdminRole(user)) return sendError(res, 'Only an administrator can use the backups.', 403);
+      if (method === 'GET' && path === '/backups') return send(res, backupStatus());
+      if (method === 'POST' && path === '/backups') {
+        await runBackup();
+        return send(res, backupStatus());
+      }
+      if (method === 'GET' && typeof res.sendFile === 'function') {
+        const file = backupFile(String(req.query.name || ''));
+        if (!file) return sendError(res, 'Backup file not found.', 404);
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.sendFile(file, { dotfiles: 'allow' });
+      }
     }
 
     if (path === '/company-assets' || path.startsWith('/company-assets/')) {

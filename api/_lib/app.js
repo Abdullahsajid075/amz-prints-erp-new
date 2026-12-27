@@ -7,6 +7,7 @@ const express = require('express');
 const cors = require('cors');
 const { dispatch, readRoute } = require('./routes/dispatch');
 const { agentPages } = require('./lib/agentPages');
+const { backupIfDue } = require('./lib/onlineBackup');
 const { isAllowedOrigin, parseOrigins } = require('./lib/corsOrigins');
 
 const app = express();
@@ -27,6 +28,8 @@ app.use((req, _res, next) => {
   if (!req.body || typeof req.body !== 'object') req.body = {};
   next();
 });
+
+app.use((_req, _res, next) => { backupIfDue(); next(); });
 
 function sendHealth(_req, res) {
   res.json({
