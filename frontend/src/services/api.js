@@ -107,6 +107,13 @@ export const jobMaterialsAPI = {
   save: (id, data) => gasRequest('PUT', `/job-materials/${encodeURIComponent(id)}`, withToken({ data })),
 };
 
+/** Print jobs saved for next time. Every change answers with the new list. */
+export const jobTemplatesAPI = {
+  getAll: () => gasRequest('GET', '/job-templates', withToken()),
+  save: (data) => gasRequest('POST', '/job-templates', withToken({ data })),
+  delete: (id) => gasRequest('DELETE', `/job-templates/${encodeURIComponent(id)}`, withToken()),
+};
+
 /** The Cost Calculator's rates, the same for everyone. Empty until an admin has saved them. */
 export const calculatorRatesAPI = {
   get: () => gasRequest('GET', '/calculator-rates', withToken()),

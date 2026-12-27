@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { quotationsAPI } from '@/services/api';
+import { productsAPI, quotationsAPI } from '@/services/api';
 import { formatCurrency, formatDate } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
 import FilterToggle from '@/components/shared/FilterToggle';
@@ -13,8 +13,10 @@ import SortBar from '@/components/shared/SortBar';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { openWhatsAppChat } from '@/services/notifications';
 import { quotationFollowUpMessage } from '@/utils/whatsappMessages';
+import { makeOrderFromQuotation } from '@/utils/quotationOrder';
+import { useAuth } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
-import { Plus, Search, Eye, Edit, Trash2, Printer, FileText } from 'lucide-react';
+import { Plus, Search, Eye, Edit, Trash2, Printer, FileText, ShoppingCart, ClipboardList } from 'lucide-react';
 import { toast } from 'sonner';
 
 const QUOTATION_SORT_OPTS = [
@@ -28,6 +30,8 @@ const QUOTATION_SORT_OPTS = [
 const Quotations = () => {
   const navigate = useNavigate();
   const { primary, company } = useBrand();
+  const { canAccessModule } = useAuth();
+  const [making, setMaking] = useState(false);
   const [quotations, setQuotations] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
@@ -94,6 +98,25 @@ const Quotations = () => {
     } catch (err) {
       console.error(err);
       toast.error('Failed to open follow-up');
+    }
+  };
+
+  const makeOrder = async (q) => {
+    if (making) return;
+    setMaking(true);
+    try {
+      const [{ data: full }, { data: catalog }] = await Promise.all([quotationsAPI.getById(q.id), productsAPI.getForPicker()]);
+      const { order, already } = await makeOrderFromQuotation(full, Array.isArray(catalog) ? catalog : []);
+      if (already) toast.message(`Order ${order.orderId} was already made from this quotation`);
+      else toast.success(`Order ${order.orderId} made. Add the delivery date and save.`);
+      if (order.jobNotice) toast.warning(order.jobNotice);
+      if (canAccessModule('orders')) navigate(`/orders/${order.id}/edit`);
+      else fetchQuotations();
+    } catch (err) {
+      console.error(err);
+      toast.error(err.response?.data?.message || err.message || 'Could not make the order');
+    } finally {
+      setMaking(false);
     }
   };
 
@@ -198,6 +221,9 @@ const Quotations = () => {
                             groups={[
                               {
                                 items: [
+                                  q.madeOrder
+                                    ? { label: 'Open order', icon: ClipboardList, hint: q.madeOrder.orderId, onSelect: () => navigate(`/orders/${q.madeOrder.id}/edit`), testId: `quotation-open-order-${q.id}` }
+                                    : { label: 'Make order', icon: ShoppingCart, hint: 'Same jobs and prices', disabled: making, onSelect: () => makeOrder(q), testId: `quotation-make-order-${q.id}` },
                                   { label: 'Edit quotation', icon: Edit, onSelect: () => navigate(`/quotations/${q.id}/edit`) },
                                   { label: 'Print quotation', icon: Printer, hint: 'A4 page', onSelect: () => handlePrint(q) },
                                   !/accept|converted/i.test(String(q.status || '')) && { label: 'Follow up', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => sendFollowUp(q), testId: `quotation-followup-${q.id}` },

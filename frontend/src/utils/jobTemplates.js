@@ -1,0 +1,67 @@
+/** Saved print jobs: turning a job into a saved one, and back into a job for any quantity. */
+import { emptyMaterial, emptyService, jobTotals, priceJob } from './jobCosting.js';
+
+const positive = (value) => Math.max(0, Number(value) || 0);
+
+/** One charge for a job of many pieces, such as designing, is normally the same for every quantity. */
+export const usuallyFixed = (service, job) => positive(service.count) === 1 && positive(job.quantity) > 1;
+
+/** The rows of a job as amounts for the whole job, without empty rows. */
+export function templateRows(job) {
+  const totals = jobTotals(job.costing, job.quantity);
+  return {
+    materials: totals.materials.filter((m) => m.productId).map((m) => ({ ...m, quantity: m.sheets, fixed: false })),
+    services: totals.services.filter((s) => String(s.name || '').trim()).map((s) => ({ ...s, quantity: s.count, fixed: usuallyFixed(s, job) })),
+  };
+}
+
+/** What a row needs for another quantity. Packs of stock can be part used; prints and services are counted whole. */
+export function scaledAmount({ amount, per, whole }, quantity) {
+  const exact = (positive(amount) * positive(quantity)) / per;
+  return whole && Number.isInteger(Number(amount)) ? Math.ceil(exact - 1e-6) : Number(exact.toFixed(3));
+}
+
+/** The rows for a new job quantity. Rows typed by hand carry no `scale` and stay as they are. */
+export function scaleCosting(costing, quantity) {
+  if (!(positive(quantity) > 0)) return costing;
+  return {
+    ...costing,
+    materials: costing.materials.map((m) => (m.scale ? { ...m, sheetsPerPiece: scaledAmount(m.scale, quantity) } : m)),
+    services: costing.services.map((s) => (s.scale ? { ...s, quantity: scaledAmount(s.scale, quantity) } : s)),
+  };
+}
+
+/**
+ * The job made from a saved one. A note, size and quantity already typed are kept.
+ * `priceMaterial` and `priceService` give today's rates for a row, or null when its product is gone.
+ * Returns { job, gone }: the names in `gone` are left out.
+ */
+export function jobFromTemplate(template, job, { priceMaterial, priceService }) {
+  const gone = [];
+  const rows = (list, price, make) => list.flatMap((row) => {
+    const today = price(row);
+    if (!today) {
+      gone.push(row.name);
+      return [];
+    }
+    return [make(row, today)];
+  });
+  const scale = (row, whole) => (row.fixed ? {} : { scale: { amount: row.quantity, per: template.quantity, whole } });
+  const materials = rows(template.materials, priceMaterial, ({ quantity, fixed, ...m }, today) => ({
+    ...emptyMaterial(),
+    ...m,
+    rate: today.rate || m.rate,
+    cost: today.cost || m.cost,
+    sheetsPerPiece: quantity,
+    ...scale({ quantity, fixed }, m.unit !== 'own' || !m.stocked),
+  }));
+  const services = rows(template.services, priceService, ({ quantity, fixed, ...s }, today) => ({
+    ...emptyService(), ...s, rate: today.rate || s.rate, quantity, ...scale({ quantity, fixed }, true),
+  }));
+  const quantity = positive(job.quantity) > 0 ? job.quantity : template.quantity;
+  const costing = scaleCosting({ version: 2, materials, services, discount: 0, finalPrice: null }, quantity);
+  return {
+    gone,
+    job: priceJob({ ...job, name: String(job.name || '').trim() ? job.name : template.note, size: job.size || template.size, quantity, costing }),
+  };
+}

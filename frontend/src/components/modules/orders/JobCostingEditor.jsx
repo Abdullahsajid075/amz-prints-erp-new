@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,7 +13,9 @@ import { catalogFieldsForOrderLine } from '@/utils/productImage';
 import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
 import { lineChoices } from '@/utils/productOptions';
 import { productStock } from '@/utils/purchaseNeeds';
+import { SaveJob, UseSavedJob } from '@/components/modules/orders/SavedJobs';
 import { emptyMaterial, emptyService, jobTotals, priceJob } from '@/utils/jobCosting';
+import { jobFromTemplate, scaleCosting } from '@/utils/jobTemplates';
 import { Package, Plus, Printer, Trash2, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -40,9 +42,10 @@ function Cell({ label, className = '', children }) {
   );
 }
 
-function Num({ label, className = '', onChange, testId, value, ...props }) {
+function Num({ label, className = '', onChange, testId, value, inputRef, ...props }) {
   return (
     <Input
+      ref={inputRef}
       className={`h-9 bg-white px-2 text-right [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none ${className}`}
       type="number"
       min="0"
@@ -103,6 +106,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
   const markUnsaved = useMarkUnsaved();
   const listId = useId();
   const noteId = useId();
+  const quantityBox = useRef(null);
   const [vendorFor, setVendorFor] = useState(-1);
   const [newVendor, setNewVendor] = useState({ name: '', phone: '' });
   const [savingVendor, setSavingVendor] = useState(false);
@@ -119,6 +123,9 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
   const setMaterial = (index, patch) => setCosting({ materials: costing.materials.map((m, i) => (i === index ? { ...m, ...patch } : m)) });
   const setService = (index, patch) => setCosting({ services: costing.services.map((s, i) => (i === index ? { ...s, ...patch } : s)) });
   const productOf = (id) => catalog.find((p) => String(p.id) === String(id));
+  const serviceOf = (service) => (service.productId
+    ? productOf(service.productId)
+    : catalog.find((p) => isServiceItem(p) && p.name.toLowerCase() === String(service.name).trim().toLowerCase()));
 
   /** Rate and buying price of a product, for its own unit or for one sheet out of the pack. */
   const pricing = (product, choiceIds, unit, sheetsPerPack) => {
@@ -134,7 +141,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
   };
 
   const pickMaterial = (index, product, fields = product && catalogFieldsForOrderLine(product)) => {
-    const { _key, sheetsPerPiece } = costing.materials[index];
+    const { _key, sheetsPerPiece, scale } = costing.materials[index];
     if (!product) {
       setMaterial(index, { ...emptyMaterial(), _key });
       return;
@@ -143,6 +150,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
       ...emptyMaterial(),
       _key,
       sheetsPerPiece,
+      scale,
       productId: fields.productId,
       variationId: fields.variationId,
       options: fields.options,
@@ -162,6 +170,31 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
     setService(index, product
       ? { productId: fields.productId, name: fields.name, options: fields.options, rate: fields.rate }
       : { productId: '', name: '', options: [], rate: 0 });
+  };
+
+  /** Today's rates for the rows of a saved job; null when the product was deleted. */
+  const applySaved = (template) => {
+    if (!catalog.length) {
+      toast.error('The product list is still loading. Try again in a moment.');
+      return;
+    }
+    const filled = costing.materials.some((m) => m.productId) || costing.services.some((s) => s.name);
+    if (filled && !window.confirm(`Replace the products and services of this job with those of ${template.name}?`)) return;
+    const { job: next, gone } = jobFromTemplate(template, job, {
+      priceMaterial: (m) => {
+        const product = productOf(m.productId);
+        return product ? pricing(product, lineChoices(m), m.unit === 'own' ? 'own' : 'sheet', m.sheetsPerPack) : null;
+      },
+      priceService: (s) => {
+        const product = serviceOf(s);
+        if (!s.productId && !product) return { rate: s.rate };
+        return product ? { rate: priceOf(product, lineChoices(s)) } : null;
+      },
+    });
+    change(next);
+    if (gone.length) toast.warning(`${gone.join(', ')} is not in the product list any more. Choose something else for it.`);
+    // After the list has closed, so the quantity can be typed at once.
+    setTimeout(() => { quantityBox.current?.focus(); quantityBox.current?.select(); }, 250);
   };
 
   const removeRow = (list, index) => setCosting({ [list]: costing[list].filter((_, i) => i !== index) });
@@ -204,6 +237,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
 
   return (
     <div className="space-y-2" data-testid={testId}>
+      <UseSavedJob onUse={applySaved} testId={testId} />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_8rem]">
         <div className="col-span-2 sm:col-span-1">
           <Label htmlFor={noteId}>Order note *</Label>
@@ -219,7 +253,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
         </div>
         <div>
           <Label htmlFor={`${noteId}-q`}>Quantity *</Label>
-          <Num id={`${noteId}-q`} label="Quantity of items" className="mt-1" value={job.quantity} onChange={(quantity) => change({ quantity })} placeholder="e.g. 5" testId={`${testId}-quantity`} />
+          <Num id={`${noteId}-q`} label="Quantity of items" className="mt-1" value={job.quantity} inputRef={quantityBox} onChange={(quantity) => change({ quantity, costing: scaleCosting(costing, quantity) })} placeholder="e.g. 5" testId={`${testId}-quantity`} />
         </div>
         <div>
           <Label htmlFor={`${noteId}-s`}>Size</Label>
@@ -262,7 +296,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
                 />
               </Cell>
               <div className="sm:hidden">{removeButton('materials', index, 'Remove product')}</div>
-              <Cell label="Quantity"><Num label="Quantity" value={material.sheetsPerPiece} onChange={(v) => setMaterial(index, { sheetsPerPiece: v })} testId={`${testId}-sheets-${index}`} /></Cell>
+              <Cell label="Quantity"><Num label="Quantity" value={material.sheetsPerPiece} onChange={(v) => setMaterial(index, { sheetsPerPiece: v, scale: undefined })} testId={`${testId}-sheets-${index}`} /></Cell>
               <Cell label="Rate"><Rate label="Rate" fixed={fixed} value={material.rate} onChange={(rate) => setMaterial(index, { rate })} testId={`${testId}-rate-${index}`} /></Cell>
               <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-8 items-center max-md:h-10 justify-end text-sm font-semibold" data-testid={`${testId}-amount-${index}`}>{formatCurrency(row.amount)}</p></Cell>
               <div className="hidden sm:block">{removeButton('materials', index, 'Remove product')}</div>
@@ -296,9 +330,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
       >
         {costing.services.map((service, index) => {
           const row = totals.services[index];
-          const product = service.productId
-            ? productOf(service.productId)
-            : catalog.find((p) => isServiceItem(p) && p.name.toLowerCase() === String(service.name).trim().toLowerCase());
+          const product = serviceOf(service);
           return (
             <div key={service._key} className={ROW} data-testid={`${testId}-service-${index}`}>
               <Cell label="Service" className="col-span-3 sm:col-span-1">
@@ -317,7 +349,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
                 />
               </Cell>
               <div className="sm:hidden">{removeButton('services', index, 'Remove service')}</div>
-              <Cell label="Quantity"><Num label="Quantity" value={service.quantity} onChange={(quantity) => setService(index, { quantity })} testId={`${testId}-service-quantity-${index}`} /></Cell>
+              <Cell label="Quantity"><Num label="Quantity" value={service.quantity} onChange={(quantity) => setService(index, { quantity, scale: undefined })} testId={`${testId}-service-quantity-${index}`} /></Cell>
               <Cell label="Charge"><Rate label="Charge" fixed={!service.name || (!!product && priceOf(product, lineChoices(service)) > 0)} value={service.rate} onChange={(rate) => setService(index, { rate })} testId={`${testId}-service-rate-${index}`} /></Cell>
               <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-8 items-center max-md:h-10 justify-end text-sm font-semibold">{formatCurrency(row.amount)}</p></Cell>
               <div className="hidden sm:block">{removeButton('services', index, 'Remove service')}</div>
@@ -372,6 +404,8 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
           </span>
         </div>
       </div>
+
+      <SaveJob job={job} testId={testId} />
 
       <ProductQuickCreate
         open={creating.open}
