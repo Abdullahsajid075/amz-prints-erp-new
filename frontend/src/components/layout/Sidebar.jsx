@@ -22,7 +22,8 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [openGroup, setOpenGroup] = useState('');
-  const { openOrderCount, ackCount, openCrmCount } = useNavCounts();
+  const { openOrderCount, ackCount, openCrmCount, labJobCount, labTaskCount } = useNavCounts();
+  const labCounts = { '/lab/jobs': [labJobCount, 'jobs'], '/lab/tasks': [labTaskCount, 'tasks'] };
   const accent = primary || '#c84208';
 
   const visibleGroups = useMemo(() => visibleMenuGroups(canAccessModule), [canAccessModule]);
@@ -140,6 +141,18 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
                                     aria-label={`${openOrderCount} open orders`}
                                   >
                                     {openOrderCount > 99 ? '99+' : openOrderCount}
+                                  </span>
+                                )}
+                                {labCounts[item.path]?.[0] > 0 && (
+                                  <span
+                                    className="ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold leading-5 text-center tabular-nums"
+                                    style={{
+                                      backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#c84208',
+                                      color: '#fff',
+                                    }}
+                                    aria-label={`${labCounts[item.path][0]} open ${labCounts[item.path][1]}`}
+                                  >
+                                    {labCounts[item.path][0] > 99 ? '99+' : labCounts[item.path][0]}
                                   </span>
                                 )}
                                 {item.path === '/crm' && openCrmCount > 0 && (

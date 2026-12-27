@@ -155,6 +155,8 @@ export async function gasRequest(method, path, options = {}) {
     || apiPath === '/payments'
     || apiPath === '/expenses'
     || apiPath === '/purchases'
+    || apiPath === '/lab'
+    || apiPath === '/lab/counts'
     || apiPath === '/tasks'
     || apiPath.startsWith('/tasks/')
     || apiPath === '/backups'

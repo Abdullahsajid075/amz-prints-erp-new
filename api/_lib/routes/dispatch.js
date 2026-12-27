@@ -118,6 +118,9 @@ const { findDuplicateContact, duplicateContactMessage, normPhone } = require('..
 const { assistantStep, assistantStatus, canUse } = require('../lib/assistant');
 const { RATES_KEY, cleanRates } = require('../lib/offsetCost');
 const { TEMPLATES_KEY, addTemplate, templatesOf } = require('../lib/jobTemplates');
+const {
+  assignNewOrder, assignOrders, forgetOrder, isLabRow, labCounts, listLab, listTasks, loadPeople, mayUseTask, personFor, publicPerson, selfOf, setWork,
+} = require('../lib/printingLab');
 const { LESSONS_KEY, changeLessons, lessonsOf } = require('../lib/assistantLessons');
 
 /** The expense a Money Out entry makes has the payment's id in its own, so both change together. */
@@ -581,7 +584,8 @@ function orderFromBody(body = {}, existing = {}) {
     advance_payment: advance,
     balance_amount: body.balanceAmount != null ? num(body.balanceAmount) : Math.max(0, total - advance),
     remarks: optional(body.remarks, existing.remarks),
-    assigned_designer: optional(body.assignedDesigner, existing.assigned_designer),
+    // On a saved order only the Printing Lab changes who has it.
+    assigned_designer: (existing.id ? existing.assigned_designer : body.assignedDesigner) || '',
     token_no: existing.token_no || '',
     doc_type: body.docType || body.doctype || existing.doc_type || 'Order',
     tracking_number: body.trackingNumber || existing.tracking_number || '',
@@ -3922,6 +3926,18 @@ async function dispatch(req, res) {
     }
 
     // Orders
+    /** Says who has a new order. The order is saved already, so a problem here is only a notice. */
+    async function giveNewOrder(order, chosen) {
+      try {
+        const names = await assignNewOrder(order, user, chosen);
+        if (names) order.assigned_designer = names;
+        return '';
+      } catch (err) {
+        console.error('lab assignment', dbErrorMessage(err));
+        return 'The order is saved, but it is not given to anyone yet. An admin can do that in Printing Lab.';
+      }
+    }
+
     if (path === '/orders') {
       if (method === 'GET') {
         const [data, invoices] = await Promise.all([
@@ -4047,7 +4063,7 @@ async function dispatch(req, res) {
           }
           throw error;
         }
-        const jobNotice = await jobs.finish();
+        const jobNotice = [await jobs.finish(), docType === 'order' && await giveNewOrder(row, body.assignees)].filter(Boolean).join(' ');
         if (row.quotation_id && !isQuotation(row)) {
           const { error: quoteError } = await supabase.from('orders').update({ status: 'Accepted' })
             .eq('id', row.quotation_id).eq('doc_type', 'Quotation');
@@ -4255,7 +4271,7 @@ async function dispatch(req, res) {
           await jobs.undo();
           throw copyError;
         }
-        const jobNotice = await jobs.finish();
+        const jobNotice = [await jobs.finish(), await giveNewOrder(copy)].filter(Boolean).join(' ');
         return send(res, { ...mapOrder(copy), jobNotice });
       }
       if (action === 'invoice' && method === 'POST') {
@@ -4410,6 +4426,7 @@ async function dispatch(req, res) {
         if (deleteError) throw deleteError;
         undoJobs = null;
         await jobs.finish();
+        await forgetOrder(existing.id).catch((err) => console.error('lab rows', dbErrorMessage(err)));
         return send(res, { success: true });
       }
       return sendError(res, 'Method not allowed', 405);
@@ -4893,22 +4910,45 @@ async function dispatch(req, res) {
       });
     }
 
+    if (path === '/lab' || path.startsWith('/lab/')) {
+      if (path === '/lab' && method === 'GET') return send(res, await listLab(user));
+      if (path === '/lab/counts' && method === 'GET') return send(res, await labCounts(user));
+      if (path === '/lab/people' && method === 'GET') {
+        const people = await loadPeople();
+        return send(res, (isAdminRole(user) ? people : [selfOf(people, user)]).map(publicPerson));
+      }
+      if (path === '/lab/assign' && method === 'POST') return send(res, await assignOrders(body, user));
+      if (/^\/lab\/[^/]+\/work$/.test(path) && method === 'POST') {
+        return send(res, await setWork(decodeURIComponent(path.split('/')[2]), String(body.status || ''), user));
+      }
+      return sendError(res, 'Not found', 404);
+    }
+
     if (path === '/tasks' || path.startsWith('/tasks/')) {
       const TASK_TABLE = 'internal_tasks';
       const TASK_KEY = 'internal_tasks';
       if (path === '/tasks' && method === 'GET') {
-        const rows = await listRows(TASK_TABLE, TASK_KEY);
-        return send(res, rows.map(mapTask).filter(Boolean));
+        return send(res, (await listTasks(user)).map(mapTask).filter(Boolean));
       }
+      const admin = isAdminRole(user);
+      const people = await loadPeople();
+      const self = selfOf(people, user);
+      /** Only an admin gives a task to someone else. */
+      const assignee = (wanted, name) => {
+        if (!admin) return { assigneeId: self.id, assigneeName: self.name };
+        return { assigneeId: wanted, assigneeName: (wanted && personFor(people, wanted)?.name) || name };
+      };
       if (path === '/tasks' && method === 'POST') {
         const title = String(body.title || '').trim();
         if (!title) return sendError(res, 'Task title is required', 400);
-        const row = { ...taskFromBody(body, '', user), created_at: nowIso() };
+        const row = { ...taskFromBody({ ...body, id: '', createdBy: '', ...assignee(body.assigneeId, body.assigneeName) }, '', user), created_at: nowIso() };
         await insertRow(TASK_TABLE, TASK_KEY, row);
         return send(res, mapTask(row));
       }
       const tid = decodeURIComponent(String(path.split('/')[2] || '').trim());
       if (!tid) return sendError(res, 'Task id required', 400);
+      const existing = await getRow(TASK_TABLE, TASK_KEY, tid);
+      if (!existing || isLabRow(existing) || !mayUseTask(existing, user, self)) return sendError(res, 'Task not found', 404);
       if (path === `/tasks/${tid}/status` && (method === 'PATCH' || method === 'PUT' || method === 'POST')) {
         const status = String(body.status || '').trim();
         if (!status) return sendError(res, 'Status is required', 400);
@@ -4916,19 +4956,16 @@ async function dispatch(req, res) {
         if (!updated) return sendError(res, 'Task not found', 404);
         return send(res, mapTask(updated));
       }
-      if (method === 'GET') {
-        const row = await getRow(TASK_TABLE, TASK_KEY, tid);
-        if (!row) return sendError(res, 'Task not found', 404);
-        return send(res, mapTask(row));
-      }
+      if (method === 'GET') return send(res, mapTask(existing));
+      const own = admin || String(existing.created_by || '') === String(user.id);
       if (method === 'PUT' || method === 'PATCH') {
-        const existing = await getRow(TASK_TABLE, TASK_KEY, tid);
-        if (!existing) return sendError(res, 'Task not found', 404);
+        if (!own) return sendError(res, 'An admin gave you this task, so you can only change its status.', 403);
         const next = taskFromBody({
           title: body.title != null ? body.title : existing.title,
           description: body.description != null ? body.description : existing.description,
-          assigneeId: body.assigneeId != null ? body.assigneeId : existing.assignee_id,
-          assigneeName: body.assigneeName != null ? body.assigneeName : existing.assignee_name,
+          ...(admin && body.assigneeId != null
+            ? assignee(body.assigneeId, body.assigneeName)
+            : { assigneeId: existing.assignee_id, assigneeName: existing.assignee_name }),
           priority: body.priority != null ? body.priority : existing.priority,
           status: body.status != null ? body.status : existing.status,
           deadline: body.deadline != null ? body.deadline : existing.deadline,
@@ -4940,6 +4977,7 @@ async function dispatch(req, res) {
         return send(res, mapTask(updated || { ...existing, ...next }));
       }
       if (method === 'DELETE') {
+        if (!own) return sendError(res, 'An admin gave you this task, so only an admin can delete it.', 403);
         await deleteRow(TASK_TABLE, TASK_KEY, tid);
         return send(res, { success: true });
       }

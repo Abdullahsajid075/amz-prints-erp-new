@@ -47,6 +47,8 @@ import PaymentDetails from '@/components/modules/tracking/PaymentDetails';
 import PublicEmployeeVerify from '@/components/modules/employees/PublicEmployeeVerify';
 import CustomerPortal from '@/components/modules/portal/CustomerPortal';
 import Tasks from '@/components/modules/tasks/Tasks';
+import PrintingJobs from '@/components/modules/lab/PrintingJobs';
+import YourTasks from '@/components/modules/lab/YourTasks';
 import Acknowledgments from '@/components/modules/acknowledgments/Acknowledgments';
 import { LiveOrdersProvider } from '@/context/LiveOrdersContext';
 import { isPosRoute } from '@/utils/posWindow';
@@ -204,6 +206,9 @@ function AppRoutes() {
           <Route path="hr" element={<Navigate to="/hr/employees" replace />} />
           <Route path="hr/employees" element={<Employees />} />
           <Route path="employees" element={<Navigate to="/hr/employees" replace />} />
+          <Route path="lab" element={<Navigate to="/lab/jobs" replace />} />
+          <Route path="lab/jobs" element={<PrintingJobs />} />
+          <Route path="lab/tasks" element={<YourTasks />} />
           <Route path="tasks" element={<Tasks />} />
           <Route path="acknowledgments" element={<Acknowledgments />} />
           <Route path="acknowledgements" element={<Navigate to="/acknowledgments" replace />} />

@@ -1,5 +1,5 @@
 import {
-  Activity, Quote, ShoppingCart, FileText, Users, Kanban, Store, ClipboardCheck, ShoppingBag, Warehouse, UsersRound, Calculator, ListTodo, CreditCard, BarChart3, Settings, PackageOpen, Boxes, SlidersHorizontal, Building2, Truck, ReceiptText, Wallet, TrendingDown,
+  Activity, Quote, ShoppingCart, FileText, Users, Kanban, Store, ClipboardCheck, ShoppingBag, Warehouse, UsersRound, Calculator, ListTodo, CreditCard, BarChart3, Settings, Printer, PackageOpen, Boxes, SlidersHorizontal, Building2, Truck, ReceiptText, Wallet, TrendingDown,
 } from 'lucide-react';
 
 /** Every screen in the main menu, shared by the sidebar and the phone menu. */
@@ -32,6 +32,14 @@ export const menuGroups = [
           { icon: ReceiptText, label: 'POS statement', path: '/accounts/pos-statement', module: 'accounts' },
         ],
       },
+    ],
+  },
+  {
+    id: 'lab',
+    label: 'Printing Lab',
+    items: [
+      { icon: Printer, label: 'Custom Printing Jobs', path: '/lab/jobs', module: 'lab', testId: 'nav-lab-jobs' },
+      { icon: ListTodo, label: 'Your Tasks', path: '/lab/tasks', module: 'lab', testId: 'nav-lab-tasks' },
     ],
   },
   {
@@ -80,7 +88,7 @@ export const menuGroups = [
     id: 'comms',
     label: null,
     items: [
-      { icon: ListTodo, label: 'Internal Tasks', path: '/tasks', module: 'tasks', testId: 'nav-tasks' },
+      { icon: Kanban, label: 'Internal Tasks', path: '/tasks', module: 'tasks', testId: 'nav-tasks' },
     ],
   },
   {
@@ -138,6 +146,7 @@ const TITLE_MAP = [
   { match: '/crm', title: 'CRM' },
   { match: '/acknowledgments', title: 'Acknowledgments' },
   { match: '/acknowledgements', title: 'Acknowledgments' },
+  { match: '/lab', title: 'Printing Lab' },
   { match: '/tasks', title: 'Internal Tasks' },
   { match: '/purchases/vendors', title: 'Vendors' },
   { match: '/purchases', title: 'Purchases' },
@@ -197,12 +206,12 @@ export function parentPath(pathname) {
 export const isPhoneFormPath = (pathname) => pathname === '/settings'
   || /^\/(orders|quotations|invoices)\/(new|[^/]+\/edit)$/.test(pathname);
 
-const TAB_ORDER = ['/orders', '/invoices', '/pos', '/customers', '/crm', '/purchases', '/reports', '/tasks', '/acknowledgments'];
+const TAB_ORDER = ['/orders', '/invoices', '/pos', '/customers', '/crm', '/purchases', '/reports', '/lab/jobs', '/lab/tasks', '/acknowledgments'];
 
 /** The two screens beside Home in the phone's bottom tabs: the first two this user may open. */
 export function phoneTabs(canAccessModule) {
   const items = visibleMenuGroups(canAccessModule).flatMap((group) => group.items);
   return TAB_ORDER.map((path) => items.find((item) => item.path === path)).filter(Boolean).slice(0, 2)
     .map((item) => (item.path === '/acknowledgments' ? { ...item, label: 'Alerts' } : item))
-    .map((item) => (item.path === '/tasks' ? { ...item, label: 'Tasks' } : item));
+    .map((item) => ({ '/lab/jobs': { ...item, label: 'Jobs' }, '/lab/tasks': { ...item, label: 'Tasks' } }[item.path] || item));
 }

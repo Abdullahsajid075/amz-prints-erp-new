@@ -712,7 +712,7 @@ const Settings = () => {
               <CardContent className="space-y-3">
                 <p className="text-sm text-gray-600">
                   Employees from <strong>HR → Employees</strong>. Click <strong>Grant Login</strong> to create a Users account (username + password).
-                  Role <strong>Designer</strong> employees also appear in order/product designer selection.
+                  Everyone with a login here can be given orders and tasks in the Printing Lab.
                 </p>
                 {usersLoading ? (
                   <p className="text-sm text-gray-500">Loading employees…</p>

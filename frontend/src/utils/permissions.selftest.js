@@ -27,4 +27,9 @@ assertEqual(canAccessModule(staffNoPerms, 'assistant'), false, 'the assistant is
 assertEqual(canAccessModule({ role: 'Staff', permissions: ['assistant'] }, 'assistant'), true, 'the assistant opens once granted');
 assertEqual(canAccessModule({ role: 'Staff', permissions: ['all'] }, 'assistant'), false, 'access to every module does not include the assistant');
 
+// Everyone has the Printing Lab; the board with everyone's tasks is for admins.
+assertEqual(canAccessPath(staffNoPerms, '/lab/jobs'), true, 'staff can open the Printing Lab');
+assertEqual(canAccessModule(staffWithAccounts, 'tasks'), false, 'staff do not get the board of all tasks');
+assertEqual(canAccessModule({ role: 'Admin' }, 'tasks'), true, 'admins keep the board of all tasks');
+
 console.log('permissions.selftest passed');

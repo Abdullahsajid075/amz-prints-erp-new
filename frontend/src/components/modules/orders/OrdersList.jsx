@@ -583,7 +583,7 @@ const OrdersList = () => {
           <div class="box">
             <h4>Order Info</h4>
             Status: <strong>${full.status}</strong><br/>
-            Designer: ${full.assignedDesigner || '—'}<br/>
+            Assigned to: ${full.assignedDesigner || '—'}<br/>
             ${full.remarks ? 'Remarks: ' + full.remarks : ''}
           </div>
         </div>
@@ -985,7 +985,7 @@ const OrdersList = () => {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div><p className="text-xs text-gray-500 mb-1">Order Date</p><p className="font-semibold">{formatDate(viewOrder.date)}</p></div>
                   <div><p className="text-xs text-gray-500 mb-1">Delivery Date</p><p className="font-semibold">{formatDate(viewOrder.deliveryDate)}</p></div>
-                  <div><p className="text-xs text-gray-500 mb-1">Assigned Designer</p><p className="font-semibold">{viewOrder.assignedDesigner || 'Not assigned'}</p></div>
+                  <div><p className="text-xs text-gray-500 mb-1">Who does the work</p><p className="font-semibold">{viewOrder.assignedDesigner || 'Not given yet'}</p></div>
                 </div>
               </div>
 

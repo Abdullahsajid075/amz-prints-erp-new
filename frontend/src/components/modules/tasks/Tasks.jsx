@@ -18,23 +18,20 @@ import { CSS } from '@dnd-kit/utilities';
 import { Button } from '@/components/ui/button';
 import CardMenu from '@/components/shared/CardMenu';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog';
 import FilterToggle from '@/components/shared/FilterToggle';
 import PageHeader from '@/components/shared/PageHeader';
-import { tasksAPI, employeesAPI } from '@/services/api';
+import { labAPI, tasksAPI } from '@/services/api';
+import { PRIORITIES, TASK_STATUSES as STATUSES } from '@/utils/lab';
+import TaskDialog from './TaskDialog';
 import { clearGasCache } from '@/services/gasClient';
-import { useAuth, getUserDisplayName } from '@/context/AuthContext';
+import { Navigate } from 'react-router-dom';
+import { useAuth } from '@/context/AuthContext';
 import {
   Plus, Search, Edit, Trash2, ListTodo, Clock, PlayCircle, PauseCircle,
   CheckCircle2, XCircle, AlertTriangle, GripVertical, User,
 } from 'lucide-react';
 import { toast } from 'sonner';
-
-const STATUSES = ['Pending', 'In Progress', 'On Hold', 'Completed', 'Cancelled'];
-const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'];
 
 const STATUS_STYLE = {
   Pending: { bg: 'bg-amber-50 text-amber-800 border-amber-200', tint: '#F59E0B', icon: Clock },
@@ -49,16 +46,6 @@ const PRIORITY_STYLE = {
   Medium: 'bg-blue-50 text-blue-700',
   High: 'bg-orange-50 text-orange-800',
   Urgent: 'bg-red-50 text-red-700',
-};
-
-const emptyForm = {
-  title: '',
-  description: '',
-  assigneeId: '',
-  assigneeName: '',
-  priority: 'Medium',
-  status: 'Pending',
-  deadline: '',
 };
 
 function ymd(value) {
@@ -161,20 +148,15 @@ function StatusColumn({ status, tasks, onEdit, onDelete }) {
   );
 }
 
-const Tasks = () => {
-  const { user, hasFullAccess } = useAuth();
-  const me = getUserDisplayName(user);
+const TaskBoard = () => {
   const [tasks, setTasks] = useState([]);
-  const [employees, setEmployees] = useState([]);
+  const [people, setPeople] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [employeeFilter, setEmployeeFilter] = useState('all');
   const [deadlineFilter, setDeadlineFilter] = useState('all');
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState(emptyForm);
-  const [saving, setSaving] = useState(false);
+  const [dialog, setDialog] = useState(null);
   const [activeId, setActiveId] = useState(null);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -183,13 +165,12 @@ const Tasks = () => {
     setLoading(true);
     try {
       clearGasCache();
-      const [taskRes, empRes] = await Promise.all([
+      const [taskRes, peopleRes] = await Promise.all([
         tasksAPI.getAll(),
-        employeesAPI.getAll().catch(() => ({ data: [] })),
+        labAPI.people().catch(() => ({ data: [] })),
       ]);
       setTasks(Array.isArray(taskRes.data) ? taskRes.data : []);
-      const emps = Array.isArray(empRes.data) ? empRes.data : [];
-      setEmployees(emps.filter((e) => String(e.status || 'Active').toLowerCase() !== 'inactive'));
+      setPeople(peopleRes.data);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not load tasks');
       setTasks([]);
@@ -235,54 +216,8 @@ const Tasks = () => {
     return c;
   }, [tasks]);
 
-  const openCreate = () => {
-    setEditing(null);
-    setForm(emptyForm);
-    setDialogOpen(true);
-  };
-
-  const openEdit = (task) => {
-    setEditing(task);
-    setForm({
-      title: task.title || '',
-      description: task.description || '',
-      assigneeId: task.assigneeId || '',
-      assigneeName: task.assigneeName || '',
-      priority: task.priority || 'Medium',
-      status: task.status || 'Pending',
-      deadline: ymd(task.deadline),
-    });
-    setDialogOpen(true);
-  };
-
-  const pickAssignee = (empId) => {
-    const emp = employees.find((e) => e.id === empId);
-    setForm((f) => ({
-      ...f,
-      assigneeId: empId,
-      assigneeName: emp ? emp.name : '',
-    }));
-  };
-
-  const save = async () => {
-    if (!form.title.trim()) {
-      toast.error('Title is required');
-      return;
-    }
-    setSaving(true);
-    try {
-      const body = { ...form, createdByName: me };
-      if (editing) await tasksAPI.update(editing.id, body);
-      else await tasksAPI.create(body);
-      toast.success(editing ? 'Task updated' : 'Task created');
-      setDialogOpen(false);
-      await load();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not save task');
-    } finally {
-      setSaving(false);
-    }
-  };
+  const openCreate = () => setDialog({});
+  const openEdit = (task) => setDialog({ task });
 
   const changeStatus = async (task, status) => {
     if (!task?.id || task.status === status) return;
@@ -305,13 +240,6 @@ const Tasks = () => {
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not delete task');
     }
-  };
-
-  const canDelete = (task) => {
-    const empId = user?.employeeId || user?.employee_id || '';
-    const mine = (empId && task.assigneeId === empId)
-      || (me && String(task.assigneeName || '').toLowerCase() === me.toLowerCase());
-    return hasFullAccess || mine || task.createdBy === user?.id;
   };
 
   const activeTask = tasks.find((t) => t.id === activeId);
@@ -377,8 +305,8 @@ const Tasks = () => {
           <FilterToggle active={[employeeFilter, priorityFilter, deadlineFilter].some((value) => value !== 'all')} />
         </div>
         <select className="erp-filter-more h-10 rounded-md border px-3 text-sm" value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}>
-          <option value="all">All employees</option>
-          {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+          <option value="all">All people</option>
+          {people.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
         </select>
         <select className="erp-filter-more h-10 rounded-md border px-3 text-sm" value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)}>
           <option value="all">All priorities</option>
@@ -414,7 +342,7 @@ const Tasks = () => {
                 status={status}
                 tasks={byStatus[status] || []}
                 onEdit={openEdit}
-                onDelete={(task) => { if (canDelete(task)) remove(task); else toast.error('You can only delete your own tasks'); }}
+                onDelete={remove}
               />
             ))}
           </div>
@@ -424,55 +352,13 @@ const Tasks = () => {
         </DndContext>
       )}
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{editing ? 'Edit task' : 'New internal task'}</DialogTitle>
-            <DialogDescription>Assign work to an employee and track it to completion.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div>
-              <Label>Title</Label>
-              <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Follow up paper stock" />
-            </div>
-            <div>
-              <Label>Description</Label>
-              <Textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label>Assign to</Label>
-                <select className="mt-1 h-10 w-full rounded-md border px-3 text-sm" value={form.assigneeId} onChange={(e) => pickAssignee(e.target.value)}>
-                  <option value="">Unassigned</option>
-                  {employees.map((e) => <option key={e.id} value={e.id}>{e.name}{e.designation ? ` · ${e.designation}` : ''}</option>)}
-                </select>
-              </div>
-              <div>
-                <Label>Deadline</Label>
-                <Input type="date" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} />
-              </div>
-              <div>
-                <Label>Priority</Label>
-                <select className="mt-1 h-10 w-full rounded-md border px-3 text-sm" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
-                  {PRIORITIES.map((p) => <option key={p} value={p}>{p}</option>)}
-                </select>
-              </div>
-              <div>
-                <Label>Status</Label>
-                <select className="mt-1 h-10 w-full rounded-md border px-3 text-sm" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-                  {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <DialogClose asChild><Button variant="ghost">Cancel</Button></DialogClose>
-            <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save task'}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {dialog && <TaskDialog task={dialog.task} people={people} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
     </div>
   );
 };
 
-export default Tasks;
+/** The board shows everyone's tasks, so it is for admins. Others have their own in the Printing Lab. */
+export default function Tasks() {
+  const { hasFullAccess } = useAuth();
+  return hasFullAccess ? <TaskBoard /> : <Navigate to="/lab/tasks" replace />;
+}

@@ -25,6 +25,12 @@ function from(name) {
     gte(key, value) { filters.push((row) => row[key] != null && String(row[key]) >= String(value)); return query; },
     in(key, list) { filters.push((row) => list.map(String).includes(String(row[key]))); return query; },
     ilike(key, value) { filters.push((row) => String(row[key] || '').toLowerCase() === String(value).replace(/\\([\\%_])/g, '$1').toLowerCase()); return query; },
+    not(key, op, value) {
+      assert.equal(op, 'like');
+      const start = value.replace(/%$/, '').replace(/\\_/g, '_');
+      filters.push((row) => row[key] != null && !String(row[key]).startsWith(start));
+      return query;
+    },
     order: () => query,
     limit(count) { window = [0, count - 1]; return query; },
     range(first, last) { window = [first, last]; return query; },
@@ -920,7 +926,7 @@ const tests = {
     assert.deepEqual([row('orders', order.id).remarks, row('orders', order.id).assigned_designer], ['Old note', 'Ali']);
     await ok('PUT', `/orders/${order.id}`, { remarks: '', deliveryDate: '', assignedDesigner: '' });
     const saved = row('orders', order.id);
-    assert.deepEqual([saved.remarks, saved.delivery_date, saved.assigned_designer, saved.customer_name], ['', '', '', 'Test']);
+    assert.deepEqual([saved.remarks, saved.delivery_date, saved.assigned_designer, saved.customer_name], ['', '', 'Ali', 'Test']);
   },
   async 'items changed on an invoice change the order too'() {
     const { order, stock } = await mugOrder(5);
@@ -1533,6 +1539,97 @@ const tests = {
     assert.equal((await ok('GET', '/employees'))[0].salary, 50000);
     // A card is good through its last day.
     assert.equal((await call('GET', '/public/employee/e1', {}, '')).active, true);
+  },
+
+  async 'the printing lab shows each person only the orders given to them'() {
+    tables.employees = [
+      { id: 'e1', name: 'Ali Raza', role: 'Designer', status: 'Active' },
+      { id: 'e2', name: 'Bilal', role: 'Production', status: 'Active' },
+      { id: 'e3', name: 'Gone', role: 'Production', status: 'Inactive' },
+    ];
+    tables.users.push(
+      { id: 'ali', username: 'ali', name: 'Ali', role: 'Designer', status: 'Active', permissions: [], employee_id: 'e1' },
+      { id: 'bilal', username: 'bilal', name: 'bilal', role: 'Production', status: 'Active', permissions: [] },
+    );
+    const lab = async (user) => (await ok('GET', '/lab', {}, user)).jobs.map((job) => job.id);
+    const order = await newOrder(100, 0, { remarks: 'Blue | Advance applied 50' });
+    const other = await newOrder(200);
+    assert.deepEqual([(await lab('boss')).length, await lab('ali'), await lab('sales')], [2, [], []]);
+    assert.deepEqual((await ok('GET', '/lab/people')).map((p) => [p.id, p.login]), [['boss', true], ['sales', true], ['e1', true], ['e2', true]]);
+    assert.equal((await ok('GET', '/lab/people', {}, 'ali')).length, 1);
+    assert.equal((await ok('GET', '/lab/counts')).jobs, 2);
+
+    // Only an admin gives an order to someone.
+    await refused(403, 'POST', '/lab/assign', { orderIds: [order.id], assignees: ['e1'] }, 'ali');
+    await refused(409, 'POST', '/lab/assign', { orderIds: [order.id], assignees: ['e3'] });
+    await ok('POST', '/lab/assign', { orderIds: [order.id], assignees: ['e1', 'e2'], note: 'Use red', priority: 'Urgent' });
+    assert.equal(row('orders', order.id).assigned_designer, 'Ali, bilal');
+    assert.deepEqual([await lab('ali'), await lab('bilal'), await lab('sales')], [[order.id], [order.id], []]);
+    const seen = (await ok('GET', '/lab', {}, 'ali')).jobs[0];
+    assert.deepEqual([seen.mine.note, seen.mine.priority, seen.mine.status, seen.remarks], ['Use red', 'Urgent', 'Pending', 'Blue']);
+    assert.doesNotMatch(JSON.stringify(seen), /rate|amount|cost|phone|keys|rowId/i);
+
+    // Progress is each person's own, and stays when the order also goes to someone else.
+    await refused(403, 'POST', `/lab/${other.id}/work`, { status: 'Completed' }, 'ali');
+    await ok('POST', `/lab/${order.id}/work`, { status: 'Completed' }, 'ali');
+    assert.deepEqual([(await ok('GET', '/lab/counts', {}, 'ali')).jobs, (await ok('GET', '/lab/counts', {}, 'bilal')).jobs], [0, 1]);
+    await ok('POST', '/lab/assign', { orderIds: [order.id, other.id], assignees: ['ali'] });
+    assert.equal((await ok('GET', '/lab', {}, 'ali')).jobs.find((job) => job.id === order.id).mine.status, 'Completed');
+    assert.deepEqual([(await lab('ali')).length, await lab('bilal')], [2, []]);
+    await ok('PUT', `/orders/${order.id}`, { assignedDesigner: 'bilal', status: 'Printing' });
+    assert.equal(row('orders', order.id).assigned_designer, 'Ali');
+    await ok('POST', '/lab/assign', { orderIds: [order.id], assignees: [] });
+    assert.deepEqual([await lab('ali'), row('orders', order.id).assigned_designer], [[other.id], '']);
+
+    // A closed order leaves the lab, and a deleted one leaves nothing behind.
+    await ok('PATCH', `/orders/${order.id}/status`, { status: 'Cancelled' });
+    assert.deepEqual(await lab('boss'), [other.id]);
+    await refused(409, 'POST', '/lab/assign', { orderIds: [order.id], assignees: ['e1'] });
+    await ok('DELETE', `/orders/${other.id}`);
+    assert.equal(tables.internal_tasks.length, 0);
+  },
+  async 'staff keep the orders they book, and an admin can choose while booking'() {
+    tables.users.push({ id: 'ali', username: 'ali', name: 'Ali', role: 'Designer', status: 'Active', permissions: [] });
+    const body = { ...customer, docType: 'Order', products: [{ name: 'Card', quantity: 1, rate: 100 }], totalAmount: 100 };
+    const mine = await ok('POST', '/orders', { ...body, assignees: ['ali'] }, 'sales');
+    assert.equal(mine.assignedDesigner, 'Sales');
+    const given = await ok('POST', '/orders', { ...body, assignees: ['ali'] });
+    const waiting = await ok('POST', '/orders', body);
+    const jobs = async (user) => (await ok('GET', '/lab', {}, user)).jobs.map((job) => job.id);
+    assert.deepEqual([await jobs('sales'), await jobs('ali')], [[mine.id], [given.id]]);
+    assert.equal((await ok('GET', '/lab/counts')).jobs, 1);
+    const copy = await ok('POST', `/orders/${waiting.id}/duplicate`, {}, 'sales');
+    assert.deepEqual((await jobs('sales')).sort(), [mine.id, copy.id].sort());
+    // A counter sale is no lab work.
+    await ok('POST', '/orders', { ...body, docType: 'POS', advancePayment: 100 }, 'sales');
+    assert.equal((await jobs('boss')).length, 4);
+  },
+  async 'an order that had a designer before the lab is already theirs'() {
+    tables.users.push({ id: 'ali', username: 'ali', name: 'Ali', role: 'Designer', status: 'Active', permissions: [] });
+    const order = await newOrder(100, 0, { assignedDesigner: 'ali' });
+    assert.deepEqual((await ok('GET', '/lab', {}, 'ali')).jobs.map((job) => job.mine.status), ['Pending']);
+    await ok('POST', `/lab/${order.id}/work`, { status: 'In Progress' }, 'ali');
+    assert.deepEqual((await ok('GET', '/lab', {}, 'ali')).jobs.map((job) => job.mine.status), ['In Progress']);
+  },
+  async 'staff see and change only their own tasks'() {
+    tables.users.push({ id: 'ali', username: 'ali', name: 'Ali', role: 'Designer', status: 'Active', permissions: [] });
+    const given = await ok('POST', '/tasks', { title: 'Logo', assigneeId: 'ali', assigneeName: 'Ali' });
+    const own = await ok('POST', '/tasks', { title: 'Mine', assigneeId: 'ali', assigneeName: 'Ali' }, 'sales');
+    assert.deepEqual([own.assigneeId, own.createdBy], ['sales', 'sales']);
+    const order = await newOrder(100);
+    await ok('POST', '/lab/assign', { orderIds: [order.id], assignees: ['ali'] });
+    const titles = async (user) => (await ok('GET', '/tasks', {}, user)).map((task) => task.title).sort();
+    assert.deepEqual([await titles('ali'), await titles('sales'), await titles('boss')], [['Logo'], ['Mine'], ['Logo', 'Mine']]);
+    const counts = await ok('GET', '/lab/counts', {}, 'ali');
+    assert.deepEqual([counts.jobs, counts.tasks], [1, 1]);
+    await refused(404, 'PATCH', `/tasks/${given.id}/status`, { status: 'Completed' }, 'sales');
+    await refused(403, 'PUT', `/tasks/${given.id}`, { title: 'Other' }, 'ali');
+    await refused(403, 'DELETE', `/tasks/${given.id}`, {}, 'ali');
+    await ok('PATCH', `/tasks/${given.id}/status`, { status: 'Completed' }, 'ali');
+    await ok('PUT', `/tasks/${own.id}`, { title: 'Mine 2', assigneeId: 'ali' }, 'sales');
+    assert.deepEqual([await titles('ali'), await titles('sales')], [['Logo'], ['Mine 2']]);
+    const labRow = tables.internal_tasks.find((task) => task.id.startsWith('lab_'));
+    await refused(404, 'DELETE', `/tasks/${labRow.id}`);
   },
 
   async 'an employee who can still sign in is not removed'() {
