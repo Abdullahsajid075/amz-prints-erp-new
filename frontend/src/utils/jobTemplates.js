@@ -31,6 +31,28 @@ export function scaleCosting(costing, quantity) {
   };
 }
 
+/** True when a booked job got another quantity and its rows, typed by hand, still belong to the old one. */
+export function rowsBehind(job) {
+  const { materials, services } = job.costing;
+  const follows = materials.some((m) => m.productId)
+    || services.some((s) => !usuallyFixed({ count: s.quantity }, { quantity: job.savedQuantity }));
+  return positive(job.savedQuantity) > 0 && positive(job.quantity) > 0 && positive(job.quantity) !== positive(job.savedQuantity)
+    && follows && ![...materials, ...services].some((row) => row.scale);
+}
+
+/** The change that gives such a job its rows for the new quantity; from then on they follow it. */
+export function matchRows(job) {
+  const per = positive(job.savedQuantity);
+  const costing = scaleCosting({
+    ...job.costing,
+    materials: job.costing.materials.map((m) => (m.productId
+      ? { ...m, scale: { amount: positive(m.sheetsPerPiece), per, whole: m.unit !== 'own' || m.stocked === false } } : m)),
+    services: job.costing.services.map((s) => (usuallyFixed({ count: s.quantity }, { quantity: per })
+      ? s : { ...s, scale: { amount: positive(s.quantity), per, whole: true } })),
+  }, job.quantity);
+  return { costing };
+}
+
 /**
  * The job made from a saved one. A note, size and quantity already typed are kept.
  * `priceMaterial` and `priceService` give today's rates for a row, or null when its product is gone.

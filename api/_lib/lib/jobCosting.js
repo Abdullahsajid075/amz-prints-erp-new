@@ -61,6 +61,13 @@ function chosenOptions(row) {
   return options.length ? { options } : {};
 }
 
+/** What a row of a saved job needs per quantity, so it still follows the quantity when the order is opened again. */
+function scaleOf(row) {
+  const amount = positive(row.scale?.amount);
+  const per = positive(row.scale?.per);
+  return per > 0 ? { scale: { amount, per, whole: row.scale.whole === true } } : {};
+}
+
 function cleanCosting(raw, lineQuantity, jobName) {
   const version = num(raw.version) === 2 ? 2 : 1;
   const quantity = version === 2 ? 1 : lineQuantity;
@@ -81,6 +88,7 @@ function cleanCosting(raw, lineQuantity, jobName) {
       rate: positive(m.rate),
       cost: positive(m.cost),
       taken: 0,
+      ...scaleOf(m),
     };
     row.sheets = sheetsFor(row, quantity);
     return row;
@@ -104,6 +112,7 @@ function cleanCosting(raw, lineQuantity, jobName) {
       vendorName: outside ? text(s.vendorName) : '',
       vendorRate,
       vendorTotal: money(vendorRate * count),
+      ...scaleOf(s),
     };
   });
   return {
@@ -381,8 +390,8 @@ async function saveJobBills(db, dbWrite, plan) {
 /** Order lines as a customer may see them. */
 function withoutCosting(products) {
   return asArray(products).map((line) => {
-    if (!isJobLine(line)) return line;
-    const { costing, ...rest } = line;
+    if (!line || typeof line !== 'object') return line;
+    const { costing, discount, ...rest } = line;
     return rest;
   });
 }

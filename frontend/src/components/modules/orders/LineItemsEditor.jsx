@@ -5,7 +5,7 @@ import DirectSaleItem from '@/components/modules/orders/DirectSaleItem';
 import JobCostingEditor from '@/components/modules/orders/JobCostingEditor';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
 import { emptyJob, isJobLine } from '@/utils/jobCosting';
-import { catalogProductFor, emptyProduct, isServiceLine, lineAmount } from '@/utils/orderLines';
+import { catalogProductFor, emptyProduct, isServiceLine, lineAmount, lineDiscount } from '@/utils/orderLines';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
 import { PackagePlus, Plus, Printer, ShoppingBag, Trash2 } from 'lucide-react';
 
@@ -61,17 +61,18 @@ export default function LineItemsEditor({
 
   const setLine = (index, change) => onLines((all) => all.map((line, i) => (i === index ? change(line) : line)));
   const addToCatalog = (created) => onCatalog((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+  const updateInCatalog = (changed) => onCatalog((prev) => prev.map((p) => (p.id === changed.id ? changed : p)));
   const goAddProduct = (index = -1, name = '') => setQuickProduct({ open: true, index, name });
 
   const changeField = (index, field, value) => setLine(index, (line) => ({
-    ...line, [field]: value, amountInput: field === 'quantity' || field === 'rate' ? undefined : line.amountInput,
+    ...line, [field]: value, amountInput: ['quantity', 'rate', 'lineDiscount'].includes(field) ? undefined : line.amountInput,
   }));
 
   const changeAmount = (index, amountInput) => setLine(index, (line) => {
     const quantity = Number(line.quantity);
     const amount = Number(amountInput);
     if (quantity <= 0 || !Number.isFinite(amount) || amount < 0) return line;
-    return { ...line, amountInput, rate: amount / quantity };
+    return { ...line, amountInput, rate: (amount + lineDiscount(line)) / quantity };
   });
 
   const pickProduct = (index, product) => setLine(index, (line) => {
@@ -136,6 +137,7 @@ export default function LineItemsEditor({
                   vendors={vendors}
                   onVendorAdded={(vendor) => onVendors((prev) => [vendor, ...prev])}
                   onProductAdded={addToCatalog}
+                  onProductChanged={updateInCatalog}
                   setup={setup}
                   testId={`job-${index}`}
                 />
@@ -151,6 +153,7 @@ export default function LineItemsEditor({
                   amount={lineAmount(product)}
                   onPick={(p) => pickProduct(index, p)}
                   onOptions={(fields) => applyOptions(index, fields)}
+                  onProductChanged={updateInCatalog}
                   onAddNew={(name) => goAddProduct(index, name)}
                   onChange={(field, value) => changeField(index, field, value)}
                   onPatch={(patch) => setLine(index, (line) => ({ ...line, ...patch }))}

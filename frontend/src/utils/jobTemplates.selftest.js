@@ -1,5 +1,5 @@
-import { emptyJob, jobForSave, jobTotals } from './jobCosting.js';
-import { jobFromTemplate, scaleCosting, templateRows } from './jobTemplates.js';
+import { emptyJob, jobForSave, jobFromSaved, jobTotals } from './jobCosting.js';
+import { jobFromTemplate, matchRows, rowsBehind, scaleCosting, templateRows } from './jobTemplates.js';
 
 const eq = (actual, expected, message) => {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${message}: ${JSON.stringify(actual)} is not ${JSON.stringify(expected)}`);
@@ -47,6 +47,12 @@ eq(amounts(scaleCosting(scaleCosting(made.job.costing, 33), '')), [[0.66, 66], [
 eq(amounts(scaleCosting(scaleCosting(made.job.costing, 33), 500)), [[10, 1000], [500, 1]], 'no rounding builds up');
 eq(jobFromTemplate(template, { ...emptyJob(), name: 'Mine' }, prices).job.name, 'Mine', 'a typed note stays');
 eq(jobFromTemplate(template, emptyJob(), prices).job.quantity, 500, 'the saved quantity when none is typed');
-eq(/scale/.test(JSON.stringify(jobForSave(made.job))), false, 'nothing extra is saved on the order');
+const booked = jobFromSaved(jobForSave(made.job));
+eq(rowsBehind({ ...booked, quantity: 500 }), false, 'a saved job follows by itself');
+eq(amounts(scaleCosting(booked.costing, 500)), [[10, 1000], [500, 1]], 'also after it was booked and opened again');
+
+const typed = jobFromSaved(jobForSave(job));
+eq([rowsBehind(typed), rowsBehind({ ...typed, quantity: '' }), rowsBehind({ ...typed, quantity: 1000 })], [false, false, true], 'typed rows wait to be asked');
+eq(amounts(matchRows({ ...typed, quantity: 1000 }).costing), [[20, 2000], [1000, 1, 1000]], 'and then match the new quantity');
 
 console.log('jobTemplates selftest passed');

@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useMarkUnsaved } from '@/components/ui/unsaved-guard';
-import { LineOptions } from '@/components/shared/ProductOptionPicker';
+import LineVariations from '@/components/shared/LineVariations';
 import ProductPicker from '@/components/shared/ProductPicker';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
 import { vendorsAPI } from '@/services/api';
@@ -15,7 +15,7 @@ import { lineChoices } from '@/utils/productOptions';
 import { productStock } from '@/utils/purchaseNeeds';
 import { SaveJob, UseSavedJob } from '@/components/modules/orders/SavedJobs';
 import { emptyMaterial, emptyService, jobTotals, priceJob } from '@/utils/jobCosting';
-import { jobFromTemplate, scaleCosting } from '@/utils/jobTemplates';
+import { jobFromTemplate, matchRows, rowsBehind, scaleCosting } from '@/utils/jobTemplates';
 import { Package, Plus, Printer, Trash2, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -102,7 +102,7 @@ function StockLine({ material, count, product }) {
 }
 
 /** One print job: a note line for the customer, and the products and services that make its price. */
-export default function JobCostingEditor({ job, onChange, catalog = [], vendors = [], onVendorAdded, onProductAdded, setup = {}, testId = 'job' }) {
+export default function JobCostingEditor({ job, onChange, catalog = [], vendors = [], onVendorAdded, onProductAdded, onProductChanged, setup = {}, testId = 'job' }) {
   const markUnsaved = useMarkUnsaved();
   const listId = useId();
   const noteId = useId();
@@ -173,14 +173,14 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
   };
 
   /** Today's rates for the rows of a saved job; null when the product was deleted. */
-  const applySaved = (template) => {
+  const applySaved = (template, quantity) => {
     if (!catalog.length) {
       toast.error('The product list is still loading. Try again in a moment.');
       return;
     }
     const filled = costing.materials.some((m) => m.productId) || costing.services.some((s) => s.name);
     if (filled && !window.confirm(`Replace the products and services of this job with those of ${template.name}?`)) return;
-    const { job: next, gone } = jobFromTemplate(template, job, {
+    const { job: next, gone } = jobFromTemplate(template, { ...job, quantity }, {
       priceMaterial: (m) => {
         const product = productOf(m.productId);
         return product ? pricing(product, lineChoices(m), m.unit === 'own' ? 'own' : 'sheet', m.sheetsPerPack) : null;
@@ -237,7 +237,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
 
   return (
     <div className="space-y-2" data-testid={testId}>
-      <UseSavedJob onUse={applySaved} testId={testId} />
+      <UseSavedJob quantity={job.quantity} onUse={applySaved} testId={testId} />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_8rem]">
         <div className="col-span-2 sm:col-span-1">
           <Label htmlFor={noteId}>Order note *</Label>
@@ -262,6 +262,12 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
         <p className="col-span-full flex items-center gap-1.5 text-xs text-gray-600">
           <Printer className="h-3.5 w-3.5 shrink-0" />The note, quantity and size print on the slips. The products and services below do not.
         </p>
+        {rowsBehind(job) && (
+          <div className="col-span-full flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900" data-testid={`${testId}-rows-behind`}>
+            <span>The products and services below are still for {job.savedQuantity}.</span>
+            <Button type="button" size="sm" variant="outline" className="h-8 max-md:h-10 border-amber-400 bg-white" onClick={() => change(matchRows(job))}>Change them for {job.quantity}</Button>
+          </div>
+        )}
       </div>
 
       <Section
@@ -303,7 +309,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               {material.productId && (
                 <div className="order-last col-span-full flex empty:hidden flex-wrap items-center gap-x-3 gap-y-1.5">
                   <div className="w-full empty:hidden">
-                    <LineOptions product={product} line={material} onChange={(fields) => pickMaterial(index, product, fields)} testId={`${testId}-material-options-${index}`} />
+                    <LineVariations product={product} line={material} onChange={(fields, changed) => pickMaterial(index, changed, fields)} onProductChanged={onProductChanged} catalog={catalog} testId={`${testId}-material-options-${index}`} />
                   </div>
                   {!own && !packKnown && (
                     <label className="flex items-center gap-1.5 text-xs">
@@ -356,7 +362,7 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               {service.name && (
                 <div className="order-last col-span-full flex empty:hidden flex-wrap items-center gap-x-3 gap-y-1.5">
                   <div className="w-full empty:hidden">
-                    <LineOptions product={product} line={service} onChange={(fields) => pickService(index, product, fields)} testId={`${testId}-service-options-${index}`} />
+                    <LineVariations product={product} line={service} onChange={(fields, changed) => pickService(index, changed, fields)} onProductChanged={onProductChanged} catalog={catalog} testId={`${testId}-service-options-${index}`} />
                   </div>
                   <select className={SMALL_SELECT} aria-label="Who does it" value={service.outside ? String(service.vendorId) : ''} onChange={(e) => pickVendor(index, e.target.value)} data-testid={`${testId}-service-vendor-${index}`}>
                     <option value="">Done by us</option>

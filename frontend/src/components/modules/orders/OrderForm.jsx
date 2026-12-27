@@ -13,6 +13,7 @@ import { ordersAPI, customersAPI, designersAPI, productsAPI, vendorsAPI, jobMate
 import { notifyOrderEvent } from '@/services/notifications';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
 import LineItemsEditor from '@/components/modules/orders/LineItemsEditor';
+import BillDiscount from '@/components/modules/orders/BillDiscount';
 import { emptyProduct, itemTitle, lineAmount, lineForSave, linesFromSaved, linesProblem, linesTotal } from '@/utils/orderLines';
 import { isJobLine } from '@/utils/jobCosting';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
@@ -670,6 +671,9 @@ const OrderForm = () => {
                   </li>
                 ))}
               </ul>
+              <div className="border-t border-gray-200 pt-3">
+                <BillDiscount lines={formData.products} onLines={(update) => setFormData((prev) => ({ ...prev, products: update(prev.products) }))} />
+              </div>
               <div className="flex items-baseline justify-between border-t border-gray-200 pt-3">
                 <span className="font-semibold">Order total</span>
                 <strong className="text-xl" style={{ color: accent }} data-testid="order-total">{formatCurrency(calculateTotal())}</strong>
