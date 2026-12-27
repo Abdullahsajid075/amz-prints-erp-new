@@ -710,11 +710,24 @@ async function loadOrderStockShortages(order) {
   return [...orderDeliveryShortages(order, catalog), ...materials];
 }
 
+/** The order made from a quotation, or null. A cancelled one does not count, so the quotation can be used again. */
+async function orderFromQuotation(quotationId) {
+  if (!quotationId) return null;
+  const { data, error } = await supabase.from('orders').select('*').eq('quotation_id', quotationId);
+  if (error) throw error;
+  return (data || []).find((row) => !isQuotation(row) && !isCancelledStatus(row.status)) || null;
+}
+
+/** A quotation with the order already made from it, if there is one. */
+const mapQuotation = (row, order) => ({ ...mapOrder(row), madeOrder: order ? { id: order.id, orderId: order.order_id || '' } : null });
+
 /**
  * Brings stock and vendor bills in line with the custom jobs on an order.
  * Call it just before the order is saved, then `finish()` after, or `undo()` if the save failed.
  */
 async function settleJobs(saved, row, { deleting = false } = {}) {
+  // A quotation is only an estimate: it takes no stock and owes no vendor.
+  if (isQuotation(row)) return { finish: async () => '', undo: async () => {} };
   const savedProducts = saved ? asArray(saved.products) : [];
   // Cancelling already decided what comes back; deleting the cancelled order changes nothing more.
   if ((deleting && isCancelledStatus(saved.status)) || (!jobLines(savedProducts).length && !jobLines(row.products).length)) {
@@ -3485,6 +3498,8 @@ async function dispatch(req, res) {
         } else if (body.customerPhone || body.customerName) {
           const repeated = await savedAlready('orders', body.id);
           if (repeated) return send(res, await withInvoiceMeta(mapOrder(repeated)));
+          const made = await orderFromQuotation(body.quotationId);
+          if (made) return send(res, { ...(await withInvoiceMeta(mapOrder(made))), alreadyMade: true });
           const cust = await upsertCustomerFromOrder(body);
           if (cust) body.customerId = cust.id;
         }
@@ -3555,6 +3570,11 @@ async function dispatch(req, res) {
           throw error;
         }
         const jobNotice = await jobs.finish();
+        if (row.quotation_id && !isQuotation(row)) {
+          const { error: quoteError } = await supabase.from('orders').update({ status: 'Accepted' })
+            .eq('id', row.quotation_id).eq('doc_type', 'Quotation');
+          if (quoteError) console.error('quotation status', dbErrorMessage(quoteError));
+        }
         if (docType === 'pos' && num(row.advance_payment) > 0) {
           try {
             await insertPayment({
@@ -3793,7 +3813,7 @@ async function dispatch(req, res) {
             ? existing.balance_amount
             : Math.max(0, num(row.total_amount) - num(existing.advance_payment));
         }
-        const jobs = quotation ? await settleJobs(null, { products: [] }) : await settleJobs(existing, row);
+        const jobs = await settleJobs(existing, row);
         // Until the order row is saved, any error has to put the sheets back.
         undoJobs = jobs.undo;
         if (isDeliveredStatus(row.status) || /^closed$/i.test(String(row.status))) {
@@ -3888,8 +3908,12 @@ async function dispatch(req, res) {
     // Quotations (subset of orders)
     if (path === '/quotations' || path.startsWith('/quotations/')) {
       if (path === '/quotations' && method === 'GET') {
-        const rows = await readAll('orders', '*', (query) => newestFirst(query.eq('doc_type', 'Quotation')));
-        return send(res, rows.map(mapOrder));
+        const [rows, made] = await Promise.all([
+          readAll('orders', '*', (query) => newestFirst(query.eq('doc_type', 'Quotation'))),
+          readAll('orders', 'id,order_id,quotation_id,status,doc_type', (query) => newestFirst(query.neq('quotation_id', ''))),
+        ]);
+        const orderOf = new Map(made.filter((row) => !isQuotation(row) && !isCancelledStatus(row.status)).map((row) => [row.quotation_id, row]));
+        return send(res, rows.map((row) => mapQuotation(row, orderOf.get(row.id))));
       }
       if (path === '/quotations' && method === 'POST') {
         body.docType = 'Quotation';
@@ -3900,18 +3924,20 @@ async function dispatch(req, res) {
         }
         const row = orderFromBody(body);
         row.doc_type = 'Quotation';
+        row.products = prepareJobLines(row.products);
         const { error: quoteError } = await supabase.from('orders').insert(row);
         if (quoteError) throw quoteError;
         return send(res, mapOrder(row));
       }
       const qid = path.split('/')[2];
       const { data: existing } = await supabase.from('orders').select('*').eq('id', qid).maybeSingle();
-      if (!existing) return sendError(res, 'Not found', 404);
-      if (method === 'GET') return send(res, mapOrder(existing));
+      if (!existing || !isQuotation(existing)) return sendError(res, 'Not found', 404);
+      if (method === 'GET') return send(res, mapQuotation(existing, await orderFromQuotation(existing.id)));
       if (method === 'PUT') {
         const row = orderFromBody(body, existing);
         row.id = existing.id;
         row.doc_type = 'Quotation';
+        row.products = prepareJobLines(row.products);
         const { error: quoteError } = await supabase.from('orders').update(row).eq('id', existing.id);
         if (quoteError) throw quoteError;
         return send(res, mapOrder(row));

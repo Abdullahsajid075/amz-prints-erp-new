@@ -1,5 +1,5 @@
-import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
-import { openJobMaterials } from '@/utils/jobCosting';
+import { isServiceItem, tracksInventory } from './inventoryTrack.js';
+import { openJobMaterials } from './jobCosting.js';
 
 function qtyOf(v) {
   return Math.max(0, Number(v) || 0);

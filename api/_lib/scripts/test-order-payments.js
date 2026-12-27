@@ -20,6 +20,7 @@ function from(name) {
     update(row) { action = 'update'; values = row; return query; },
     delete() { action = 'delete'; return query; },
     eq(key, value) { filters.push((row) => row[key] != null && String(row[key]) === String(value)); return query; },
+    neq(key, value) { filters.push((row) => row[key] != null && String(row[key]) !== String(value)); return query; },
     is(key, value) { filters.push((row) => (row[key] ?? null) === value); return query; },
     gte(key, value) { filters.push((row) => row[key] != null && String(row[key]) >= String(value)); return query; },
     in(key, list) { filters.push((row) => list.map(String).includes(String(row[key]))); return query; },
@@ -885,6 +886,41 @@ const tests = {
     assert.equal(row('products', 'paper').stock, 0);
     await ok('PATCH', `/orders/${order.id}/status`, { status: 'Cancelled' });
     assert.equal(row('products', 'paper').stock, 3);
+  },
+  async 'a print job in a quotation uses no stock until the order is made from it, once'() {
+    jobShop();
+    const sent = job();
+    sent.costing.materials[0].taken = 50;
+    const quote = await ok('POST', '/quotations', { ...customer, products: [sent], totalAmount: 2000, status: 'Sent' });
+    const costing = () => row('orders', quote.id).products[0].costing;
+    assert.deepEqual([costing().materials[0].sheets, costing().materials[0].taken, costing().services[1].vendorTotal], [110, 0, 300]);
+    await ok('PUT', `/quotations/${quote.id}`, { ...quote, remarks: 'Changed' });
+    // Even through the order routes a quotation stays an estimate.
+    await ok('PATCH', `/orders/${quote.id}/status`, { status: 'Sent' });
+    assert.equal(row('products', 'paper').stock, 3);
+    assert.equal(tables.purchases.length, 0);
+    assert.equal((await ok('GET', `/quotations/${quote.id}`)).madeOrder, null);
+
+    const make = () => ok('POST', '/orders', { ...customer, products: quote.products, totalAmount: 2000, status: 'Order Received', docType: 'Order', quotationId: quote.id });
+    const order = await make();
+    assert.equal(row('orders', order.id).products[0].costing.materials[0].taken, 110);
+    assert.equal(row('products', 'paper').stock, 1.9);
+    assert.equal(tables.purchases[0].total, 300);
+    assert.equal(row('orders', quote.id).status, 'Accepted');
+    assert.equal(costing().materials[0].taken, 0);
+
+    const again = await make();
+    assert.deepEqual([again.id, again.alreadyMade], [order.id, true]);
+    assert.equal(row('products', 'paper').stock, 1.9);
+    const made = { id: order.id, orderId: order.orderId };
+    assert.deepEqual((await ok('GET', `/quotations/${quote.id}`)).madeOrder, made);
+    assert.deepEqual((await ok('GET', '/quotations'))[0].madeOrder, made);
+
+    await ok('PATCH', `/orders/${order.id}/status`, { status: 'Cancelled' });
+    assert.equal((await ok('GET', '/quotations'))[0].madeOrder, null);
+    assert.notEqual((await make()).id, order.id);
+    await ok('DELETE', `/quotations/${quote.id}`);
+    assert.equal(row('products', 'paper').stock, 1.9);
   },
   async 'the screen and the server work out the same sheets and vendor bill'() {
     const { jobTotals, jobForSave } = await import('../../../frontend/src/utils/jobCosting.js');

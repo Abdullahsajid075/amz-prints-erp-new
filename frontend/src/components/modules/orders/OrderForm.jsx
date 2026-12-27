@@ -12,95 +12,25 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ordersAPI, customersAPI, designersAPI, productsAPI, vendorsAPI, jobMaterialsAPI } from '@/services/api';
 import { notifyOrderEvent } from '@/services/notifications';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
-import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
-import DirectSaleItem from '@/components/modules/orders/DirectSaleItem';
-import JobCostingEditor from '@/components/modules/orders/JobCostingEditor';
-import { emptyJob, isJobLine, jobForSave, jobFromSaved, jobProblem, jobTotals } from '@/utils/jobCosting';
+import LineItemsEditor from '@/components/modules/orders/LineItemsEditor';
+import { emptyProduct, itemTitle, lineAmount, lineForSave, linesFromSaved, linesProblem, linesTotal } from '@/utils/orderLines';
+import { isJobLine } from '@/utils/jobCosting';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { ORDER_STATUS, ORDER_STATUS_OPTIONS, isWebsiteOrder, isPendingStatus, normalizeOrderStatus } from '@/utils/constants';
 import { formatCurrency } from '@/utils/helpers';
-import { catalogFieldsForOrderLine } from '@/utils/productImage';
-import { tracksInventory } from '@/utils/inventoryTrack';
-import { productStock } from '@/utils/purchaseNeeds';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver } from '@/utils/deliveryRules';
 import { useBrand } from '@/context/BrandContext';
 import { printOrderBookSlip } from '@/utils/orderBookSlip';
-import { Plus, Printer, ShoppingBag, Trash2, Save, ArrowLeft, ClipboardList, PackagePlus, AlertTriangle, Wallet, Receipt } from 'lucide-react';
+import { Trash2, Save, ArrowLeft, ClipboardList, AlertTriangle, Wallet, Receipt } from 'lucide-react';
 import { toast } from 'sonner';
 import { emailNoticeText } from '@/utils/orderEmail';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-
-const emptyProduct = () => ({
-  _key: `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-  productId: '',
-  variationId: '',
-  variationName: '',
-  name: '',
-  quantity: 1,
-  rate: 0,
-  size: '',
-  material: '',
-  notes: '',
-  description: '',
-  productType: 'Product',
-});
-
-const lineAmount = (line) => (isJobLine(line)
-  ? jobTotals(line.costing, line.quantity).price
-  : Number(((Number(line.quantity) || 0) * (Number(line.rate) || 0)).toFixed(2)));
-
-const isServiceLine = (line, catalog = []) => {
-  if (String(line?.productType || '').toLowerCase() === 'service') return true;
-  const p = catalog.find((x) => String(x.id) === String(line?.productId || ''));
-  return String(p?.productType || '').toLowerCase() === 'service';
-};
-
-const SALE_TYPES = [
-  { job: true, id: 'job', icon: Printer, title: 'Print job', hint: 'Order note, quantity and size. Products and services make the price.' },
-  { job: false, id: 'direct', icon: ShoppingBag, title: 'Direct sale', hint: 'A product, full packet, plain print or service, sold as it is.' },
-];
-
-/** The first question on a new order: is this item a print job or a direct sale? */
-function SaleTypeQuestion({ onChoose, testId }) {
-  return (
-    <div role="group" aria-label="What is this item?" className="grid gap-2 sm:grid-cols-2">
-      {SALE_TYPES.map(({ job, id, icon: Icon, title, hint }) => (
-        <button key={id} type="button" onClick={() => onChoose(job)} className="flex items-start gap-3 rounded-xl border border-gray-200 bg-white p-4 text-left transition-colors hover:border-[#c84208] hover:bg-orange-50" data-testid={`${testId}-${id}`}>
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#fff1e8] text-[#c84208]"><Icon className="h-5 w-5" /></span>
-          <span className="min-w-0">
-            <span className="block font-semibold text-gray-900">{title}</span>
-            <span className="block text-xs leading-snug text-gray-600">{hint}</span>
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function SaleTypeSwitch({ job, onChange, testId }) {
-  return (
-    <div role="group" aria-label="Item type" className="inline-flex rounded-lg bg-white/70 p-0.5">
-      {SALE_TYPES.map((type) => {
-        const active = type.job === job;
-        return (
-          <button key={type.id} type="button" aria-pressed={active} onClick={() => { if (!active) onChange(type.job); }} className={`rounded-md px-3 py-1 text-xs max-md:py-2 font-semibold transition-colors ${active ? 'bg-[#c84208] text-white' : 'text-gray-600 hover:text-gray-900'}`} data-testid={`${testId}-${type.id}`}>
-            {type.title}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-const itemTitle = (line) => (line.ask ? 'Not chosen yet' : line.name || (isJobLine(line) ? 'Print job' : 'Direct sale'));
 
 const PANEL = 'rounded-2xl border-gray-200 shadow-sm';
 
 const OrderForm = () => {
   const navigate = useNavigate();
   const unsaved = useRef(null);
-  // What was typed on the other side of the job question, kept in case of a wrong tap.
-  const otherSide = useRef({});
   const { orderId } = useParams();
   const [searchParams] = useSearchParams();
   const calculatedJob = useLocation().state?.job;
@@ -144,7 +74,6 @@ const OrderForm = () => {
   const [addDesignerOpen, setAddDesignerOpen] = useState(false);
   const [newDesigner, setNewDesigner] = useState({ name: '', phone: '', email: '' });
   const [createdInfo, setCreatedInfo] = useState(null);
-  const [quickProduct, setQuickProduct] = useState({ open: false, index: -1, name: '' });
 
   const fetchCustomers = useCallback(async () => {
     try {
@@ -194,29 +123,7 @@ const OrderForm = () => {
           return '';
         }
       };
-      const products = Array.isArray(o.products) && o.products.length
-        ? o.products.map((p, i) => {
-            if (isJobLine(p)) return { ...jobFromSaved(p), _key: `job_${i}_${Date.now()}` };
-            const productType = p.productType || (String(p.name || '').toLowerCase().includes('service') ? 'Service' : 'Product');
-            const service = String(productType).toLowerCase() === 'service';
-            return {
-              _key: p._key || p.id || `p_${i}_${Date.now()}`,
-              name: p.name || '',
-              productId: p.productId || '',
-              variationId: p.variationId || '',
-              variationName: p.variationName || '',
-              options: p.options || [],
-              sku: p.sku || '',
-              quantity: service ? 1 : (Number(p.quantity) || 1),
-              rate: Number(p.rate) || 0,
-              size: service ? '' : (p.size || ''),
-              material: service ? '' : (p.material || ''),
-              notes: p.notes || '',
-              description: p.description || (service ? (p.notes || '') : ''),
-              productType: service ? 'Service' : 'Product',
-            };
-          })
-        : [emptyProduct()];
+      const products = linesFromSaved(o.products);
 
       setFormData({
         customerName: o.customerName || '',
@@ -317,121 +224,7 @@ const OrderForm = () => {
   const customerOutstanding = Number(selectedCustomer?.outstanding || 0);
   const customerCredit = Number(selectedCustomer?.creditBalance || 0);
 
-  const catalogValueFor = (line) => {
-    if (line.productId && catalog.some((p) => String(p.id) === String(line.productId))) {
-      return String(line.productId);
-    }
-    const match = catalog.find((p) => String(p.name).toLowerCase() === String(line.name || '').toLowerCase());
-    return match ? String(match.id) : undefined;
-  };
-
-  const handleProductChange = (index, field, value) => {
-    setFormData((prev) => {
-      const products = prev.products.map((p, i) => {
-        if (i !== index) return p;
-        const amountInput = field === 'quantity' || field === 'rate' ? undefined : p.amountInput;
-        return { ...p, [field]: value, amountInput };
-      });
-      return { ...prev, products };
-    });
-  };
-
-  const changeLineAmount = (index, amountInput) => {
-    setFormData((prev) => ({
-      ...prev,
-      products: prev.products.map((line, i) => {
-        if (i !== index) return line;
-        const quantity = Number(line.quantity);
-        const amount = Number(amountInput);
-        if (quantity <= 0 || !Number.isFinite(amount) || amount < 0) return line;
-        return { ...line, amountInput, rate: amount / quantity };
-      }),
-    }));
-  };
-
-  const pickProduct = (index, productOrId) => {
-    if (!productOrId) {
-      setFormData((prev) => {
-        const products = prev.products.map((line, i) => (
-          i === index
-            ? { ...emptyProduct(), _key: line._key }
-            : line
-        ));
-        return { ...prev, products };
-      });
-      return;
-    }
-    const productId = typeof productOrId === 'object' ? productOrId.id : productOrId;
-    const p = (typeof productOrId === 'object' && productOrId.id)
-      ? productOrId
-      : catalog.find((x) => String(x.id) === String(productId));
-    if (!p) return;
-    const fields = catalogFieldsForOrderLine(p);
-    setFormData((prev) => {
-      const products = prev.products.map((line, i) => (
-        i === index
-          ? {
-              ...line,
-              ...fields,
-              amountInput: undefined,
-              _key: line._key,
-              notes: fields.productType === 'Service' ? (fields.description || '') : (line.notes || ''),
-            }
-          : line
-      ));
-      return { ...prev, products };
-    });
-  };
-
-  const applyOptions = (index, fields) => {
-    setFormData((prev) => ({
-      ...prev,
-      products: prev.products.map((line, i) => (
-        i === index
-          ? { ...line, ...fields, notes: line.notes || '', description: line.description || '', amountInput: undefined, _key: line._key, quantity: line.quantity || 1 }
-          : line
-      )),
-    }));
-  };
-
-  const addToCatalog = (created) => setCatalog((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
-
-  const goAddProduct = (index = -1, name = '') => {
-    setQuickProduct({ open: true, index, name });
-  };
-
-  const lineHasCatalogProduct = (line) => Boolean(catalogValueFor(line));
-
-  const addItem = (asJob) => {
-    setFormData((prev) => ({
-      ...prev,
-      products: [...prev.products.filter((p) => !p.ask), asJob ? { ...emptyJob(), _key: `job_${Date.now()}` } : emptyProduct()],
-    }));
-  };
-
-  const setSaleType = (line, asJob) => {
-    const key = line._key;
-    const next = otherSide.current[key] || (asJob ? emptyJob() : emptyProduct());
-    if (!line.ask) otherSide.current[key] = line;
-    if (line.productId && line.name) unsaved.current?.mark();
-    setFormData((prev) => ({
-      ...prev,
-      products: prev.products.map((p) => (p._key === key ? { ...next, _key: key } : p)),
-    }));
-  };
-
-  const changeJob = (index, job) => {
-    setFormData((prev) => ({ ...prev, products: prev.products.map((p, i) => (i === index ? job : p)) }));
-  };
-
-  const removeProduct = (index) => {
-    setFormData((prev) => ({
-      ...prev,
-      products: prev.products.filter((_, i) => i !== index),
-    }));
-  };
-
-  const calculateTotal = () => Number(formData.products.reduce((total, product) => total + lineAmount(product), 0).toFixed(2));
+  const calculateTotal = () => linesTotal(formData.products);
   const calculateBalance = () => Math.max(0, calculateTotal() - (Number(formData.advancePayment) || 0) - (Number(applyCredit) || 0));
 
   const deleteLocked = /^(delivered|completed|complete)$/i.test(String(originalStatus || ''));
@@ -471,22 +264,9 @@ const OrderForm = () => {
     e.preventDefault();
     if (deleting || clearingPayment) return;
     if (!requireCustomer(formData)) return;
-    if (formData.products.some((p) => p.ask)) {
-      toast.error('Choose Print job or Direct sale for the item');
-      return;
-    }
-    const catalogLines = formData.products.filter((p) => !isJobLine(p));
-    if (catalogLines.length && !catalog.length) {
-      toast.error('Add a product to the catalog first');
-      return;
-    }
-    const problem = formData.products.filter(isJobLine).map(jobProblem).find(Boolean);
+    const problem = linesProblem(formData.products, catalog);
     if (problem) {
       toast.error(problem);
-      return;
-    }
-    if (!catalogLines.every(lineHasCatalogProduct)) {
-      toast.error('Select the product on every direct sale item');
       return;
     }
     if (isEdit && !orderId) {
@@ -516,37 +296,13 @@ const OrderForm = () => {
         || designers.find((d) => String(d.name).toLowerCase() === String(designerId || '').toLowerCase());
       const designerName = designerRow?.name || formData.assignedDesigner || '';
 
-      const cleanProducts = formData.products.map((p) => {
-        if (isJobLine(p)) return jobForSave(p);
-        const service = isServiceLine(p, catalog);
-        const product = catalog.find((x) => String(x.id) === String(p.productId || ''));
-        const qty = service ? 1 : (Number(p.quantity) || 0);
-        const stock = product ? productStock(product, p.variationId) : 0;
-        const tracked = product && !service && tracksInventory(product);
-        const backorder = tracked ? (stock <= 0 ? qty : Math.max(0, qty - stock)) : 0;
-        return {
-          productId: p.productId || '',
-          variationId: p.variationId || '',
-          variationName: p.variationName || '',
-          options: p.options || [],
-          name: p.name || '',
-          quantity: qty,
-          rate: Number(p.rate) || 0,
-          size: service ? '' : (p.size || ''),
-          material: service ? '' : (p.material || ''),
-          sku: p.sku || '',
-          notes: service ? (p.description || p.notes || '') : (p.notes || ''),
-          description: service ? (p.description || p.notes || '') : '',
-          productType: service ? 'Service' : 'Product',
-          backorder,
-        };
-      });
+      const cleanProducts = formData.products.map((p) => lineForSave(p, catalog));
       const shortLines = cleanProducts.filter((p) => (Number(p.backorder) || 0) > 0);
       if (shortLines.length) {
         toast.message(`${shortLines.map((p) => p.name).join(', ')} is short on stock — the order will still be booked. Delivery waits until the purchase is received. Acknowledgments → Need to purchase.`);
       }
 
-      const totalAmount = Number(cleanProducts.reduce((total, product) => total + lineAmount(product), 0).toFixed(2));
+      const totalAmount = linesTotal(cleanProducts);
       const advancePayment = Math.max(0, Number(formData.advancePayment) || 0);
       const orderData = {
         id: isEdit ? orderId : formData.id,
@@ -703,7 +459,7 @@ const OrderForm = () => {
               </div>
               {(formData.orderId || formData.quotationId) && (
                 <p className="text-xs text-gray-500 mt-0.5 pl-7">
-                  {[formData.orderId, formData.quotationId && `Quote ${formData.quotationId}`]
+                  {[formData.orderId, formData.quotationId && 'Made from a quotation']
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
@@ -877,73 +633,16 @@ const OrderForm = () => {
               <CardTitle className="text-base">2. Print jobs and items</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 px-4 pb-4">
-              {!catalog.length && (
-                <div className="rounded-xl border border-dashed border-orange-300 bg-orange-50/60 p-4 text-center space-y-2">
-                  <p className="text-sm text-gray-700">The product list is empty. Add a product first, then book the order.</p>
-                  <Button type="button" size="sm" style={{ backgroundColor: accent }} className="text-white" onClick={() => goAddProduct()}>
-                    <PackagePlus className="h-4 w-4 mr-1.5" />
-                    Add new product
-                  </Button>
-                </div>
-              )}
-              {formData.products.map((product, index) => {
-                const job = isJobLine(product);
-                const many = formData.products.length > 1;
-                return (
-                  <section key={product._key} className="rounded-xl border border-stone-300 bg-[#FCFBF9]" data-testid={`product-${index}`}>
-                    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-t-xl border-b border-stone-300 bg-stone-200/60 px-2.5 py-1">
-                      <h3 className="text-sm font-bold text-gray-900">{product.ask ? 'What is the customer ordering?' : `Item ${index + 1}`}</h3>
-                      {!product.ask && <SaleTypeSwitch job={job} onChange={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />}
-                      {many && (
-                        <Button type="button" variant="ghost" size="icon" className="ml-auto h-8 w-8" aria-label={`Remove item ${index + 1}`} onClick={() => removeProduct(index)}>
-                          <Trash2 className="h-4 w-4 text-red-600" />
-                        </Button>
-                      )}
-                    </header>
-                    <div className="p-2">
-                      {product.ask && <SaleTypeQuestion onChoose={(asJob) => setSaleType(product, asJob)} testId={`sale-type-${index}`} />}
-                      {job && (
-                        <JobCostingEditor
-                          job={product}
-                          onChange={(next) => changeJob(index, next)}
-                          catalog={catalog}
-                          vendors={vendors}
-                          onVendorAdded={(vendor) => setVendors((prev) => [vendor, ...prev])}
-                          onProductAdded={addToCatalog}
-                          setup={materialSetup}
-                          testId={`job-${index}`}
-                        />
-                      )}
-                      {!job && !product.ask && (
-                        <DirectSaleItem
-                          line={product}
-                          index={index}
-                          service={isServiceLine(product, catalog)}
-                          catalog={catalog}
-                          value={catalogValueFor(product) || ''}
-                          picked={catalog.find((x) => String(x.id) === String(product.productId || catalogValueFor(product)))}
-                          amount={lineAmount(product)}
-                          onPick={(p) => pickProduct(index, p)}
-                          onOptions={(fields) => applyOptions(index, fields)}
-                          onAddNew={(name) => goAddProduct(index, name)}
-                          onChange={(field, value) => handleProductChange(index, field, value)}
-                          onPatch={(patch) => changeJob(index, { ...product, ...patch })}
-                          onAmount={(value) => changeLineAmount(index, value)}
-                        />
-                      )}
-                    </div>
-                  </section>
-                );
-              })}
-              {!formData.products.some((p) => p.ask) && (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {SALE_TYPES.map(({ job, id, icon: Icon, title }) => (
-                    <Button key={id} type="button" variant="outline" className="h-11 border-dashed border-orange-300 text-[#a73206] hover:bg-orange-50 hover:text-[#a73206]" onClick={() => addItem(job)} data-testid={`add-${id}-button`}>
-                      <Plus className="mr-1 h-4 w-4" /><Icon className="mr-2 h-4 w-4" />Add {job ? 'another print job' : 'a direct sale'}
-                    </Button>
-                  ))}
-                </div>
-              )}
+              <LineItemsEditor
+                lines={formData.products}
+                onLines={(update) => setFormData((prev) => ({ ...prev, products: update(prev.products) }))}
+                catalog={catalog}
+                onCatalog={setCatalog}
+                vendors={vendors}
+                onVendors={setVendors}
+                setup={materialSetup}
+                accent={accent}
+              />
             </CardContent>
           </Card>
         </div>
@@ -1125,16 +824,6 @@ const OrderForm = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      <ProductQuickCreate
-        open={quickProduct.open}
-        initialName={quickProduct.name}
-        onOpenChange={(open) => setQuickProduct((q) => ({ ...q, open }))}
-        onCreated={(created) => {
-          addToCatalog(created);
-          if (quickProduct.index >= 0) pickProduct(quickProduct.index, created);
-        }}
-      />
     </GuardedPage>
   );
 };

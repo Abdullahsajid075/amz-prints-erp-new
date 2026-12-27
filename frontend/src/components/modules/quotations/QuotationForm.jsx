@@ -1,7 +1,4 @@
 import { todayKey } from '@/utils/today';
-import ProductPicker from '@/components/shared/ProductPicker';
-import { LineOptions } from '@/components/shared/ProductOptionPicker';
-import { catalogFieldsForOrderLine } from '@/utils/productImage';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,27 +8,23 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { quotationsAPI, productsAPI, ordersAPI, customersAPI } from '@/services/api';
+import { quotationsAPI, productsAPI, customersAPI, vendorsAPI, jobMaterialsAPI } from '@/services/api';
 import { applyServerNotificationHint, notifyOrderEvent, openWhatsAppChat } from '@/services/notifications';
 import { quotationFollowUpMessage } from '@/utils/whatsappMessages';
 import CustomerPicker, { requireCustomer } from '@/components/shared/CustomerPicker';
+import LineItemsEditor from '@/components/modules/orders/LineItemsEditor';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { formatCurrency } from '@/utils/helpers';
 import { documentFileName, printWithDocumentTitle } from '@/utils/printHelpers';
+import { emptyProduct, lineAmount, lineForSave, linesFromSaved, linesProblem, linesTotal } from '@/utils/orderLines';
+import { makeOrderFromQuotation } from '@/utils/quotationOrder';
 import { useBrand } from '@/context/BrandContext';
-import { ArrowLeft, Plus, Trash2, Save, ShoppingCart, Printer, FileText, PackagePlus } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { ArrowLeft, Save, ShoppingCart, Printer, FileText, ClipboardList } from 'lucide-react';
 import { toast } from 'sonner';
 
-const emptyLine = () => ({
-  _key: `l_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-  productId: '',
-  name: '',
-  quantity: 1,
-  rate: 0,
-  size: '',
-  material: '',
-  notes: '',
-});
+/** A quotation keeps the quantity and rate of a service, as the customer sees them. */
+const AS_OFFERED = { countServices: true };
 
 const QuotationForm = ({ printMode = false }) => {
   const navigate = useNavigate();
@@ -39,6 +32,7 @@ const QuotationForm = ({ printMode = false }) => {
   const { quotationId } = useParams();
   const isEdit = !!quotationId;
   const { company, primary } = useBrand();
+  const { canAccessModule } = useAuth();
   const accent = primary || '#c84208';
 
   const [form, setForm] = useState({
@@ -49,18 +43,17 @@ const QuotationForm = ({ printMode = false }) => {
     customerAddress: '',
     remarks: '',
     status: 'Draft',
-    products: [emptyLine()],
+    products: [{ ...emptyProduct(), ask: !isEdit }],
   });
   const [customers, setCustomers] = useState([]);
   const [catalog, setCatalog] = useState([]);
+  const [vendors, setVendors] = useState([]);
+  const [materialSetup, setMaterialSetup] = useState({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(!isEdit);
 
-  const total = useMemo(
-    () => form.products.reduce((s, p) => s + (Number(p.quantity) || 0) * (Number(p.rate) || 0), 0),
-    [form.products]
-  );
+  const total = useMemo(() => linesTotal(form.products), [form.products]);
 
   const loadCustomers = useCallback(async () => {
     try {
@@ -80,28 +73,18 @@ const QuotationForm = ({ printMode = false }) => {
     }
   }, []);
 
+  const loadCostingLists = useCallback(async () => {
+    const [vendorRes, setupRes] = await Promise.allSettled([vendorsAPI.getAll(), jobMaterialsAPI.getAll()]);
+    if (vendorRes.status === 'fulfilled') setVendors(Array.isArray(vendorRes.value.data) ? vendorRes.value.data : []);
+    if (setupRes.status === 'fulfilled') setMaterialSetup(setupRes.value.data || {});
+  }, []);
+
   const loadQuotation = useCallback(async () => {
     if (!quotationId) return;
     setLoading(true);
     try {
       const res = await quotationsAPI.getById(quotationId);
       const q = res.data || {};
-      const products = Array.isArray(q.products) && q.products.length
-        ? q.products.map((p, i) => ({
-            _key: p._key || p.id || `l_${i}_${Date.now()}`,
-            productId: p.productId || '',
-            variationId: p.variationId || '',
-            variationName: p.variationName || '',
-            options: p.options || [],
-            name: p.name || '',
-            quantity: Number(p.quantity) || 1,
-            rate: Number(p.rate) || 0,
-            size: p.size || '',
-            material: p.material || '',
-            notes: p.notes || '',
-          }))
-        : [emptyLine()];
-
       setForm({
         customerId: q.customerId || '',
         customerName: q.customerName || '',
@@ -110,7 +93,8 @@ const QuotationForm = ({ printMode = false }) => {
         customerAddress: q.customerAddress || '',
         remarks: q.remarks || '',
         status: q.status || 'Draft',
-        products,
+        products: linesFromSaved(q.products, AS_OFFERED),
+        madeOrder: q.madeOrder || null,
         orderId: q.orderId,
         id: q.id,
         date: q.date,
@@ -125,10 +109,13 @@ const QuotationForm = ({ printMode = false }) => {
   }, [quotationId]);
 
   useEffect(() => {
-    loadCustomers();
-    loadCatalog();
+    if (!printMode) {
+      loadCustomers();
+      loadCatalog();
+      loadCostingLists();
+    }
     if (isEdit) loadQuotation();
-  }, [isEdit, loadCustomers, loadCatalog, loadQuotation]);
+  }, [isEdit, printMode, loadCustomers, loadCatalog, loadCostingLists, loadQuotation]);
 
   useEffect(() => {
     if (printMode && !loading && form.id) {
@@ -142,58 +129,6 @@ const QuotationForm = ({ printMode = false }) => {
     }
   }, [printMode, loading, form.id, form.customerName, form.orderId]);
 
-  const setLine = (index, field, value) => {
-    setForm((prev) => {
-      const products = prev.products.map((p, i) => (i === index ? { ...p, [field]: value } : p));
-      return { ...prev, products };
-    });
-  };
-
-  /** What the catalog fills in on a line, for the first variation or the chosen ones. */
-  const lineFields = (product, line, picked = catalogFieldsForOrderLine(product)) => ({
-    productId: String(product.id),
-    variationId: picked.variationId,
-    variationName: picked.variationName,
-    options: picked.options,
-    name: picked.name || line.name,
-    rate: picked.rate || Number(line.rate) || 0,
-    size: picked.size || line.size || '',
-    material: picked.material || line.material || '',
-  });
-
-  const applyOptions = (index, picked) => setForm((prev) => ({
-    ...prev,
-    products: prev.products.map((line, i) => (i === index ? { ...line, ...lineFields({ id: picked.productId }, line, picked) } : line)),
-  }));
-
-  const pickProduct = (index, productId) => {
-    const p = catalog.find((x) => String(x.id) === String(productId));
-    if (!p) return;
-    setForm((prev) => {
-      const products = prev.products.map((line, i) => (
-        i === index
-          ? {
-              ...line,
-              ...lineFields(p, line),
-            }
-          : line
-      ));
-      return { ...prev, products };
-    });
-  };
-
-  const catalogValueFor = (line) => {
-    if (line.productId && catalog.some((p) => String(p.id) === String(line.productId))) {
-      return String(line.productId);
-    }
-    const match = catalog.find((p) => String(p.name).toLowerCase() === String(line.name || '').toLowerCase());
-    return match ? String(match.id) : undefined;
-  };
-
-  const lineHasCatalogProduct = (line) => Boolean(catalogValueFor(line));
-
-  const goAddProduct = () => navigate('/warehouse/products?new=1');
-
   const buildPayload = () => ({
     customerId: form.customerId,
     customerName: form.customerName,
@@ -202,18 +137,7 @@ const QuotationForm = ({ printMode = false }) => {
     customerAddress: form.customerAddress,
     remarks: form.remarks,
     status: form.status,
-    products: form.products.map(({ productId, variationId, variationName, options, name, quantity, rate, size, material, notes }) => ({
-      productId: productId || '',
-      variationId: variationId || '',
-      variationName: variationName || '',
-      options: options || [],
-      name,
-      quantity: Number(quantity) || 0,
-      rate: Number(rate) || 0,
-      size: size || '',
-      material: material || '',
-      notes: notes || '',
-    })),
+    products: form.products.map((line) => lineForSave(line, catalog, AS_OFFERED)),
     totalAmount: total,
     balanceAmount: 0,
     advancePayment: 0,
@@ -260,12 +184,9 @@ const QuotationForm = ({ printMode = false }) => {
 
   const handleSave = async () => {
     if (!requireCustomer(form)) return;
-    if (!catalog.length) {
-      toast.error('Add a product to the catalog first');
-      return;
-    }
-    if (!form.products.every(lineHasCatalogProduct)) {
-      toast.error('Select a catalog product on every line');
+    const problem = linesProblem(form.products, catalog);
+    if (problem) {
+      toast.error(problem);
       return;
     }
     if (isEdit && !quotationId) {
@@ -298,71 +219,29 @@ const QuotationForm = ({ printMode = false }) => {
 
   const convertToOrder = async () => {
     if (!requireCustomer(form)) return;
-    if (!catalog.length) {
-      toast.error('Add a product to the catalog first');
-      return;
-    }
-    if (!form.products.every(lineHasCatalogProduct)) {
-      toast.error('Select a catalog product on every line');
+    const problem = linesProblem(form.products, catalog);
+    if (problem) {
+      toast.error(problem);
       return;
     }
     setSaving(true);
+    let savedId = '';
     try {
-      let quoteId = quotationId;
-      const payload = buildPayload();
-      let savedQuote;
-      if (!isEdit) {
-        const created = await quotationsAPI.create({ ...payload, status: 'Accepted' });
-        quoteId = created.data?.id;
-        savedQuote = created.data;
-      } else {
-        const updated = await quotationsAPI.update(quotationId, { ...payload, status: 'Accepted' });
-        savedQuote = updated.data;
-      }
-
-      const orderPayload = {
-        customerId: payload.customerId,
-        customerName: payload.customerName,
-        customerPhone: payload.customerPhone,
-        customerEmail: payload.customerEmail,
-        customerAddress: payload.customerAddress,
-        products: payload.products,
-        totalAmount: payload.totalAmount,
-        balanceAmount: payload.totalAmount,
-        advancePayment: 0,
-        remarks: payload.remarks
-          ? `${payload.remarks}\n(From quotation ${savedQuote?.orderId || quoteId || ''})`
-          : `Converted from quotation ${savedQuote?.orderId || quoteId || ''}`,
-        status: 'Order Received',
-        docType: 'Order',
-        quotationId: quoteId,
-        assignedDesigner: form.assignedDesigner || '',
-        deliveryDate: form.deliveryDate || '',
-      };
-
-      const createdOrder = await ordersAPI.create(orderPayload);
+      const { data: saved } = isEdit
+        ? await quotationsAPI.update(quotationId, buildPayload())
+        : await quotationsAPI.create(buildPayload());
+      savedId = saved.id;
       unsaved.current?.clear();
-      if (isEdit && quoteId) {
-        try {
-          await quotationsAPI.update(quoteId, { ...payload, status: 'Accepted' });
-        } catch {
-          /* quote already saved */
-        }
-      }
-
-      toast.success('Converted to order — details copied');
-      const data = createdOrder.data || orderPayload;
-      if (applyServerNotificationHint(data)) {
-        toast.message('WhatsApp opened — tap Send');
-      } else {
-        await notifyOrderEvent({ event: 'created', order: { ...orderPayload, ...data } });
-      }
-
-      if (data.id) navigate(`/orders/${data.id}/edit`);
-      else navigate('/orders');
+      const { order, already } = await makeOrderFromQuotation(saved, catalog);
+      if (already) toast.message(`Order ${order.orderId} was already made from this quotation`);
+      else toast.success(`Order ${order.orderId} made. Add the delivery date and save.`);
+      if (order.jobNotice) toast.warning(order.jobNotice);
+      navigate(canAccessModule('orders') ? `/orders/${order.id}/edit` : '/quotations');
     } catch (err) {
       console.error(err);
-      toast.error(err.response?.data?.message || 'Failed to convert to order');
+      toast.error(err.response?.data?.message || err.message || 'Failed to convert to order');
+      // The quotation itself is saved; stay on it so a second try does not save another one.
+      if (savedId && !isEdit) navigate(`/quotations/${savedId}/edit`, { replace: true });
     } finally {
       setSaving(false);
     }
@@ -435,7 +314,7 @@ const QuotationForm = ({ printMode = false }) => {
                   </td>
                   <td className="p-3 text-right">{p.quantity}</td>
                   <td className="p-3 text-right">{formatCurrency(p.rate)}</td>
-                  <td className="p-3 text-right font-semibold">{formatCurrency(p.quantity * p.rate)}</td>
+                  <td className="p-3 text-right font-semibold">{formatCurrency(lineAmount(p))}</td>
                 </tr>
               ))}
             </tbody>
@@ -523,9 +402,15 @@ const QuotationForm = ({ printMode = false }) => {
                 <Printer className="h-4 w-4 mr-1.5" />Print
               </Button>
             )}
-            <Button variant="outline" size="sm" disabled={saving} onClick={convertToOrder}>
-              <ShoppingCart className="h-4 w-4 mr-1.5" />Convert to Order
-            </Button>
+            {form.madeOrder ? (
+              <Button variant="outline" size="sm" onClick={() => navigate(`/orders/${form.madeOrder.id}/edit`)} title={form.madeOrder.orderId} data-testid="quotation-open-order">
+                <ClipboardList className="h-4 w-4 mr-1.5" />Open order
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled={saving} onClick={convertToOrder} data-testid="quotation-make-order">
+                <ShoppingCart className="h-4 w-4 mr-1.5" />Make order
+              </Button>
+            )}
             <Button size="sm" disabled={saving} onClick={handleSave} className="text-white" style={{ backgroundColor: accent }}>
               <Save className="h-4 w-4 mr-1.5" />{saving ? 'Saving…' : 'Save'}
             </Button>
@@ -564,101 +449,23 @@ const QuotationForm = ({ printMode = false }) => {
         </Card>
 
         <Card className="lg:col-span-2 border-orange-100/80 shadow-sm rounded-2xl">
-          <CardHeader className="py-3 flex flex-row items-center justify-between space-y-0 gap-2">
-            <CardTitle className="text-base">Line Items</CardTitle>
-            <div className="flex gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={goAddProduct}>
-                <PackagePlus className="h-4 w-4 mr-1" />Add New Product
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setForm((prev) => ({ ...prev, products: [...prev.products, emptyLine()] }))}
-              >
-                <Plus className="h-4 w-4 mr-1" />Add
-              </Button>
-            </div>
+          <CardHeader className="py-3">
+            <CardTitle className="text-base">Print jobs and items</CardTitle>
+            <p className="text-xs text-gray-600">The customer sees only the note, size, quantity and rate of a print job. No stock is used until the order is made.</p>
           </CardHeader>
           <CardContent className="space-y-3 pt-0">
-            {!catalog.length && (
-              <div className="rounded-xl border border-dashed border-orange-300 bg-orange-50/60 p-3 text-center space-y-2">
-                <p className="text-sm text-gray-700">The catalog is empty — add a product first.</p>
-                <Button type="button" size="sm" style={{ backgroundColor: accent }} className="text-white" onClick={goAddProduct}>
-                  <PackagePlus className="h-4 w-4 mr-1" />Add New Product
-                </Button>
-              </div>
-            )}
-            {form.products.map((line, index) => (
-              <div key={line._key} className="rounded-xl border border-gray-100 bg-gray-50/50 p-3 space-y-2">
-                <div className="grid grid-cols-8 md:grid-cols-12 gap-2 items-end">
-                  <div className="col-span-8 md:col-span-5">
-                    <ProductPicker
-                      catalog={catalog}
-                      value={catalogValueFor(line) || ''}
-                      selectedName={line.name}
-                      onSelect={(product) => product && pickProduct(index, product.id)}
-                      allowClear={false}
-                      label="Product or service * (catalog)"
-                      placeholder="Search product or service by name"
-                      testId={`quotation-product-${index}`}
-                      required
-                    />
-                    {!lineHasCatalogProduct(line) && (
-                      <p className="text-[11px] text-red-600 mt-1">Product selection is required</p>
-                    )}
-                  </div>
-                  <div className="col-span-2">
-                    <Label className="text-xs">Qty</Label>
-                    <Input
-                      className="bg-white"
-                      type="number"
-                      min={1}
-                      value={line.quantity}
-                      onChange={(e) => setLine(index, 'quantity', parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <Label className="text-xs">Rate</Label>
-                    <Input
-                      className="bg-white"
-                      type="number"
-                      min={0}
-                      value={line.rate}
-                      onChange={(e) => setLine(index, 'rate', parseFloat(e.target.value) || 0)}
-                    />
-                  </div>
-                  <div className="col-span-3 md:col-span-2">
-                    <Label className="text-xs">Amount</Label>
-                    <Input readOnly className="bg-white font-semibold" value={formatCurrency((line.quantity || 0) * (line.rate || 0))} />
-                  </div>
-                  <div className="col-span-1 flex justify-end">
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      disabled={form.products.length === 1}
-                      onClick={() => setForm((prev) => ({
-                        ...prev,
-                        products: prev.products.filter((_, i) => i !== index),
-                      }))}
-                    >
-                      <Trash2 className="h-4 w-4 text-red-600" />
-                    </Button>
-                  </div>
-                </div>
-                <LineOptions product={catalog.find((p) => String(p.id) === catalogValueFor(line))} line={line} testId={`line-options-${index}`} onChange={(picked) => applyOptions(index, picked)} />
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                  <div>
-                    <Label className="text-xs">Size</Label>
-                    <Input className="bg-white" value={line.size} onChange={(e) => setLine(index, 'size', e.target.value)} />
-                  </div>
-                  <div>
-                    <Label className="text-xs">Material</Label>
-                    <Input className="bg-white" value={line.material} onChange={(e) => setLine(index, 'material', e.target.value)} />
-                  </div>
-                </div>
-              </div>
-            ))}
+            <LineItemsEditor
+              lines={form.products}
+              onLines={(update) => setForm((prev) => ({ ...prev, products: update(prev.products) }))}
+              catalog={catalog}
+              onCatalog={setCatalog}
+              vendors={vendors}
+              onVendors={setVendors}
+              setup={materialSetup}
+              accent={accent}
+              countServices
+              kind="quotation"
+            />
 
             <div className="rounded-xl p-3 flex items-center justify-between" style={{ backgroundColor: '#FFF6ED' }}>
               <span className="text-sm font-medium text-gray-600">Quotation total</span>
