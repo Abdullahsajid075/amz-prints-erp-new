@@ -95,7 +95,7 @@ const POS = () => {
   const [register, setRegister] = useState(EMPTY_REGISTER);
   const [registerReady, setRegisterReady] = useState(false);
   const [posCfg, setPosCfg] = useState(() => mergePosSettings({}));
-  const [trackStock, setTrackStock] = useState(true);
+  const [stockLimited, setStockLimited] = useState(true); // false when stock is not counted or may go below zero
 
   const [cart, setCart] = useState([]);
   const [customerId, setCustomerId] = useState(WALK_IN.id);
@@ -181,7 +181,8 @@ const POS = () => {
     settingsAPI.get().then((res) => {
       const cfg = mergePosSettings(res.data || {});
       setPosCfg(cfg);
-      setTrackStock(mergeInventorySettings(res.data || {}).trackStock);
+      const { trackStock, allowNegativeStock } = mergeInventorySettings(res.data || {});
+      setStockLimited(trackStock && !allowNegativeStock);
       if (METHODS.includes(cfg.defaultPayment)) patchForm({ paymentMethod: cfg.defaultPayment });
     }).catch(() => {});
   }, []);
@@ -211,7 +212,7 @@ const POS = () => {
   // ---------- Cart ----------
   const stockAllows = (item, quantity) => {
     const product = products.find((p) => p.id === item.productId);
-    if (!product || !trackStock || !tracksInventory(product)) return true;
+    if (!product || !stockLimited || !tracksInventory(product)) return true;
     const stock = availableStock(product, item.variationId);
     if (quantity <= stock) return true;
     toast.error(stock > 0 ? `Only ${stock.toLocaleString('en-US')} of ${item.name} in stock.` : `${item.name} is out of stock. Book an order instead.`);
@@ -651,7 +652,7 @@ const POS = () => {
 
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_410px]">
         <POSCatalog products={products} loading={productsLoading} layout={layout} cartCounts={cartCounts}
-          search={search} onSearch={setSearch} onSubmitSearch={submitSearch} searchRef={searchRef}
+          search={search} onSearch={setSearch} onSubmitSearch={submitSearch} searchRef={searchRef} stockLimited={stockLimited}
           onPick={pickProduct} onBook={bookOrder} onAddProduct={() => navigate('/warehouse/products?new=1')} barcodeOn={posCfg.barcodeScan !== false} />
         {!mobile && salePanel}
       </div>

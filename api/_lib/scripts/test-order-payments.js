@@ -187,6 +187,12 @@ function paperShop() {
 }
 const buy = (extra = {}) => ok('POST', '/purchases', { vendorId: 'v1', vendorName: 'Paper House', status: 'Submitted', items: [PAPER], total: 10000, ...extra });
 const owed = (bill) => { const p = row('purchases', bill.id); return [p.total, p.paid_amount]; };
+/** A shirt that counts stock for each size: 1 small and 5 large. */
+function sizedShirt() {
+  const size = { groupId: 'size', groupName: 'Size', groupType: 'buttons', required: true, full: false, stockGroup: true, price: 0 };
+  tables.products = [{ id: 'tee', name: 'Tee', stock: 6, rate: 100, product_type: 'Product', track_inventory: true, variations: [{ ...size, id: 's', name: 'S', stock: 1 }, { ...size, id: 'l', name: 'L', stock: 5 }] }];
+}
+
 const stockNow = () => row('products', 'paper').stock;
 
 const tests = {
@@ -1256,6 +1262,128 @@ const tests = {
     assert.equal((await order(id)).rate, 550, 'a quick add takes the first size');
     await order(`${id}~logo`, 400);
     await order(`${id}~gone`, 400);
+  },
+  // ---------- Products, stock and the till ----------
+
+  async 'a counter sale moves the stock of every choice sold, and never more than a choice has'() {
+    sizedShirt();
+    const sell = (lines) => ({
+      ...customer, docType: 'POS', status: 'Delivered',
+      products: lines.map(([variationId, quantity]) => ({ productId: 'tee', variationId, name: 'Tee', quantity, rate: 100 })),
+      totalAmount: 100, advancePayment: 100,
+    });
+    const stock = () => [row('products', 'tee').stock, ...row('products', 'tee').variations.map((v) => v.stock)];
+    assert.match((await refused(400, 'POST', '/orders', sell([['s', 3]]))).message, /Tee S: available 1, required 3/);
+    assert.deepEqual([stock(), tables.orders.length], [[6, 1, 5], 0]);
+    const sale = await ok('POST', '/orders', sell([['s', 1], ['l', 2]]));
+    assert.deepEqual(stock(), [3, 0, 3]);
+    await setStage(sale, 'Cancelled');
+    assert.deepEqual(stock(), [6, 1, 5]);
+  },
+
+  async 'correcting a quantity leaves the rest of the product alone'() {
+    sizedShirt();
+    tables.products.push({ id: 'mug', name: 'Mug', rate: 100, description: 'White mug', stock: 1.9, product_type: 'Product', track_inventory: true, variations: [], images: ['https://x.test/mug.jpg'] });
+    tables.settings.push({ key: 'inventory', value: { inventoryMode: { active: true, endsAt: new Date(Date.now() + 1e7).toISOString() } } });
+    const { stock, ...before } = structuredClone(row('products', 'mug'));
+    await ok('PUT', '/products/mug', { stock: 7.5 });
+    const after = row('products', 'mug');
+    assert.equal(after.stock, 7.5);
+    for (const key of Object.keys(before)) assert.deepEqual(after[key], before[key], key);
+    await ok('PUT', '/products/mug', { name: 'Big mug', basePrice: 120 });
+    assert.deepEqual([after.stock, row('products', 'mug').stock, row('products', 'mug').rate, row('products', 'mug').description], [7.5, 7.5, 120, 'White mug']);
+    // The total of a product that counts each choice is the sum of its choices.
+    const tee = await ok('GET', '/products/tee');
+    const [size] = tee.optionGroups;
+    const saved = await ok('PUT', '/products/tee', { optionGroups: [{ ...size, choices: size.choices.map((c) => ({ ...c, stock: 4 })) }] });
+    assert.deepEqual([saved.stock, saved.variations.map((v) => v.stock)], [8, [4, 4]]);
+  },
+
+  async 'a product on an unfinished order or purchase cannot be deleted'() {
+    const { order } = await mugOrder(5);
+    assert.match((await refused(409, 'DELETE', '/products/mug')).message, /not finished yet/);
+    await setStage(order, 'Cancelled');
+    tables.purchases.push({ id: 'po', purchase_no: 'PO-1', status: 'Ordered', items: [{ productId: 'mug', quantity: 2 }] });
+    assert.match((await refused(409, 'DELETE', '/products/mug')).message, /purchase PO-1/);
+    row('purchases', 'po').status = 'Received';
+    await ok('DELETE', '/products/mug');
+    assert.equal(tables.products.length, 0);
+  },
+
+  async 'saving settings from a page left open does not undo the till, paper setup or notices'() {
+    const open = await ok('POST', '/pos/register/open', { openingFloat: 100 });
+    clearCache();
+    const older = { ...await ok('GET', '/settings'), job_materials: {}, broadcasts: { items: [] } };
+    await ok('POST', '/pos/register/cash-in', { amount: 50, reason: 'Change' });
+    tables.settings.push({ key: 'job_materials', value: { paper: { sheetsPerPack: 100 } } });
+    clearCache();
+    await ok('PUT', '/settings', { ...older, pos: { autoPrint: false } });
+    clearCache();
+    const till = await ok('GET', '/pos/register');
+    assert.deepEqual([till.current.id, till.cashMovements.cashIn], [open.current.id, 50]);
+    const settings = await ok('GET', '/settings');
+    assert.deepEqual([settings.job_materials, settings.broadcasts, settings.pos], [{ paper: { sheetsPerPack: 100 } }, undefined, { autoPrint: false }]);
+  },
+
+  // ---------- Customers, CRM and the customer portal ----------
+
+  async 'two customers cannot share one phone number'() {
+    const second = await ok('POST', '/customers', { name: 'Second', phone: '0300 9999999' });
+    await refused(409, 'POST', '/customers', { name: 'Third', phone: '+92 300 9999999' });
+    assert.match((await refused(409, 'PUT', `/customers/${second.id}`, { ...second, phone: tables.customers[0].phone })).message, /already saved for Test/);
+    const saved = await ok('PUT', `/customers/${second.id}`, { ...second, phone: '+92 300 9999999', city: 'Lahore' });
+    assert.deepEqual([saved.phone, saved.city], ['+92 300 9999999', 'Lahore']);
+  },
+
+  async 'a CRM change for a customer who is gone is refused'() {
+    await refused(404, 'PUT', '/customers/gone/stage', { stage: 'won' });
+    await refused(404, 'PUT', '/customers/gone/crm', { inCrm: true });
+    await refused(404, 'POST', '/customers/gone/notes', { note: 'Call back' });
+    const note = await ok('POST', '/customers/c1/notes', { note: 'Call back', createdBy: 'Someone else' });
+    assert.equal(note.createdBy, 'Boss');
+  },
+
+  async 'the portal shows a customer their own records, without office notes'() {
+    const { order } = await mugOrder(5);
+    tables.customers.push({ id: 'c9', name: 'No number', phone: '-' });
+    tables.orders.push({ ...structuredClone(row('orders', order.id)), id: 'other', order_id: 'ORD-OTHER', customer_id: 'c5', customer_phone: '' });
+    const portal = (id) => call('POST', '/public/customer/me', { token: issueToken('customer', { id, exp: Date.now() + 60000 }) }, '');
+    assert.deepEqual((await portal('c9')).orders, []);
+    await ok('POST', '/customers/c1/payment', { amount: 50, method: 'Cash' });
+    await ok('POST', `/payments/${tables.payments.at(-1).id}/cancel`, { reason: 'typed twice' });
+    const mine = await portal('c1');
+    assert.deepEqual(mine.orders.map((o) => o.orderId), [row('orders', order.id).order_id]);
+    assert.doesNotMatch(JSON.stringify(mine), /Boss|typed twice|soldBy|assignedDesigner|costing/);
+  },
+
+  // ---------- Employees and settings ----------
+
+  async 'staff change only the settings of their own modules, and only HR sees employee records'() {
+    tables.users.push({ id: 'u2', username: 'till', name: 'Till', role: 'Cashier', status: 'Active', permissions: ['pos'] });
+    tables.employees = [{ id: 'e1', name: 'Asad', role: 'Designer', status: 'Active', salary: 50000, cnic: '35201', valid_until: require('../lib/util').today() }];
+    const as = (method, path, body = {}) => call(method, path, body, 'u2');
+    assert.equal((await as('PUT', '/settings', { company: { name: 'X' } }))._status, 403);
+    await as('PUT', '/settings', { company: { name: 'X' }, pos: { autoPrint: false } });
+    const saved = await ok('GET', '/settings');
+    assert.deepEqual([saved.company, saved.pos], [undefined, { autoPrint: false }]);
+    const seen = JSON.stringify(await as('GET', '/employees'));
+    assert.match(seen, /Asad/);
+    assert.doesNotMatch(seen, /50000|35201/);
+    assert.equal((await as('DELETE', '/employees/e1'))._status, 403);
+    assert.equal((await ok('GET', '/employees'))[0].salary, 50000);
+    // A card is good through its last day.
+    assert.equal((await call('GET', '/public/employee/e1', {}, '')).active, true);
+  },
+
+  async 'an employee who can still sign in is not removed'() {
+    tables.employees = [{ id: 'e1', name: 'Asad', role: 'Designer', status: 'Active' }];
+    tables.users.push({ id: 'u2', username: 'asad', role: 'Designer', status: 'Active', employee_id: 'e1' });
+    assert.match((await refused(409, 'DELETE', '/employees/e1')).message, /asad/);
+    await refused(409, 'PUT', '/employees/e1', { name: 'Asad', status: 'Inactive' });
+    await ok('PUT', '/employees/e1', { name: 'Asad', status: 'On Leave' });
+    row('users', 'u2').status = 'Inactive';
+    await ok('DELETE', '/employees/e1');
+    assert.equal(tables.employees.length, 0);
   },
 };
 

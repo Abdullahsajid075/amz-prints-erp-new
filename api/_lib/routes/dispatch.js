@@ -40,6 +40,7 @@ const {
   isQuotation,
   isCancelledStatus,
   purchaseOutstanding,
+  belongsToCustomer,
 } = require('../lib/ledger');
 const {
   INVOICE_REQUIRED_MESSAGE,
@@ -110,7 +111,7 @@ const {
 const { assertPaidStays, payPurchase } = require('../lib/purchasePayments');
 const { livePurchases, purchaseSpending, withoutBillPayments } = require('../lib/spending');
 const { linesOf, linesToSave, purchaseIdFromCode, vendorCopy, withoutPictures } = require('../lib/purchaseOrders');
-const { findDuplicateContact, duplicateContactMessage } = require('../lib/duplicateGuard');
+const { findDuplicateContact, duplicateContactMessage, normPhone } = require('../lib/duplicateGuard');
 const { assistantStep, assistantStatus, canUse } = require('../lib/assistant');
 const { RATES_KEY, cleanRates } = require('../lib/offsetCost');
 const { LESSONS_KEY, changeLessons, lessonsOf } = require('../lib/assistantLessons');
@@ -522,14 +523,21 @@ async function saveProductCost(productId, body) {
   await saveSettingsObject({ [COSTS_KEY]: cost === null ? rest : { ...rest, [productId]: cost } });
 }
 
+/** Kept in the settings table but changed only by their own screens, so a settings page left open cannot put old copies back. */
+const OWN_SCREEN_KEYS = [COSTS_KEY, LESSONS_KEY, RATES_KEY, MATERIALS_KEY, 'posRegister', 'internal_tasks', 'broadcasts', 'broadcast_sends'];
+
+/** Settings that staff with the module may change. Everything else is for an administrator. */
+const SETTINGS_BY_MODULE = { pos: ['pos'], priceTags: ['pos', 'warehouse'], inventory: ['warehouse'], products: ['warehouse'] };
+
 async function saveSettingsObject(incoming = {}) {
   const keys = Object.keys(incoming).filter((k) => !k.startsWith('_'));
   for (const key of keys) {
-    await supabase.from('settings').upsert({
+    const { error } = await supabase.from('settings').upsert({
       key,
       value: incoming[key],
       updated_at: new Date().toISOString(),
     });
+    if (error) throw error;
   }
   clearCache('settings:all');
   return getSettingsObject();
@@ -682,63 +690,70 @@ async function syncProductStock(oldLines, newLines, opts = {}) {
     }
     return null;
   };
-  const oldMap = new Map();
-  collectLineQtys(oldLines).forEach((line) => {
+  // How much leaves stock, for each product and for each of its choices.
+  const needs = new Map();
+  const count = (lines, sign) => collectLineQtys(lines).forEach((line) => {
     const row = findRow(line);
     if (!row) return;
-    oldMap.set(row.id, (oldMap.get(row.id) || 0) + line.qty);
+    if (!needs.has(row.id)) needs.set(row.id, { row, qty: 0, choices: new Map() });
+    const need = needs.get(row.id);
+    need.qty += sign * line.qty;
+    if (line.variationId) need.choices.set(line.variationId, (need.choices.get(line.variationId) || 0) + sign * line.qty);
   });
-  const newMap = new Map();
-  collectLineQtys(newLines).forEach((line) => {
-    const row = findRow(line);
-    if (!row) return;
-    newMap.set(row.id, (newMap.get(row.id) || 0) + line.qty);
-  });
+  count(oldLines, -1);
+  count(newLines, 1);
   const moves = [];
-  for (const pid of new Set([...oldMap.keys(), ...newMap.keys()])) {
-    const delta = (newMap.get(pid) || 0) - (oldMap.get(pid) || 0);
-    if (!delta) continue;
-    const row = rows.find((r) => r.id === pid);
-    if (!row || !productTracksInventory(row) || isServiceProduct(row)) continue;
-    const have = num(row.stock);
-    // Packs opened for a job leave part packs, so keep the sum clean.
+  // Packs opened for a job leave part packs, so keep the sum clean.
+  const left = (have, delta, name) => {
     const next = Number((have - delta).toFixed(4));
     if (delta > 0 && next < -0.0001 && !policy.allowNeg && !opts.allowShortage) {
-      throw new Error(`Insufficient stock for ${row.name || 'item'}: available ${have}, required ${delta}`);
+      throw Object.assign(new Error(`Insufficient stock for ${name || 'item'}: available ${have}, required ${delta}`), { statusCode: 400 });
     }
-    moves.push({ pid, row, next });
+    return policy.allowNeg ? next : Math.max(0, next);
+  };
+  for (const { row, qty, choices } of needs.values()) {
+    if (!productTracksInventory(row) || isServiceProduct(row)) continue;
+    const change = {};
+    if (qty) change.stock = left(num(row.stock), qty, row.name);
+    // Only the choices that count stock hold a quantity.
+    const counted = new Set(mapProduct(row).variations.map((v) => String(v.id)));
+    if ([...choices].some(([choiceId, delta]) => delta && counted.has(choiceId))) {
+      change.variations = asArray(row.variations).map((v) => {
+        const delta = counted.has(String(v.id)) ? choices.get(String(v.id)) : 0;
+        return delta ? { ...v, stock: left(num(v.stock), delta, [row.name, v.name].filter(Boolean).join(' ')) } : v;
+      });
+    }
+    if (Object.keys(change).length) moves.push({ row, change });
   }
   // Every item is checked before the first one moves, so a refused sale takes nothing.
-  for (const { pid, row, next } of moves) {
-    const stored = policy.allowNeg ? next : Math.max(0, next);
-    const { error } = await supabase.from('products').update({ stock: stored }).eq('id', pid);
+  for (const { row, change } of moves) {
+    const { error } = await supabase.from('products').update(change).eq('id', row.id);
     if (error) throw error;
-    row.stock = stored;
   }
+}
 
-  const varDelta = new Map();
-  collectLineQtys(oldLines).forEach((line) => {
-    if (!line.variationId) return;
-    const key = `${line.id}::${line.variationId}`;
-    varDelta.set(key, (varDelta.get(key) || 0) - line.qty);
-  });
-  collectLineQtys(newLines).forEach((line) => {
-    if (!line.variationId) return;
-    const key = `${line.id}::${line.variationId}`;
-    varDelta.set(key, (varDelta.get(key) || 0) + line.qty);
-  });
-  for (const [key, delta] of varDelta.entries()) {
-    if (!delta) continue;
-    const [pid, variationId] = key.split('::');
-    const row = rows.find((r) => r.id === pid);
-    if (!row) continue;
-    const variations = Array.isArray(row.variations) ? row.variations.map((v) => ({ ...v })) : [];
-    const idx = variations.findIndex((v) => String(v.id) === String(variationId));
-    if (idx < 0) continue;
-    const have = num(variations[idx].stock);
-    variations[idx].stock = Math.max(0, have - delta);
-    await supabase.from('products').update({ variations }).eq('id', pid);
-  }
+/** The unfinished order or purchase that still needs this product, or ''. */
+async function openUseOfProduct(productId) {
+  const holds = (line) => String(line.productId || line.product_id || '') === productId
+    || asArray(line.costing?.materials).some((material) => String(material.productId || '') === productId);
+  const orders = await readAll('orders', 'id,order_id,status,doc_type,remarks,products');
+  const order = orders.find((row) => !isQuotation(row) && !isPosOrder(row) && !isDeliveredStatus(row.status)
+    && !isCancelledStatus(row.status) && asArray(row.products).some(holds));
+  if (order) return `order ${order.order_id || order.id}`;
+  const purchases = await readAll('purchases', 'id,purchase_no,status,items');
+  const purchase = purchases.find((row) => !isReceivedPurchaseStatus(row.status) && !/cancel|revers/i.test(String(row.status || ''))
+    && asArray(row.items).some(holds));
+  return purchase ? `purchase ${purchase.purchase_no || purchase.id}` : '';
+}
+
+/** What a product update did not send stays as it was saved. */
+function withSavedProduct(body, existing) {
+  const saved = mapProduct(existing);
+  if (body.basePrice != null && body.rate == null) delete saved.rate;
+  if (body.status != null && body.active == null) delete saved.active;
+  if (existing.show_on_website != null) saved.showOnWebsite = existing.show_on_website;
+  if (body.images != null) ['images', 'image', 'photo'].forEach((key) => delete saved[key]);
+  return { ...saved, ...body };
 }
 
 async function persistOrderStock(row, { isPos = false, oldLines = [], deduct = false } = {}) {
@@ -1966,6 +1981,9 @@ function customerWithPhone(customers, phone) {
   return key.length < 7 ? null : customers.find((row) => phoneDigits(row.phone) === key) || null;
 }
 
+/** A payment note without the staff names and reasons kept for the office. */
+const noteForCustomer = (note) => String(note || '').replace(/Cancelled \d{4}-.*$/s, 'Cancelled').replace(/ · by [^·]*/g, '').trim();
+
 async function customerHasHistory(customer) {
   if (customer.id === 'cust_walkin' || Math.abs(num(customer.credit_balance)) > 0.009) return true;
   const phone = phoneDigits(customer.phone);
@@ -2363,12 +2381,10 @@ async function dispatch(req, res) {
           dbSelectSafe('payments', LEAN_PAYMENT_COLS),
         ]);
         const led = computeCustomerLedger(me, orders || [], invoices || [], payments || []);
-        const relatedOrders = (orders || []).filter((o) =>
-          String(o.doc_type || 'Order').toLowerCase() !== 'quotation'
-          && (String(o.customer_id) === String(me.id) || (me.phone && String(o.customer_phone || '').replace(/\D/g, '').slice(-10) === String(me.phone).replace(/\D/g, '').slice(-10)))
-        );
-        const relatedInvoices = (invoices || []).filter((inv) => String(inv.customer_id) === String(me.id));
-        const relatedPayments = (payments || []).filter((p) => String(p.customer_id) === String(me.id));
+        const theirs = (row) => belongsToCustomer(row, me);
+        const relatedOrders = (orders || []).filter((o) => !isQuotation(o) && theirs(o));
+        const relatedInvoices = (invoices || []).filter(theirs);
+        const relatedPayments = (payments || []).filter(theirs);
         return send(res, {
           ok: true,
           customer: {
@@ -2377,9 +2393,13 @@ async function dispatch(req, res) {
             outstanding: led.outstanding,
             creditBalance: led.creditBalance,
           },
-          ledger: led,
+          ledger: {
+            ...led,
+            statement: led.statement.map((line) => ({ ...line, particular: noteForCustomer(line.particular), notes: noteForCustomer(line.notes) })),
+          },
           orders: relatedOrders.map((o) => {
-            const api = mapOrder(o);
+            const { remarks, soldBy, assignedDesigner, ...api } = mapOrder(o);
+            api.statusHistory = asArray(api.statusHistory).map(({ status, at }) => ({ status, at }));
             api.products = withoutCosting(api.products);
             const keys = [o.order_id, o.id].filter(Boolean).map(String);
             const inv = (relatedInvoices || []).find((row) => {
@@ -2389,11 +2409,10 @@ async function dispatch(req, res) {
             api.hasInvoice = !!inv;
             api.invoiceId = inv ? (inv.id || '') : '';
             api.invoiceNumber = inv ? (inv.invoice_no || '') : '';
-            api.invoiceRequired = !inv && !isDeliveredStatus(api.status) && !isCancelledStatus(api.status);
             return api;
           }),
           invoices: relatedInvoices.map(mapInvoice),
-          payments: relatedPayments.map(mapPayment),
+          payments: relatedPayments.map(mapPayment).map((p) => ({ ...p, notes: noteForCustomer(p.notes) })),
           portalUrl: `/portal?c=${encodeURIComponent(me.id)}`,
         });
       }
@@ -2477,10 +2496,9 @@ async function dispatch(req, res) {
         const api = mapEmployee(row);
         const status = String(api.status || 'Active');
         let expired = false;
-        if (api.validUntil) {
-          const t = new Date(api.validUntil).getTime();
-          if (!Number.isNaN(t)) expired = t < Date.now();
-        }
+        // The card is good through its last day, Pakistan time.
+        const lastDay = String(api.validUntil || '').slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) expired = lastDay < today();
         const active = status.toLowerCase() === 'active' && !expired;
         return send(res, {
           verified: true,
@@ -2719,9 +2737,12 @@ async function dispatch(req, res) {
         return send(res, settings);
       }
       if (method === 'PUT' || method === 'POST') {
-        // The settings page sends back everything it read; purchase prices change only on the product form,
-        // lessons only in the AI Agent, and paper rates only in the Cost Calculator.
-        const { [COSTS_KEY]: ignored, [LESSONS_KEY]: taught, [RATES_KEY]: paperRates, ...rest } = body;
+        const staff = sanitizeUser(user);
+        const mayChange = (key) => isAdminRole(user) || key === 'posCartLayout'
+          || (SETTINGS_BY_MODULE[key] || []).some((module) => canUse(staff, module));
+        const sent = Object.entries(body).filter(([key]) => !OWN_SCREEN_KEYS.includes(key));
+        const rest = Object.fromEntries(sent.filter(([key]) => mayChange(key)));
+        if (sent.length && !Object.keys(rest).length) return sendError(res, 'Only an administrator can change these settings.', 403);
         const { [LESSONS_KEY]: lessons, ...settings } = await saveSettingsObject(rest);
         return send(res, settings);
       }
@@ -2984,8 +3005,7 @@ async function dispatch(req, res) {
         // full-table reads just to compute each customer's running ledger.
         // The result is identical for every authenticated user, so a short
         // shared cache collapses repeated bursts of this four-way fan-out
-        // into one. See memoCache.js for why a short TTL, not write-site
-        // invalidation, is used here.
+        // into one. Any write to one of the four tables drops it (db.js).
         const result = await cachedRead('customers:list', async () => {
           const [data, orders, invoices, payments] = await Promise.all([
             dbSelectSafe('customers', CUSTOMER_COLS, newestFirst)
@@ -3042,36 +3062,35 @@ async function dispatch(req, res) {
             customer_id: cid,
             note: String(body.note || body.text || '').trim(),
             created_at: new Date().toISOString(),
-            created_by: body.createdBy || 'staff',
+            created_by: userLabel(user),
           };
           if (!row.note) return sendError(res, 'Note text required', 400);
-          await supabase.from('crm_notes').insert(row);
+          if (!await loadCustomer(cid)) return sendError(res, 'Customer not found', 404);
+          const { error } = await supabase.from('crm_notes').insert(row);
+          if (error) throw error;
           return send(res, { id: row.id, customerId: cid, note: row.note, createdAt: row.created_at, createdBy: row.created_by });
         }
         if (parts[3] && method === 'DELETE') {
-          await supabase.from('crm_notes').delete().eq('id', parts[3]).eq('customer_id', cid);
+          const { error } = await supabase.from('crm_notes').delete().eq('id', parts[3]).eq('customer_id', cid);
+          if (error) throw error;
           return send(res, { success: true });
         }
       }
+      const saveCrm = async (updates) => {
+        const { data, error } = await supabase.from('customers').update(updates).eq('id', cid).select('*').maybeSingle();
+        if (error) throw error;
+        return data ? send(res, mapCustomer(data)) : sendError(res, 'Customer not found', 404);
+      };
       if (parts[2] === 'crm' && (method === 'PUT' || method === 'POST')) {
         const enable = !(body.inCrm === false);
-        const updates = {
+        return saveCrm({
           in_crm: enable,
           stage: enable ? (body.stage || 'lead') : '',
           stage_updated_at: enable ? new Date().toISOString() : '',
-        };
-        await supabase.from('customers').update(updates).eq('id', cid);
-        const { data } = await supabase.from('customers').select('*').eq('id', cid).maybeSingle();
-        return send(res, mapCustomer(data));
+        });
       }
       if (parts[2] === 'stage' && (method === 'PUT' || method === 'POST')) {
-        await supabase.from('customers').update({
-          stage: body.stage || 'lead',
-          stage_updated_at: new Date().toISOString(),
-          in_crm: true,
-        }).eq('id', cid);
-        const { data } = await supabase.from('customers').select('*').eq('id', cid).maybeSingle();
-        return send(res, mapCustomer(data));
+        return saveCrm({ stage: body.stage || 'lead', stage_updated_at: new Date().toISOString(), in_crm: true });
       }
       if (parts[2] === 'block' && method === 'POST') {
         const { data: prev } = await supabase.from('customers').select('*').eq('id', cid).maybeSingle();
@@ -3079,23 +3098,25 @@ async function dispatch(req, res) {
         if (String(prev.id) === 'cust_walkin') return sendError(res, 'Walk-in customer cannot be blocked', 400);
         const reason = String(body.blockReason || body.reason || '').trim();
         if (!reason) return sendError(res, 'Block reason is required', 400);
-        await supabase.from('customers').update({
+        const { error } = await supabase.from('customers').update({
           blocked: true,
           block_reason: reason,
           blocked_at: new Date().toISOString(),
           blocked_by: userLabel(user),
         }).eq('id', cid);
+        if (error) throw error;
         const { data } = await supabase.from('customers').select('*').eq('id', cid).maybeSingle();
         return send(res, mapCustomer(data));
       }
       if (parts[2] === 'unblock' && method === 'POST') {
         if (!isAdminRole(user)) return sendError(res, 'Only Admin with Settings access can unblock customers', 403);
-        await supabase.from('customers').update({
+        const { error } = await supabase.from('customers').update({
           blocked: false,
           block_reason: '',
           blocked_at: '',
           blocked_by: '',
         }).eq('id', cid);
+        if (error) throw error;
         const { data } = await supabase.from('customers').select('*').eq('id', cid).maybeSingle();
         return send(res, mapCustomer(data));
       }
@@ -3195,17 +3216,10 @@ async function dispatch(req, res) {
           dbSelectSafe('invoices', '*'),
           dbSelectSafe('payments', LEAN_PAYMENT_COLS),
         ]);
-        const phone = String(customer.phone || '');
-        const relatedOrders = (orders || []).filter((o) =>
-          String(o.doc_type || 'Order').toLowerCase() !== 'quotation'
-          && (String(o.customer_id) === String(cid) || (phone && String(o.customer_phone) === phone))
-        );
-        const relatedInvoices = (invoices || []).filter((inv) =>
-          String(inv.customer_id) === String(cid) || (phone && String(inv.customer_phone) === phone)
-        );
-        const relatedPayments = (payments || []).filter((p) =>
-          String(p.customer_id) === String(cid) || (phone && String(p.party_phone || p.customer_phone) === phone)
-        );
+        const theirs = (row) => belongsToCustomer(row, customer);
+        const relatedOrders = (orders || []).filter((o) => !isQuotation(o) && theirs(o));
+        const relatedInvoices = (invoices || []).filter(theirs);
+        const relatedPayments = (payments || []).filter(theirs);
         const led = computeCustomerLedger(customer, orders || [], invoices || [], payments || []);
         return send(res, {
           customer: attachCustomerLedger(customer, orders || [], invoices || [], payments || []),
@@ -3228,6 +3242,12 @@ async function dispatch(req, res) {
       if (method === 'PUT') {
         const { data: prev } = await supabase.from('customers').select('*').eq('id', cid).maybeSingle();
         if (!prev) return sendError(res, 'Customer not found', 404);
+        // Bills are also found by phone, so two customers with one number would both show the same balance.
+        if (normPhone(body.phone) && normPhone(body.phone) !== normPhone(prev.phone)) {
+          const others = (await readAll('customers', 'id,name,phone')).filter((row) => String(row.id) !== String(cid));
+          const same = findDuplicateContact(others, { phone: body.phone });
+          if (same) return sendError(res, `This number is already saved for ${same.row.name || 'another customer'}.`, 409);
+        }
         const updates = {
           name: body.name,
           phone: body.phone,
@@ -3268,7 +3288,8 @@ async function dispatch(req, res) {
         if (await customerHasHistory(customer)) {
           return sendError(res, 'This customer has orders, invoices or payments, so the record must stay. Block the customer instead.', 409);
         }
-        await supabase.from('customers').delete().eq('id', cid);
+        const { error } = await supabase.from('customers').delete().eq('id', cid);
+        if (error) throw error;
         return send(res, { success: true });
       }
     }
@@ -3305,6 +3326,25 @@ async function dispatch(req, res) {
     }
 
     if (path === '/employees' || path.startsWith('/employees/')) {
+      if (!canUse(sanitizeUser(user), 'hr')) {
+        if (method !== 'GET') return sendError(res, 'You do not have access to HR.', 403);
+        // Other screens only need to know who works here, such as to give someone a task.
+        const rows = (await readAll('employees')).map(mapEmployee)
+          .map(({ id: empId, name, role, designation, department, status }) => ({ id: empId, name, role, designation, department, status }));
+        if (path === '/employees') return send(res, rows);
+        const one = rows.find((row) => String(row.id) === decodeURIComponent(path.split('/')[2]));
+        return one ? send(res, one) : sendError(res, 'Not found', 404);
+      }
+      const empId = decodeURIComponent(path.split('/')[2] || '');
+      if (empId && ['PUT', 'DELETE'].includes(method)) {
+        const { data: login, error } = await supabase.from('users').select('id,username,status').eq('employee_id', empId);
+        if (error) throw error;
+        const active = (login || []).find(isActiveUser);
+        const leaving = method === 'DELETE' || /inactive|resign|terminat|left/i.test(String(body.status || ''));
+        if (active && leaving) {
+          return sendError(res, `This employee can still sign in as "${active.username}". Turn that login off first in Settings, Users.`, 409);
+        }
+      }
       const done = await handleCollection('employees', '/employees', mapEmployee, (b, rid) => {
         const packed = withCustomerPhoto({ notes: b.notes || '' }, b.photo != null ? b.photo : (b.image || ''));
         return {
@@ -3402,7 +3442,8 @@ async function dispatch(req, res) {
         const locked = preserveProductStock({ ...existing, variations }, existing, {
           allowManualStock: await allowManualInventoryStock(),
         }).variations;
-        await supabase.from('products').update({ variations: locked }).eq('id', rid);
+        const { error } = await supabase.from('products').update({ variations: locked }).eq('id', rid);
+        if (error) throw error;
         const { data } = await supabase.from('products').select('*').eq('id', rid).maybeSingle();
         await syncWebsiteCatalogFlags(data ? [data] : [existing]);
         return send(res, mapProduct(data || { ...existing, variations: locked }));
@@ -3415,16 +3456,19 @@ async function dispatch(req, res) {
       if (method === 'PUT' || method === 'PATCH') {
         const { data: existing } = await supabase.from('products').select('*').eq('id', rid).maybeSingle();
         if (!existing) return sendError(res, 'Not found', 404);
-        const variations = variationRowsFromBody(body, asArray(existing.variations));
-        const row = preserveProductStock({ ...productFromBody(body, rid), variations }, existing, {
-          allowManualStock: await allowManualInventoryStock(),
-        });
+        const savedRows = asArray(existing.variations);
+        const sendsChoices = body.optionGroups != null || body.variations != null;
+        const row = preserveProductStock({
+          ...productFromBody(withSavedProduct(body, existing), rid),
+          variations: sendsChoices ? variationRowsFromBody(body, savedRows) : savedRows,
+        }, existing, { allowManualStock: await allowManualInventoryStock() });
         delete row.id;
+        const sendsPhotos = ['images', 'gallery', 'image', 'photo'].some((key) => body[key] != null);
         if (body.replaceMedia === true) {
           if (Object.hasOwn(existing, 'image')) row.image = '';
           if (Object.hasOwn(existing, 'photo')) row.photo = '';
         }
-        if (body.replaceMedia === false) {
+        if (body.replaceMedia === false || !sendsPhotos) {
           delete row.images;
           await dbWrite('products', row, { mode: 'update', id: rid });
         } else {
@@ -3436,7 +3480,10 @@ async function dispatch(req, res) {
         return send(res, await withCosts(mapProduct(data || row)));
       }
       if (method === 'DELETE') {
-        await supabase.from('products').delete().eq('id', rid);
+        const use = await openUseOfProduct(rid);
+        if (use) return sendError(res, `This product is on ${use}, which is not finished yet. Finish or cancel it first.`, 409);
+        const { error } = await supabase.from('products').delete().eq('id', rid);
+        if (error) throw error;
         return send(res, { success: true });
       }
       return sendError(res, `Not found: ${path}`, 404);

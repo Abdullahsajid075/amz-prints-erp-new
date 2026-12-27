@@ -448,7 +448,7 @@ const Customers = () => {
         </CardContent></Card>
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#10B981' }}><TrendingUp className="h-5 w-5 text-white" /></div>
-          <div><p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold">Active</p><p className="text-lg font-bold text-emerald-700">{customers.length}</p></div>
+          <div><p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold">Active</p><p className="text-lg font-bold text-emerald-700">{customers.length - blockedCount}</p></div>
         </CardContent></Card>
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: '#8B5CF6' }}><BookOpen className="h-5 w-5 text-white" /></div>

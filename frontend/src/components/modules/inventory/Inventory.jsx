@@ -9,12 +9,9 @@ import { clearGasCache } from '@/services/gasClient';
 import { Warehouse, Search, Package, Settings, Save } from 'lucide-react';
 import { mergeInventorySettings } from '@/utils/moduleSettings';
 import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
+import { isOpenBookingOrder } from '@/utils/purchaseNeeds';
 import useInventoryMode from '@/hooks/useInventoryMode';
 import { toast } from 'sonner';
-
-const OPEN_ORDER_STATUSES = new Set([
-  'pending', 'confirmed', 'in production', 'in-progress', 'processing', 'open', 'draft',
-]);
 
 const stockBadge = (stock, upcoming, lowAt) => {
   const s = Number(stock) || 0;
@@ -86,15 +83,12 @@ const Inventory = () => {
   const reservedByProduct = useMemo(() => {
     const map = {};
     orders.forEach((order) => {
-      const st = String(order.status || '').toLowerCase();
-      if (!OPEN_ORDER_STATUSES.has(st)) return;
+      if (!isOpenBookingOrder(order)) return;
       (order.products || order.items || order.lineItems || []).forEach((item) => {
         if (isServiceItem(item) || !tracksInventory(item)) return;
         const qty = Number(item.quantity) || 0;
-        [item.productId, item.id, item.name].forEach((key) => {
-          if (!key) return;
-          map[key] = (map[key] || 0) + qty;
-        });
+        const key = item.productId || item.name;
+        if (key) map[key] = (map[key] || 0) + qty;
       });
     });
     return map;
@@ -106,8 +100,8 @@ const Inventory = () => {
       .map((p) => {
         const stock = Number(p.stock) || 0;
         const lowAt = Number(p.lowStockAlert ?? p.reorderLevel ?? lowDefault) || lowDefault;
-        const upcoming = upcomingByProduct[p.id] || upcomingByProduct[p.name] || 0;
-        const reserved = reservedByProduct[p.id] || 0;
+        const upcoming = (upcomingByProduct[p.id] || 0) + (upcomingByProduct[p.name] || 0);
+        const reserved = (reservedByProduct[p.id] || 0) + (reservedByProduct[p.name] || 0);
         const badge = stockBadge(stock, upcoming, lowAt);
         return { ...p, stock, reserved, upcoming, lowAt, badge };
       })
@@ -118,19 +112,24 @@ const Inventory = () => {
       });
   }, [products, upcomingByProduct, reservedByProduct, search, lowDefault]);
 
+  const draftOf = (key, stock) => (draftStock[key] != null ? draftStock[key] : stock);
+  const setDraft = (key, value) => setDraftStock((prev) => ({ ...prev, [key]: value }));
+
   const saveStock = async (product) => {
-    const next = Math.max(0, Number(draftStock[product.id] != null ? draftStock[product.id] : product.stock) || 0);
+    const quantity = (key, stock) => Math.max(0, Number(draftOf(key, stock)) || 0);
+    // Only the quantity is sent, so a price changed meanwhile stays. With choices, the total is their sum.
+    const body = product.variations?.length
+      ? { optionGroups: product.optionGroups.map((group) => (group.stock
+        ? { ...group, choices: group.choices.map((choice) => ({ ...choice, stock: quantity(`${product.id}::${choice.id}`, choice.stock) })) }
+        : group)) }
+      : { stock: quantity(product.id, product.stock) };
     setSavingId(product.id);
     try {
-      await productsAPI.update(product.id, { ...product, stock: next });
+      const { data: saved } = await productsAPI.update(product.id, body);
       clearGasCache();
-      toast.success(`${product.name}: on-hand set to ${next}`);
-      setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, stock: next } : p)));
-      setDraftStock((prev) => {
-        const copy = { ...prev };
-        delete copy[product.id];
-        return copy;
-      });
+      toast.success(`${product.name}: on-hand set to ${Number(saved.stock)}`);
+      setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, ...saved } : p)));
+      setDraftStock((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== product.id && !key.startsWith(`${product.id}::`))));
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Could not update stock');
     } finally {
@@ -243,16 +242,20 @@ const Inventory = () => {
                         <p className="text-xs text-gray-500">{[p.sku, p.category].filter(Boolean).join(' · ')}</p>
                       </td>
                       <td className="py-3 px-3 text-right font-bold">
-                        {allowManualStock ? (
-                          <div className="inline-flex items-center justify-end gap-1">
+                        <div className="inline-flex items-center justify-end gap-1">
+                          {allowManualStock && !p.variations?.length ? (
                             <Input
                               type="number"
                               min="0"
+                              step="any"
+                              aria-label={`${p.name} on-hand`}
                               className="h-8 w-20 text-right"
-                              value={draftStock[p.id] != null ? draftStock[p.id] : p.stock}
-                              onChange={(e) => setDraftStock((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                              value={draftOf(p.id, p.stock)}
+                              onChange={(e) => setDraft(p.id, e.target.value)}
                               data-testid={`inventory-stock-input-${p.id}`}
                             />
+                          ) : Number(p.stock.toFixed(2))}
+                          {allowManualStock && (
                             <Button
                               type="button"
                               size="sm"
@@ -260,13 +263,29 @@ const Inventory = () => {
                               style={{ backgroundColor: '#c84208' }}
                               disabled={savingId === p.id}
                               onClick={() => saveStock(p)}
+                              aria-label={`Save ${p.name} on-hand`}
+                              data-testid={`inventory-save-${p.id}`}
                             >
                               <Save className="h-3.5 w-3.5" />
                             </Button>
+                          )}
+                        </div>
+                        {(p.variations || []).map((choice) => (
+                          <div key={choice.id} className="mt-1 flex items-center justify-end gap-2 text-xs font-normal text-gray-600" data-testid={`inventory-choice-${choice.id}`}>
+                            <span>{choice.name}</span>
+                            {allowManualStock ? (
+                              <Input
+                                type="number"
+                                min="0"
+                                step="any"
+                                aria-label={`${p.name} ${choice.name} on-hand`}
+                                className="h-7 w-20 text-right"
+                                value={draftOf(`${p.id}::${choice.id}`, choice.stock)}
+                                onChange={(e) => setDraft(`${p.id}::${choice.id}`, e.target.value)}
+                              />
+                            ) : <b className="tabular-nums">{Number(Number(choice.stock || 0).toFixed(2))}</b>}
                           </div>
-                        ) : (
-                          Number(p.stock.toFixed(2))
-                        )}
+                        ))}
                         {materials[p.id]?.sheetsPerPack > 1 && (
                           <p className="text-xs font-normal text-gray-600" data-testid={`inventory-sheets-${p.id}`}>
                             {Math.floor(p.stock * materials[p.id].sheetsPerPack + 1e-4)} sheets

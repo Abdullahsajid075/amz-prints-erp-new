@@ -251,7 +251,7 @@ const Employees = () => {
       load();
     } catch (err) {
       console.error(err);
-      toast.error('Failed to delete');
+      toast.error(err.response?.data?.message || 'Failed to delete');
     }
   };
 

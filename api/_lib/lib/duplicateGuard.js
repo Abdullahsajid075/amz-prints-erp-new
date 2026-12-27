@@ -8,8 +8,9 @@ function normName(v) {
   return String(v || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
 }
 
+/** The last ten digits, so 0300 1234567 and +92 300 1234567 are one number, as in the ledger. */
 function normPhone(v) {
-  return String(v || '').replace(/\D/g, '');
+  return String(v || '').replace(/\D/g, '').slice(-10);
 }
 
 /**
