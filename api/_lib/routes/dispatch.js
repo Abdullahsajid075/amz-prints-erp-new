@@ -105,6 +105,9 @@ const {
   saveInvoiceMoney,
   settleInvoice,
   settleOrder,
+  allocatePaidToOrders,
+  creditCancelledInvoice,
+  creditCancelledOrder,
   syncLinkedOrderBalances,
   updateLinkedInvoice,
 } = require('../lib/orderPayments');
@@ -784,6 +787,41 @@ async function moveOrderStock(before, after) {
   return () => syncProductStock(needed, taken, { allowShortage: true });
 }
 
+const fromOrder = (line) => !!String(line.sourceOrderId || line.source_order_id || line.orderId || line.order_id || '').trim();
+/** Items sold on the invoice itself leave stock with it. Order items leave stock when the order is delivered. */
+const invoiceStockLines = (items) => asArray(items).filter((line) => line.stockOut && !fromOrder(line));
+
+/**
+ * Marks which items of an invoice take stock. Items saved before this rule stay
+ * unmarked, so changing an old invoice never moves stock it did not take.
+ */
+function markInvoiceStock(items, before = null, orderIds = []) {
+  const lines = asArray(items);
+  const sameProduct = (a, b) => String(a.productId || '') === String(b.productId || '')
+    && String(a.variationId || '') === String(b.variationId || '')
+    && (!!a.productId || String(a.name || '').trim().toLowerCase() === String(b.name || '').trim().toLowerCase());
+  const left = asArray(before?.items).filter((line) => !fromOrder(line));
+  // Without any marked order line it is not known which items came from the order.
+  const unclear = !before && orderIds.length > 0 && !lines.some(fromOrder);
+  return lines.map((line) => {
+    const { stockOut, ...rest } = line;
+    if (unclear || fromOrder(line)) return rest;
+    const same = left.filter((saved) => sameProduct(saved, line));
+    const saved = same.find((item) => num(item.quantity) === num(line.quantity)) || same[0];
+    if (saved) left.splice(left.indexOf(saved), 1);
+    return !saved || saved.stockOut ? { ...rest, stockOut: true } : rest;
+  });
+}
+
+/** Moves stock for the items sold on an invoice itself. Returns a function that puts it back. */
+async function moveInvoiceStock(before, after) {
+  const taken = invoiceStockLines(before);
+  const needed = invoiceStockLines(after);
+  if (!taken.length && !needed.length) return async () => {};
+  await syncProductStock(taken, needed, { allowShortage: !needed.length });
+  return () => syncProductStock(needed, taken, { allowShortage: true });
+}
+
 const loadStockCatalog = async () => (await dbSelectSafe('products', 'id,name,stock,product_type,category,track_inventory,variations')) || [];
 
 async function loadOrderStockShortages(order) {
@@ -1456,20 +1494,54 @@ function splitInvoiceOrderItems(invoice, order) {
 
 async function syncInvoiceAfterOrderCancelled(order) {
   const holder = await findInvoiceHoldingOrder(order);
-  if (!holder) return { action: 'none', message: '' };
+  if (!holder) return { action: 'none', message: '', onInvoice: 0, credited: 0 };
   const orderIds = remainingOrderIds(holder, order);
-  if (!orderIds.length) {
-    await updateLinkedInvoice(holder, { status: 'Cancelled' });
-    return { action: 'cancelled-invoice', invoiceNo: holder.invoice_no, message: 'Invoice ' + holder.invoice_no + ' was cancelled.' };
+  if (!orderIds.length && !invoiceStockLines(holder.items).length) {
+    const cancelled = await updateLinkedInvoice(holder, { status: 'Cancelled' });
+    let credited;
+    try {
+      credited = await creditCancelledInvoice(cancelled, order);
+    } catch (err) {
+      await updateLinkedInvoice(cancelled, { status: holder.status });
+      throw err;
+    }
+    return { action: 'cancelled-invoice', invoiceNo: holder.invoice_no, onInvoice: credited, credited, message: 'Invoice ' + holder.invoice_no + ' was cancelled.' };
   }
+  const linked = [...new Map((await Promise.all(collectOrderIds({}, holder).map(loadOrderByRef))).filter(Boolean)
+    .map((item) => [String(item.id), item])).values()];
+  const onInvoice = allocatePaidToOrders(holder, linked)[linked.findIndex((item) => String(item.id) === String(order.id))] || 0;
 
-  const invoice = await updateLinkedInvoice(holder, {
+  const shorter = await updateLinkedInvoice(holder, {
     ...repriceInvoice(holder, splitInvoiceOrderItems(holder, order)),
     order_ids: orderIds,
-    order_id: orderIds[0],
+    order_id: orderIds[0] || '',
   });
+  // Money above the smaller bill goes to the customer's credit; the rest still pays the other items.
+  const invoice = await settleInvoice(shorter);
   await syncLinkedOrderBalances(invoice, holder);
-  return { action: 'removed-from-invoice', invoiceNo: holder.invoice_no, message: 'Cancelled order items were removed from invoice ' + holder.invoice_no + '.' };
+  return {
+    action: 'removed-from-invoice',
+    invoiceNo: holder.invoice_no,
+    onInvoice,
+    credited: Math.max(0, num(shorter.paid) - num(invoice.paid)),
+    message: 'Cancelled order items were removed from invoice ' + holder.invoice_no + '.',
+  };
+}
+
+/** Puts what the customer paid on a cancelled order into their credit, and says so. */
+async function settleCancelledOrder(order, invoiceSync) {
+  const paid = num(order.advance_payment);
+  const saved = await creditCancelledOrder(order, invoiceSync.onInvoice);
+  const credited = Number((num(invoiceSync.credited) + saved.credited).toFixed(2));
+  const notes = [invoiceSync.message];
+  if (credited > 0.009) {
+    notes.push(`Rs ${credited} that the customer paid is now in their credit. Use it on the next order, or give it back in Payments, under Customers with credit.`);
+  } else if (invoiceSync.onInvoice > 0.009) {
+    notes.push('What was paid stays on that invoice for the other items.');
+  } else if (paid > 0.009 && (!order.customer_id || order.customer_id === 'cust_walkin')) {
+    notes.push(`Rs ${paid} was paid on this walk-in sale. If you gave it back, add it as Money Out in Payments.`);
+  }
+  return { order: saved.order, invoiceSync: { ...invoiceSync, credited, message: notes.filter(Boolean).join(' ') } };
 }
 
 /** What a cancelled order owes once it is opened again. Money that stayed on another bill is not counted twice. */
@@ -1482,6 +1554,13 @@ async function moneyWhenReopened(order, total) {
     .reduce((sum, entry) => sum + num(entry.applied != null ? entry.applied : entry.amount), 0);
   const paid = Math.max(0, num(order.advance_payment) - usedElsewhere);
   return { advance_payment: paid, balance_amount: Math.max(0, num(total) - paid) };
+}
+
+/** An order was opened again: its payment comes back from the customer's credit, as far as that is unspent. */
+async function bringBackPayment(orderId) {
+  const { data, error } = await supabase.from('orders').select('*').eq('id', orderId).single();
+  if (error) throw error;
+  return settleOrder(data);
 }
 
 /**
@@ -4066,6 +4145,11 @@ async function dispatch(req, res) {
         const { error: statusError } = await supabase.from('orders').update(orderPatch).eq('id', existing.id);
         if (statusError) throw statusError;
         undoJobs = null;
+        if (invoiceSync && !isQuotation(existing)) {
+          const { data: closed, error: closedError } = await supabase.from('orders').select('*').eq('id', existing.id).single();
+          if (closedError) throw closedError;
+          ({ invoiceSync } = await settleCancelledOrder(closed, invoiceSync));
+        } else if (reopened.advance_payment != null) await bringBackPayment(existing.id);
         const jobNotice = [await jobs.finish(), approvalNotice(existing.status, jobRow)].filter(Boolean).join(' ');
         const { data } = await supabase.from('orders').select('*').eq('id', existing.id).maybeSingle();
         await emailStageChange({ ...existing, status }, existing.status);
@@ -4235,12 +4319,14 @@ async function dispatch(req, res) {
           }
           if (nowCancelled && !wasCancelled) {
             const invoiceSync = await syncInvoiceAfterOrderCancelled(existing);
-            const { error: cancelError } = await supabase.from('orders').update(row).eq('id', existing.id);
+            const { data: closed, error: cancelError } = await supabase.from('orders').update(row)
+              .eq('id', existing.id).select('*').single();
             if (cancelError) throw cancelError;
             undoJobs = null;
+            const settled = await settleCancelledOrder(closed, invoiceSync);
             const jobNotice = await jobs.finish();
             await emailStageChange(row, existing.status);
-            return send(res, { ...mapOrder(row), invoiceSync, jobNotice, emailNotice: waitingEmail(existing.id) });
+            return send(res, { ...mapOrder(settled.order), invoiceSync: settled.invoiceSync, jobNotice, emailNotice: waitingEmail(existing.id) });
           }
         }
         const invoiceBefore = holder;
@@ -4262,7 +4348,8 @@ async function dispatch(req, res) {
         if (activeOrder && saved && num(row.total_amount) !== num(existing.total_amount) && !(await findInvoiceHoldingOrder(existing))) {
           return send(res, { ...(await withInvoiceMeta(mapOrder(await settleOrder(saved)))), jobNotice, emailNotice });
         }
-        return send(res, { ...(await withInvoiceMeta(mapOrder(row))), jobNotice, emailNotice });
+        const current = wasCancelled && !nowCancelled && !quotation ? await bringBackPayment(existing.id) : row;
+        return send(res, { ...(await withInvoiceMeta(mapOrder(current))), jobNotice, emailNotice });
       }
       if (method === 'DELETE') {
         if ((await loadOrderReceipts(existing)).some((row) => row.category === ORDER_ADVANCE)) {
@@ -4368,7 +4455,7 @@ async function dispatch(req, res) {
           customer_phone: body.customerPhone || '',
           customer_email: body.customerEmail || '',
           customer_address: body.customerAddress || '',
-          items: body.items || [],
+          items: markInvoiceStock(body.items, null, orderIds),
           subtotal: num(body.subtotal),
           tax_rate: num(body.taxRate),
           tax: num(body.tax),
@@ -4386,10 +4473,15 @@ async function dispatch(req, res) {
         const undoOrders = await saveOrdersAfterInvoiceEdit(ordersAfterInvoiceEdit(
           [...new Map(billed.map((order) => [String(order.id), order])).values()], row.items, orderLinesForInvoice, () => true,
         ));
-        const { error: insertError } = await supabase.from('invoices').insert(row);
-        if (insertError) {
+        let undoStock = async () => {};
+        try {
+          undoStock = await moveInvoiceStock([], row.items);
+          const { error: insertError } = await supabase.from('invoices').insert(row);
+          if (insertError) throw insertError;
+        } catch (err) {
+          await undoStock();
           await undoOrders();
-          throw insertError;
+          throw err;
         }
         let invoice = row;
         for (const ref of orderIds) {
@@ -4506,7 +4598,41 @@ async function dispatch(req, res) {
           .eq('previous_balance', invoice.previous_balance).eq('status', invoice.status).select('id').maybeSingle();
         if (deleteError) throw deleteError;
         if (!deleted) return sendError(res, 'The invoice changed. Reload and try again.', 409);
+        await moveInvoiceStock(invoice.items, []);
         return send(res, { success: true });
+      }
+      if (invAction === 'cancel' && method === 'POST') {
+        if (!isAdminRole(user)) return sendError(res, 'Only an administrator can cancel an invoice.', 403);
+        const { data: invoice, error } = await supabase.from('invoices').select('*').eq('id', iid).maybeSingle();
+        if (error) throw error;
+        if (!invoice) return sendError(res, 'Invoice not found', 404);
+        if (isCancelledStatus(invoice.status)) return sendError(res, 'This invoice is already cancelled.', 409);
+        if (collectOrderIds({}, invoice).length) {
+          return sendError(res, 'This invoice belongs to an order. Set the order to Cancelled; its invoice follows.', 409);
+        }
+        const paid = num(invoice.paid);
+        const cancelled = await updateLinkedInvoice(invoice, { status: 'Cancelled' });
+        let credited = 0;
+        let undoStock = async () => {};
+        try {
+          undoStock = await moveInvoiceStock(invoice.items, []);
+          credited = await creditCancelledInvoice(cancelled);
+        } catch (err) {
+          await undoStock();
+          await updateLinkedInvoice(cancelled, { status: invoice.status });
+          throw err;
+        }
+        const { data: saved, error: readError } = await supabase.from('invoices').select('*').eq('id', iid).single();
+        if (readError) throw readError;
+        const left = paid - credited;
+        return send(res, {
+          ...mapInvoice(saved),
+          message: [
+            'Invoice cancelled. Its items are back in stock.',
+            credited > 0.009 && `Rs ${credited} that the customer paid is now in their credit.`,
+            left > 0.009 && `Rs ${left} was paid on it. If you gave it back, add it as Money Out in Payments.`,
+          ].filter(Boolean).join(' '),
+        });
       }
       if (invAction === 'correct-paid' && method === 'POST') {
         if (!isAdminRole(user)) return sendError(res, 'Only an administrator can correct a paid amount.', 403);
@@ -4560,7 +4686,7 @@ async function dispatch(req, res) {
           customer_phone: body.customerPhone,
           customer_email: body.customerEmail,
           customer_address: body.customerAddress,
-          items: body.items,
+          items: Array.isArray(body.items) && !isCancelledStatus(before.status) ? markInvoiceStock(body.items, before) : body.items,
           subtotal: body.subtotal != null ? num(body.subtotal) : undefined,
           tax_rate: body.taxRate != null ? num(body.taxRate) : undefined,
           tax: body.tax != null ? num(body.tax) : undefined,
@@ -4584,9 +4710,12 @@ async function dispatch(req, res) {
         const oldTotals = Object.fromEntries(orderChanges.map(({ order }) => [order.id, order.total_amount]));
         const undoOrders = await saveOrdersAfterInvoiceEdit(orderChanges);
         let invoice;
+        let undoStock = async () => {};
         try {
+          if (updates.items && !isCancelledStatus(before.status)) undoStock = await moveInvoiceStock(before.items, updates.items);
           invoice = await updateLinkedInvoice(before, updates);
         } catch (err) {
+          await undoStock();
           await undoOrders();
           throw err;
         }

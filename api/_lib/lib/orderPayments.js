@@ -194,8 +194,8 @@ async function syncLinkedOrderBalances(invoice, before = null, oldTotals = {}) {
   if (!orders.length) return null;
   const due = invoiceRemaining(invoice);
   const next = allocatePaidToOrders(invoice, orders);
-  const beforeIds = before ? collectOrderIds({}, before).map(String) : [];
-  const earlier = orders.filter((order) => orderKeys(order).some((key) => beforeIds.includes(key)));
+  // Also an order that has just left the invoice had its share of the money.
+  const earlier = before ? await loadLinkedOrders(before) : [];
   const earlierShares = new Map();
   if (earlier.length) {
     const priced = earlier.map((order) => ({ ...order, total_amount: oldTotals[order.id] ?? order.total_amount }));
@@ -397,6 +397,64 @@ async function updateOrderMoney(order, paid) {
   return data;
 }
 
+const keepsCredit = (customerId) => !!customerId && customerId !== WALK_IN;
+
+/** An invoice was cancelled: what was paid on it becomes the customer's credit. Returns that amount. */
+async function creditCancelledInvoice(invoice, order = null) {
+  const paid = num(invoice.paid);
+  if (!(paid > CENT) || !keepsCredit(invoice.customer_id)) return 0;
+  const orderId = order ? order.order_id || order.id : '';
+  await saveInvoiceMoney(invoice, {
+    paid: 0,
+    // The receipts keep their order, so they are found again if it is opened again.
+    history: [
+      ...historyOf(invoice).map((entry) => (orderId && !entry.moved && !entry.orderId ? { ...entry, orderId } : entry)),
+      creditMove(-paid, 'Invoice cancelled: payment moved to customer credit'),
+    ],
+    creditDelta: paid,
+  });
+  return paid;
+}
+
+/**
+ * An order was cancelled. `onInvoice` is the part of its payment that its invoice
+ * already dealt with; the rest becomes the customer's credit.
+ */
+async function creditCancelledOrder(order, onInvoice = 0) {
+  const advance = num(order.advance_payment);
+  if (!(advance > CENT) || !keepsCredit(order.customer_id)) return { order, credited: 0 };
+  let credited = Math.max(0, advance - onInvoice);
+  if (/^pos$/i.test(String(order.doc_type || ''))) {
+    // A counter sale whose payment entry was deleted has no money to give back.
+    const received = (await loadOrderReceipts(order)).reduce((sum, row) => sum + num(row.amount), 0);
+    credited = Math.min(credited, received);
+  }
+  const saved = await updateOrderMoney(order, 0);
+  try {
+    await adjustCredit(order.customer_id, credited);
+  } catch (err) {
+    await updateOrderMoney(saved, advance);
+    throw err;
+  }
+  return { order: saved, credited: round(credited) };
+}
+
+/** What was received for an order and is not in use on another invoice. */
+async function receivedForOrder(order) {
+  const receipts = await loadOrderReceipts(order);
+  const ids = new Set(receipts.map((row) => String(row.id)));
+  receipts.push(...await loadReceiptsFromCancelledInvoice(order, ids));
+  receipts.forEach((row) => ids.add(String(row.id)));
+  const total = receipts.reduce((sum, row) => sum + num(row.amount), 0);
+  if (!ids.size) return 0;
+  const { data, error } = await supabase.from('invoices').select('*').eq('customer_id', order.customer_id);
+  if (error) throw error;
+  const used = (data || []).filter((invoice) => !isCancelledStatus(invoice.status)).flatMap(historyOf)
+    .filter((entry) => ids.has(String(entry.id)))
+    .reduce((sum, entry) => sum + num(entry.applied != null ? entry.applied : entry.amount), 0);
+  return Math.max(0, total - used);
+}
+
 /** Same rule as settleInvoice, for an order that has no invoice yet. */
 async function settleOrder(order) {
   if (isCancelledStatus(order.status) || !order.customer_id || order.customer_id === WALK_IN) return order;
@@ -408,7 +466,7 @@ async function settleOrder(order) {
     return saved;
   }
   if (paid + CENT < total) {
-    const received = (await loadOrderReceipts(order)).reduce((sum, row) => sum + num(row.amount), 0);
+    const received = await receivedForOrder(order);
     const back = Math.min(total - paid, Math.max(0, received - paid));
     const use = back > CENT ? Math.min(back, await readCredit(order.customer_id)) : 0;
     if (use > CENT) {
@@ -462,7 +520,15 @@ async function cancelPayment(paymentId, reason, user) {
   if (outflow && payment.category !== CUSTOMER_REFUND && !bills.length) throw fail('This entry is not linked to a bill. Edit or delete it instead.');
 
   const amount = num(payment.amount);
-  const invoice = outflow ? null : await findInvoiceWithPayment(payment);
+  let invoice = outflow ? null : await findInvoiceWithPayment(payment);
+  let order = null;
+  if (payment.category === ORDER_ADVANCE || (invoice && isCancelledStatus(invoice.status))) {
+    const entry = invoice && historyOf(invoice).find((item) => String(item.id) === String(payment.id));
+    order = await loadOrder(entry?.orderId || payment.ref_id);
+    // The order was opened again after its invoice was cancelled, and its payment came back to it.
+    if (invoice && isCancelledStatus(invoice.status) && order && !isCancelledStatus(order.status)
+      && num(order.advance_payment) > CENT) invoice = null;
+  }
   const stamp = `Cancelled ${today()} ${nowTime()} by ${userLabel(user)}: ${why}`;
   let apply;
 
@@ -498,8 +564,7 @@ async function cancelPayment(paymentId, reason, user) {
       });
       if (!isCancelledStatus(saved.status)) await syncLinkedOrderBalances(saved, invoice);
     };
-  } else if (payment.category === ORDER_ADVANCE) {
-    const order = await loadOrder(payment.ref_id);
+  } else if (order || payment.category === ORDER_ADVANCE) {
     apply = async () => {
       if (!order) return;
       const received = (await loadOrderReceipts(order))
@@ -753,6 +818,8 @@ module.exports = {
   saveInvoiceMoney,
   settleInvoice,
   settleOrder,
+  creditCancelledInvoice,
+  creditCancelledOrder,
   syncLinkedOrderBalances,
   updateLinkedInvoice,
 };

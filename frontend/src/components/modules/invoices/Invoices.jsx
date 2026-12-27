@@ -12,6 +12,8 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { useBrand } from '@/context/BrandContext';
+import { useAuth } from '@/context/AuthContext';
+import { isAdminUser } from '@/utils/customerHelpers';
 import { invoicesAPI } from '@/services/api';
 import { notifyOrderEvent, openBlankWhatsAppTab } from '@/services/notifications';
 import { lookupCustomerPhone, firstPhone } from '@/utils/notifyPhone';
@@ -20,7 +22,7 @@ import { formatCardCurrency, formatCurrency, formatDate, invoiceOrderIds, invoic
 import { sortBy, pinFirst } from '@/utils/sortBy';
 import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
-import { Plus, Search, Eye, Edit, FileText, Copy as CopyIcon, Wallet, Combine, Bell, Printer, Trash2 } from 'lucide-react';
+import { Plus, Search, Eye, Edit, FileText, Copy as CopyIcon, Wallet, Combine, Bell, Printer, Trash2, Ban } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import { toast } from 'sonner';
@@ -40,6 +42,8 @@ const Invoices = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const paymentTarget = searchParams.get('recordPayment');
   const { company } = useBrand();
+  const { user } = useAuth();
+  const isAdmin = isAdminUser(user);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [adminPassword, setAdminPassword] = useState('');
   const [deletingInvoice, setDeletingInvoice] = useState(false);
@@ -93,6 +97,17 @@ const Invoices = () => {
     }
   }
 
+  async function cancelInvoice(invoice) {
+    if (!window.confirm(`Cancel invoice ${invoice.invoiceNumber}? Its items go back in stock, and what the customer paid becomes their credit.`)) return;
+    try {
+      const { data } = await invoicesAPI.cancel(invoice.id);
+      toast.success(data?.message || 'Invoice cancelled', { duration: 10000 });
+      fetchInvoices();
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Could not cancel the invoice', { duration: 10000 });
+    }
+  }
+
   const invoiceMenu = (invoice, { row = false } = {}) => {
     const due = invoiceBalance(invoice) > 0;
     return (
@@ -117,6 +132,8 @@ const Invoices = () => {
           },
           {
             items: [
+              isAdmin && !isCancelledInvoice(invoice) && !invoiceOrderIds(invoice).length
+                && { label: 'Cancel invoice', icon: Ban, danger: true, hint: 'Stock back', onSelect: () => cancelInvoice(invoice), testId: `cancel-invoice-${invoice.id}` },
               { label: 'Delete invoice', icon: Trash2, danger: true, hint: 'Admin password', onSelect: () => { setDeleteError(''); setAdminPassword(''); setDeleteTarget(invoice); } },
             ],
           },

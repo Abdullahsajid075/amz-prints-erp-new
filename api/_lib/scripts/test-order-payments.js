@@ -728,7 +728,7 @@ const tests = {
   async 'a cancelled order that is opened again is owed again'() {
     const order = await newOrder(1000, 300);
     await setStage(order, 'Cancelled');
-    assert.deepEqual([money(order), await ledger()], [[1000, 300, 0], [0, 0]]);
+    assert.deepEqual([money(order), await ledger()], [[1000, 0, 0], [0, 300]]);
     await setStage(order, 'Printing');
     assert.deepEqual([money(order), await ledger()], [[1000, 300, 700], [700, 0]]);
     await setStage(order, 'Cancelled');
@@ -745,6 +745,116 @@ const tests = {
     assert.equal(tables.invoices[0].paid, 200);
     await setStage(two, 'Printing');
     assert.deepEqual(money(two), [500, 0, 500]);
+  },
+  async 'what was paid on a cancelled order becomes customer credit, once'() {
+    const order = await newOrder(1000, 300);
+    const answer = await setStage(order, 'Cancelled');
+    assert.match(answer.invoiceSync.message, /Rs 300 that the customer paid is now in their credit/);
+    await setStage(order, 'Cancelled');
+    await ok('PUT', `/orders/${order.id}`, { status: 'Cancelled', remarks: 'closed' });
+    assert.deepEqual([money(order), await ledger(), receipts()], [[1000, 0, 0], [0, 300], [300]]);
+    await ok('POST', '/customers/c1/refund', { amount: 300 });
+    assert.deepEqual(await ledger(), [0, 0]);
+    await setStage(order, 'Printing');
+    assert.deepEqual([money(order), await ledger()], [[1000, 0, 1000], [1000, 0]], 'the money was given back');
+  },
+  async 'cancelling an order with its invoice moves the whole payment, also from the form'() {
+    const order = await newOrder(1000, 200);
+    await ok('POST', `/orders/${order.id}/invoice`);
+    await ok('POST', `/invoices/${tables.invoices[0].id}/payment`, { amount: 500 });
+    await ok('PUT', `/orders/${order.id}`, { status: 'Cancelled' });
+    assert.deepEqual([bill(), money(order), await ledger()], [[1000, 0, 'Cancelled'], [1000, 0, 0], [0, 700]]);
+    await ok('PUT', `/orders/${order.id}`, { status: 'Printing' });
+    assert.deepEqual([money(order), await ledger()], [[1000, 700, 300], [300, 0]]);
+    await ok('POST', `/payments/${active(500).id}/cancel`, { reason: 'typed twice' });
+    assert.deepEqual([money(order), await ledger()], [[1000, 200, 800], [800, 0]]);
+    await ok('POST', `/orders/${order.id}/invoice`);
+    assert.deepEqual([bill(1), receipts().length], [[1000, 200, 'Partial'], 2], 'no payment is made up');
+  },
+  async 'a wrong payment can still be cancelled after its order was cancelled'() {
+    const order = await newOrder(1000, 300);
+    await setStage(order, 'Cancelled');
+    await ok('POST', `/payments/${active(300).id}/cancel`, { reason: 'never received' });
+    assert.deepEqual([money(order), await ledger()], [[1000, 0, 0], [0, 0]]);
+    const two = await newOrder(1000);
+    await ok('POST', `/orders/${two.id}/invoice`);
+    await ok('POST', `/orders/${two.id}/payment`, { amount: 250 });
+    await setStage(two, 'Cancelled');
+    await ok('POST', `/payments/${active(250).id}/cancel`, { reason: 'never received' });
+    assert.deepEqual([bill(), await ledger()], [[1000, 0, 'Cancelled'], [0, 0]]);
+  },
+  async 'an order cancelled on a shared invoice gives credit only above the smaller bill'() {
+    const one = await newOrder(1000);
+    await ok('POST', `/orders/${one.id}/invoice`);
+    const two = await newOrder(500);
+    await ok('POST', `/invoices/${tables.invoices[0].id}/add-order`, { orderId: two.orderId });
+    await ok('POST', `/invoices/${tables.invoices[0].id}/payment`, { amount: 1200 });
+    const answer = await setStage(one, 'Cancelled');
+    assert.deepEqual([bill(), money(one), money(two), await ledger()], [[500, 500, 'Paid'], [1000, 0, 0], [500, 500, 0], [0, 700]]);
+    assert.match(answer.invoiceSync.message, /Rs 700/);
+  },
+  async 'a cancelled counter sale: a named customer gets credit, a walk-in sale only a reminder'() {
+    const { order: sale } = await mugOrder(5, { docType: 'POS', status: 'Delivered', advancePayment: 500 });
+    await setStage(sale, 'Cancelled');
+    assert.deepEqual([money(sale), credit()], [[500, 0, 0], 500]);
+    await setStage(sale, 'Delivered');
+    assert.deepEqual([money(sale), credit()], [[500, 500, 0], 0]);
+    const walkIn = await ok('POST', '/orders', { docType: 'POS', status: 'Delivered', products: mugs(1), totalAmount: 100, advancePayment: 100 });
+    assert.match((await setStage(walkIn, 'Cancelled')).invoiceSync.message, /add it as Money Out/);
+    assert.equal(credit(), 0);
+    tables.payments = [];
+    await setStage(sale, 'Cancelled');
+    assert.equal(credit(), 0, 'its payment entry was deleted, so there is no money');
+  },
+  async 'an order cancelled before this rule gives no credit when it is opened again'() {
+    const order = await newOrder(1000, 300);
+    Object.assign(row('orders', order.id), { status: 'Cancelled', balance_amount: 0 });
+    row('customers', 'c1').credit_balance = 50;
+    await setStage(order, 'Printing');
+    assert.deepEqual([money(order), credit()], [[1000, 300, 700], 50]);
+  },
+  async 'an invoice without an order takes its items out of stock and gives them back'() {
+    const { order, stock } = await mugOrder(5);
+    const make = (items, extra = {}) => ({ ...customer, items, subtotal: 300, totalAmount: 300, ...extra });
+    const { id } = await ok('POST', '/invoices', make(mugs(3), { paidAmount: 100 }));
+    assert.equal(stock(), 47);
+    await ok('PUT', `/invoices/${id}`, { items: mugs(4), subtotal: 400, totalAmount: 400 });
+    assert.equal(stock(), 46);
+    await ok('PUT', `/invoices/${id}`, { notes: 'thanks' });
+    await refused(400, 'PUT', `/invoices/${id}`, { items: mugs(400), subtotal: 40000, totalAmount: 40000 });
+    await refused(400, 'POST', '/invoices', make(mugs(400)));
+    assert.deepEqual([stock(), tables.invoices.length, tables.invoices[0].total], [46, 1, 400]);
+    await refused(403, 'POST', `/invoices/${id}/cancel`, {}, 'sales');
+    const answer = await ok('POST', `/invoices/${id}/cancel`);
+    assert.match(answer.message, /back in stock. Rs 100/);
+    assert.deepEqual([stock(), bill(), credit()], [50, [400, 0, 'Cancelled'], 100]);
+    await refused(409, 'POST', `/invoices/${id}/cancel`);
+    await ok('PUT', `/invoices/${id}`, { items: mugs(1) });
+    assert.equal(stock(), 50, 'a cancelled invoice holds nothing');
+    // The order's own items leave stock on delivery, not with the invoice.
+    await ok('POST', `/orders/${order.id}/invoice`);
+    assert.equal(stock(), 50);
+    await refused(409, 'POST', `/invoices/${tables.invoices[1].id}/cancel`);
+  },
+  async 'an extra item on the invoice of an order takes stock and stays when the order is cancelled'() {
+    const { order, stock } = await mugOrder(5);
+    const orderItems = mugs(5).map((line) => ({ ...line, sourceOrderId: order.orderId }));
+    const { id } = await ok('POST', '/invoices', { ...customer, orderIds: [order.orderId], items: [...orderItems, ...mugs(2)], subtotal: 700, totalAmount: 700 });
+    assert.equal(stock(), 48);
+    await setStage(order, 'Cancelled');
+    assert.deepEqual([stock(), bill(), tables.invoices[0].items.length], [48, [200, 0, 'Unpaid'], 1]);
+    await ok('POST', `/invoices/${id}/cancel`);
+    assert.equal(stock(), 50);
+  },
+  async 'an invoice made before this rule does not move stock when it is changed'() {
+    const { stock } = await mugOrder(1);
+    const { id } = await ok('POST', '/invoices', { ...customer, items: mugs(3), subtotal: 300, totalAmount: 300 });
+    tables.invoices[0].items = mugs(3);
+    Object.assign(row('products', 'mug'), { stock: 50 });
+    await ok('PUT', `/invoices/${id}`, { items: mugs(1), subtotal: 100, totalAmount: 100 });
+    assert.equal(stock(), 50);
+    await ok('POST', `/invoices/${id}/cancel`);
+    assert.equal(stock(), 50);
   },
   async 'stock follows a delivered order that is opened, edited, cancelled or deleted'() {
     const { order, stock } = await mugOrder(5);
