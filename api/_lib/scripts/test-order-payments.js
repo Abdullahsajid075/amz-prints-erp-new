@@ -882,6 +882,47 @@ const tests = {
     await ok('PUT', `/payments/${general.id}`, { type: 'inflow', category: 'Other Income', amount: 60, party: 'X' });
     await ok('DELETE', `/payments/${general.id}`);
   },
+  async 'a customer payment without an order number still lowers what is owed'() {
+    const billed = await newOrder(300);
+    await ok('POST', `/orders/${billed.id}/invoice`);
+    const open = await newOrder(500);
+    const saved = await ok('POST', '/payments', { type: 'inflow', category: 'Invoice Payment', customerId: 'c1', party: 'Test', reference: 'TXN-1', amount: 400 });
+    assert.deepEqual([saved.amount, saved.extra, money(billed), money(open), await ledger()], [400, 100, [300, 300, 0], [500, 0, 500], [400, 100]]);
+    assert.deepEqual(receipts(), [300, 100]);
+    await ok('POST', '/payments', { type: 'inflow', category: 'Other Income', customerId: 'c1', party: 'Test', amount: 50 });
+    assert.deepEqual(await ledger(), [400, 100]);
+    await refused(400, 'POST', '/payments', { type: 'inflow', category: 'Other Income', amount: -5 });
+  },
+  async 'a Money Out entry and its expense change together'() {
+    const out = { type: 'outflow', category: 'Expense Payment', party: 'Shop', reference: 'R1', date: '2026-12-02', amount: 70 };
+    const paid = await ok('POST', '/payments', { ...out, recordExpense: true });
+    const expense = () => tables.expenses.map((e) => [e.amount, e.category, e.approved]);
+    assert.deepEqual(expense(), [[70, 'Expense Payment', true]]);
+    await refused(409, 'PUT', `/expenses/${tables.expenses[0].id}`, { amount: 1 });
+    await ok('PUT', `/payments/${paid.id}`, { ...out, amount: 90 });
+    assert.deepEqual(expense(), [[90, 'Expense Payment', true]]);
+    await ok('DELETE', `/payments/${paid.id}`);
+    assert.deepEqual([expense(), tables.payments.length], [[], 0]);
+    // Entries from before kept no link and are found by their text.
+    const old = await ok('POST', '/payments', out);
+    await ok('POST', '/expenses', { date: out.date, category: out.category, amount: 70, description: 'Payment Out · Shop · Ref R1' });
+    await ok('POST', '/expenses', { date: out.date, category: 'Office', amount: 70, description: 'Paper' });
+    await ok('DELETE', `/payments/${old.id}`);
+    assert.deepEqual(tables.expenses.map((e) => e.description), ['Paper']);
+    await ok('POST', '/payments', { ...out, category: 'Owner Withdrawal', recordExpense: true });
+    assert.equal(tables.expenses.length, 1);
+  },
+  async 'an approved expense is changed by an administrator only'() {
+    tables.users[1].permissions.push('expenses', 'accounts');
+    const waiting = await ok('POST', '/expenses', { amount: 30, category: 'Office' }, 'sales');
+    assert.equal(waiting.status, 'Pending');
+    await ok('PUT', `/expenses/${waiting.id}`, { amount: 40, category: 'Office' }, 'sales');
+    await ok('POST', `/expenses/${waiting.id}/approve`, { approved: true });
+    await refused(403, 'PUT', `/expenses/${waiting.id}`, { amount: 400, category: 'Office' }, 'sales');
+    await refused(403, 'DELETE', `/expenses/${waiting.id}`, {}, 'sales');
+    await refused(400, 'POST', '/expenses', { amount: 0, category: 'Office' });
+    assert.equal(tables.expenses[0].amount, 40);
+  },
   async 'a failed receipt leaves the invoice as it was'() {
     const order = await newOrder(1000);
     await ok('POST', `/orders/${order.id}/invoice`);

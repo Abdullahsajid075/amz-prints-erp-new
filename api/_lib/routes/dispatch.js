@@ -115,6 +115,41 @@ const { assistantStep, assistantStatus, canUse } = require('../lib/assistant');
 const { RATES_KEY, cleanRates } = require('../lib/offsetCost');
 const { LESSONS_KEY, changeLessons, lessonsOf } = require('../lib/assistantLessons');
 
+/** The expense a Money Out entry makes has the payment's id in its own, so both change together. */
+const PAYMENT_EXPENSE = 'exp_for_';
+const isOutflow = (row) => /outflow|^out$/i.test(String(row?.type || ''));
+/** Money the owner takes out is not a cost of the business. */
+const NOT_AN_EXPENSE = ['Owner Withdrawal'];
+
+function expenseOfPayment(payment, user) {
+  const admin = isAdminRole(user);
+  return {
+    id: `${PAYMENT_EXPENSE}${payment.id}`,
+    date: payment.date || today(),
+    category: payment.category || 'Payment Out',
+    amount: num(payment.amount),
+    description: `Payment Out · ${payment.customer_name || ''} · Ref ${payment.ref_id || ''}`.trim(),
+    payment_method: payment.method || 'Cash',
+    paid_to: payment.customer_name || '',
+    notes: payment.notes || '',
+    approved: admin,
+    approved_by: admin ? userLabel(user) : '',
+    approved_at: admin ? `${today()} ${nowTime()}` : '',
+  };
+}
+
+/** The expense made for a payment. Older ones have an id of their own and are found by what they say. */
+async function findExpenseOfPayment(payment) {
+  const { data: linked, error } = await supabase.from('expenses').select('*').eq('id', `${PAYMENT_EXPENSE}${payment.id}`).maybeSingle();
+  if (error) throw error;
+  if (linked) return linked;
+  const { data: older, error: olderError } = await supabase.from('expenses').select('*')
+    .eq('date', payment.date).eq('description', expenseOfPayment(payment).description);
+  if (olderError) throw olderError;
+  const same = (older || []).filter((row) => num(row.amount) === num(payment.amount));
+  return same.length === 1 ? same[0] : null;
+}
+
 function expenseIsApproved(row) {
   if (!row) return false;
   if (row.approved === false) return false;
@@ -3582,6 +3617,20 @@ async function dispatch(req, res) {
         const { data } = await supabase.from('expenses').select('*').eq('id', prev.id).maybeSingle();
         return send(res, mapExpense(data));
       }
+      if (method === 'PUT' || method === 'DELETE') {
+        const { data: saved, error } = await supabase.from('expenses').select('*').eq('id', expParts[1]).maybeSingle();
+        if (error) throw error;
+        if (!saved) return sendError(res, 'Expense not found', 404);
+        if (String(saved.id).startsWith(PAYMENT_EXPENSE)) {
+          return sendError(res, 'This expense belongs to a Money Out entry. Change or delete it in Payments.', 409);
+        }
+        if (expenseIsApproved(saved) && !isAdminRole(user)) {
+          return sendError(res, 'An approved expense can only be changed by an administrator.', 403);
+        }
+      }
+      if ((method === 'PUT' || path === '/expenses') && method !== 'GET' && !(num(body.amount) > 0)) {
+        return sendError(res, 'Enter an amount above 0.', 400);
+      }
       if (path === '/expenses' && method === 'POST') {
         const admin = isAdminRole(user);
         const row = {
@@ -3659,6 +3708,52 @@ async function dispatch(req, res) {
         if (await isLinkedPayment(saved)) {
           return sendError(res, 'This payment is linked to an order, invoice, vendor bill or customer credit. Cancel it with a reason and enter the correct one.', 409);
         }
+        if (method === 'PUT' && !(num(body.amount) > 0)) return sendError(res, 'Enter an amount above 0.', 400);
+        const expense = isOutflow(saved) ? await findExpenseOfPayment(saved) : null;
+        if (method === 'DELETE') {
+          const { error: deleteError } = await supabase.from('payments').delete().eq('id', saved.id);
+          if (deleteError) throw deleteError;
+          if (expense) {
+            const { error: expenseError } = await supabase.from('expenses').delete().eq('id', expense.id);
+            if (expenseError) throw expenseError;
+          }
+          return send(res, { success: true });
+        }
+        const next = { ...saved, ...paymentRow(body, saved.id) };
+        await dbWrite('payments', paymentRow(body, saved.id), { mode: 'update', id: saved.id });
+        if (expense && (!isOutflow(next) || NOT_AN_EXPENSE.includes(next.category))) {
+          const { error: expenseError } = await supabase.from('expenses').delete().eq('id', expense.id);
+          if (expenseError) throw expenseError;
+        } else if (expense) {
+          const { date, category, amount, description, payment_method, paid_to, notes } = expenseOfPayment(next, user);
+          const { error: expenseError } = await supabase.from('expenses')
+            .update({ date, category, amount, description, payment_method, paid_to, notes }).eq('id', expense.id);
+          if (expenseError) throw expenseError;
+        }
+        return send(res, mapPayment(next));
+      }
+      if (method === 'POST' && path === '/payments') {
+        if (!(num(body.amount) > 0)) return sendError(res, 'Enter an amount above 0.', 400);
+        const row = paymentRow(body);
+        const payer = !isOutflow(row) && row.category === 'Invoice Payment' && row.customer_id !== 'cust_walkin'
+          ? await loadCustomer(row.customer_id) : null;
+        if (payer) {
+          // Money from a customer always lowers what that customer owes: oldest bills first, the rest is credit.
+          const receipt = await applyCustomerReceipt(payer, body, user);
+          return send(res, {
+            ...receipt.payment, amount: num(body.amount), extra: receipt.extra, allocations: receipt.allocations,
+          });
+        }
+        await dbWrite('payments', row, { mode: 'insert' });
+        let expenseNotice = '';
+        if (body.recordExpense === true && isOutflow(row) && !NOT_AN_EXPENSE.includes(row.category)) {
+          const { error: expenseError } = await supabase.from('expenses').insert(expenseOfPayment(row, user));
+          if (expenseError) {
+            console.error('payment expense', dbErrorMessage(expenseError));
+            expenseNotice = 'The payment was saved, but not its expense. Add it on the Expenses page.';
+          } else expenseNotice = isAdminRole(user) ? 'Also recorded in Expenses.' : 'Also sent to Expenses, waiting for approval.';
+        }
+        return send(res, { ...mapPayment(row), expenseNotice });
       }
       const done = await handleCollection('payments', '/payments', mapPayment, paymentRow);
       if (done !== null) return done;
