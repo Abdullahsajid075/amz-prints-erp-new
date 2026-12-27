@@ -20,7 +20,9 @@ import { printOrderBookSlip } from '@/utils/orderBookSlip';
 import { emailNoticeText } from '@/utils/orderEmail';
 import { ORDER_STATUS, ORDER_STATUS_OPTIONS, OPEN_ORDER_STATUSES, isOpenOrder, isNotStartedOrder, isSettledOrderStatus, isCancelledOrderStatus, isWebsiteOrder, isPendingStatus, isPendingWebsiteOrder, normalizeOrderStatus } from '@/utils/constants';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver, isReadyForDeliveryStatus } from '@/utils/deliveryRules';
+import { confirmCancelOrder } from '@/utils/confirmCancelOrder';
 import { sortBy, pinFirst } from '@/utils/sortBy';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
@@ -29,7 +31,7 @@ import { addBeforeSignature, orderReminderMessage } from '@/utils/whatsappMessag
 import { orderIsDeliveredWithBalance, openUrduBalanceWhatsApp } from '@/utils/customerHelpers';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { useLiveOrderData } from '@/context/LiveOrdersContext';
-import { Plus, Search, RefreshCw, Eye, Edit, Copy, Trash2, User, Phone, Mail, MapPin, Calendar, Package, FileText, X, Printer, Receipt, Truck, Link2, Bell, StickyNote, Wallet, Link, Globe, CheckCircle2 } from 'lucide-react';
+import { Plus, Search, RefreshCw, Eye, Edit, Copy, Trash2, User, Phone, Mail, MapPin, Calendar, Package, FileText, X, Printer, Receipt, Truck, Link2, Bell, StickyNote, Wallet, Link, Globe, CheckCircle2, ChevronDown } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 
@@ -103,6 +105,8 @@ const OrdersList = () => {
   const [statusBusyId, setStatusBusyId] = useState('');
   const [addInvoicePick, setAddInvoicePick] = useState(null);
   const [phoneStage, setPhoneStage] = useState('');
+  // null: closed, except while a search or status filter is looking for these orders.
+  const [completedOpen, setCompletedOpen] = useState(null);
   const [addInvoiceBusy, setAddInvoiceBusy] = useState(false);
   const [catalog, setCatalog] = useState([]);
 
@@ -155,6 +159,9 @@ const OrdersList = () => {
     const co = sortedOrders.filter((o) => !isOpenOrder(o) && (COMPLETED_STATUSES.includes(o.status) || isSettledOrderStatus(o.status)));
     return { inProgress: ip, completed: co };
   }, [sortedOrders]);
+
+  const lookingForCompleted = !!filters.search.trim() || (!!filters.status && !OPEN_ORDER_STATUSES.includes(normalizeOrderStatus(filters.status)));
+  useEffect(() => { setCompletedOpen(null); }, [lookingForCompleted]);
 
   const columns = useMemo(() => OPEN_ORDER_STATUSES.map((status) => ({
     status,
@@ -212,6 +219,7 @@ const OrdersList = () => {
         return;
       }
     }
+    if (isCancelledOrderStatus(status) && !isCancelledOrderStatus(order.status) && !(await confirmCancelOrder(order))) return;
     const canUndo = !isUndo && OPEN_ORDER_STATUSES.includes(status) && isOpenOrder(order);
     const showStatus = (next) => setOrders((prev) => prev.map((o) => (String(o.id) === String(order.id) ? { ...o, status: next } : o)));
     setStatusBusyId(order.id);
@@ -859,12 +867,19 @@ const OrdersList = () => {
       </div>
 
       {/* Completed / cancelled orders as list */}
+      <Collapsible open={completedOpen ?? lookingForCompleted} onOpenChange={setCompletedOpen}>
       <Card>
-        <CardHeader className="py-3">
-          <CardTitle className="text-sm uppercase tracking-wider text-gray-700 font-semibold">Completed & Cancelled ({completed.length})</CardTitle>
-          <p className="text-[11px] text-gray-500 font-normal mt-1">Only manually delivered or cancelled jobs appear here. An invoice makes a job eligible — it does not move it here.</p>
-        </CardHeader>
+        <CollapsibleTrigger className="group flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-left hover:bg-gray-50 md:px-6" data-testid="completed-orders-toggle">
+          <span className="text-sm font-semibold uppercase tracking-wider text-gray-700">Completed & Cancelled ({completed.length})</span>
+          <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-gray-600">
+            <span className="group-data-[state=open]:hidden">Show</span>
+            <span className="group-data-[state=closed]:hidden">Hide</span>
+            <ChevronDown className="h-4 w-4 transition-transform group-data-[state=open]:rotate-180" />
+          </span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
         <CardContent>
+          <p className="mb-3 text-[11px] text-gray-500">Only manually delivered or cancelled jobs appear here. An invoice makes a job eligible — it does not move it here.</p>
           {completed.length === 0 ? (
             <p className="text-center py-6 text-gray-500 text-sm">No completed orders yet.</p>
           ) : (
@@ -903,7 +918,9 @@ const OrdersList = () => {
             </div>
           )}
         </CardContent>
+        </CollapsibleContent>
       </Card>
+      </Collapsible>
 
       {/* View dialog */}
       <Dialog guard={false} open={viewOpen} onOpenChange={(open) => {

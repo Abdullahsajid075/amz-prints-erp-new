@@ -8,6 +8,7 @@ import { BrandProvider } from '@/context/BrandContext';
 import { Toaster } from '@/components/ui/sonner';
 import { NotificationProvider } from '@/context/NotificationCenter';
 import { LeaveGuard } from '@/components/ui/unsaved-guard';
+import CancelOrderDialog from '@/components/shared/CancelOrderDialog';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import Login from '@/components/modules/auth/Login';
 import MainLayout from '@/components/layout/MainLayout';
@@ -64,6 +65,7 @@ function AuthenticatedApp() {
           <ProtectedRoute>
             <LiveOrdersProvider>
               <MainLayout />
+              <CancelOrderDialog />
             </LiveOrdersProvider>
           </ProtectedRoute>
           <Toaster position="top-right" richColors closeButton

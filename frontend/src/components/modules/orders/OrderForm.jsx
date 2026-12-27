@@ -16,7 +16,8 @@ import LineItemsEditor from '@/components/modules/orders/LineItemsEditor';
 import { emptyProduct, itemTitle, lineAmount, lineForSave, linesFromSaved, linesProblem, linesTotal } from '@/utils/orderLines';
 import { isJobLine } from '@/utils/jobCosting';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
-import { ORDER_STATUS, ORDER_STATUS_OPTIONS, isWebsiteOrder, isPendingStatus, normalizeOrderStatus } from '@/utils/constants';
+import { ORDER_STATUS, ORDER_STATUS_OPTIONS, isWebsiteOrder, isPendingStatus, normalizeOrderStatus, isCancelledOrderStatus } from '@/utils/constants';
+import { confirmCancelOrder } from '@/utils/confirmCancelOrder';
 import { formatCurrency } from '@/utils/helpers';
 import { INVOICE_REQUIRED_MESSAGE, STOCK_REQUIRED_MESSAGE, canManuallyDeliver } from '@/utils/deliveryRules';
 import { useBrand } from '@/context/BrandContext';
@@ -288,6 +289,15 @@ const OrderForm = () => {
         toast.error(gate.message || INVOICE_REQUIRED_MESSAGE);
         return;
       }
+    }
+
+    if (isEdit && isCancelledOrderStatus(formData.status) && !isCancelledOrderStatus(originalStatus)
+      && !(await confirmCancelOrder({
+        ...formData, status: originalStatus, advancePayment: originalAdvance,
+        invoiceId: linkedInvoiceId, invoiceNumber: linkedInvoiceNumber,
+      }))) {
+      setFormData((prev) => ({ ...prev, status: originalStatus }));
+      return;
     }
 
     setLoading(true);
