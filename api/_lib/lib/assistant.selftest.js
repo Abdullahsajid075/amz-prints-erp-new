@@ -139,6 +139,24 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   await refused('prepare_lessons', { save: [{ topic: 'x', text: 'y' }] }, /no access/, { role: 'Staff', permissions: ['assistant', 'all'] });
   assert.throws(() => changeLessons([], { save: Array.from({ length: 50 }, (_, i) => ({ id: `l${i}`, topic: 'x', text: 'y'.repeat(1500) })) }), /full/);
 
+  // An offset job is priced with the rates of the Cost Calculator; what the person states goes first.
+  const calculator = { paper: [{ type: 'Paper Sheet', size: '20x30', gsm: '80', quality: 'normal', rate: 7600 }, { type: 'Paper Sheet', size: '20x30', gsm: '68', quality: 'good', rate: 3700 }], plates: { 1: 1200, 2: 2000, 4: 3000 }, profitPct: 0 };
+  const price = async (change, rates = calculator, user = admin) => {
+    answers = [call('prepare_costing', { job: 'Flyer', quantity: 1000, width: 5, height: 7.5, unit: 'inch', paper_type: 'Paper Sheet', sheet_size: '20 x 30', gsm: '80 GSM', colours: '4', sides: '1', ...change })];
+    const step = await assistantStep({ message: 'x', calculator: rates }, user, context);
+    return { card: step.cards[0], error: step.append[2].parts[0].functionResponse.response.error };
+  };
+  // 63 + 4 sheets of Rs 15.2, and plates.
+  assert.deepEqual((await price({})).card.price, { cost: 4018.4, profitPct: undefined, customerRate: undefined, customerPerPiece: undefined });
+  assert.deepEqual((await price({ profit_percent: 25 })).card.price, { cost: 4018.4, profitPct: 25, customerRate: 5023, customerPerPiece: 5.02 });
+  assert.equal((await price({}, { ...calculator, profitPct: 25 })).card.price.customerRate, 5023);
+  assert.equal((await price({ gsm: '68' })).card.save.form.paperQuality, 'good');
+  assert.equal((await price({ gsm: '130', ream_rate: 10000, plate_cost: 2800, finishing: [{ process: 'lamination', basis: 'perPiece', amount: 2 }] })).card.price.cost, 1340 + 2800 + 2000);
+  assert.match((await price({ gsm: '130' })).error, /no saved rate.*20x30 80 normal/);
+  assert.match((await price({ width: 40 })).error, /does not fit/);
+  assert.match((await price({}, null)).error, /Saved: none/);
+  assert.match((await price({}, calculator, { role: 'Staff', permissions: ['assistant', 'orders'] })).error, /no access/);
+
   assert.equal(calculate('ceil(1000 / 8) * 1.05 * 12 + (4 * 700)'), 4375);
   assert.equal(calculate('ceil(1.1 * 10) - -2 × 3'), 17);
   for (const wrong of ['', '2 +', '1 / 0', '(2', '2 3', 'process.exit(1)', 'constructor(1)', '1.2.3']) assert.throws(() => calculate(wrong), undefined, wrong);

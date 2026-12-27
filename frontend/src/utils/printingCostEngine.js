@@ -1,5 +1,6 @@
 /**
  * Internal printing production cost engine.
+ * api/_lib/lib/offsetCost.js holds the same sums for the AI Agent; its test compares them.
  * All dimensions normalized to mm for area math.
  *
  * Paper cost: (sheets / 500) × ream rate (price of 500 sheets).
@@ -156,6 +157,43 @@ export function resetColourPlateCosts() {
   localStorage.removeItem(COLOUR_PLATE_STORAGE_KEY);
   return { ...DEFAULT_COLOUR_PLATE_COSTS };
 }
+
+const PROFIT_STORAGE_KEY = 'amz_calculator_profit_v1';
+
+/** The rates this browser last used, or the standard price list. */
+export function localCalculatorRates() {
+  return { rates: loadReamRates(), plateCosts: loadColourPlateCosts(), profitPct: Number(localStorage.getItem(PROFIT_STORAGE_KEY)) || 0 };
+}
+
+export function keepCalculatorRates({ rates, plateCosts, profitPct }) {
+  saveReamRates(rates);
+  saveColourPlateCosts(plateCosts);
+  localStorage.setItem(PROFIT_STORAGE_KEY, String(Number(profitPct) || 0));
+}
+
+/** The rates saved for everyone, as the server keeps them: { paper: { rowId: rate }, plates, profitPct }. */
+export function ratesFromServer(saved) {
+  return {
+    rates: DEFAULT_REAM_RATES.map((row) => ({ ...row, rate500: Number(saved.paper?.[row.id] ?? row.rate500) || 0 })),
+    plateCosts: { ...DEFAULT_COLOUR_PLATE_COSTS, ...saved.plates },
+    profitPct: Number(saved.profitPct) || 0,
+  };
+}
+
+export const ratesForServer = ({ rates, plateCosts, profitPct }) => ({
+  paper: Object.fromEntries(rates.map((row) => [row.id, Number(row.rate500) || 0])),
+  plates: plateCosts,
+  profitPct: Number(profitPct) || 0,
+});
+
+/** What the AI Agent is given to price a job with. */
+export const ratesForAgent = ({ rates, plateCosts, profitPct }) => ({
+  paper: rates.filter((row) => row.rate500 > 0).map((row) => ({
+    type: PAPER_CATEGORIES.find((category) => category.id === row.category).label, size: row.sizeId, gsm: row.gsm, quality: row.quality, rate: row.rate500,
+  })),
+  plates: plateCosts,
+  profitPct,
+});
 
 export function lookupReamRate(rates, { category, sizeId, gsm, quality }) {
   const list = Array.isArray(rates) ? rates : DEFAULT_REAM_RATES;
@@ -430,18 +468,20 @@ export function optimizeSheetLayout({
     };
   }
 
+  // A hair of tolerance, so that inches turned into millimetres do not lose a piece.
+  const fit = (space, piece) => Math.floor(space / piece + 1e-9);
   const layouts = [
     {
       orientation: 'horizontal',
-      cols: Math.floor(sw / pw),
-      rows: Math.floor(sh / ph),
+      cols: fit(sw, pw),
+      rows: fit(sh, ph),
       pieceW: pw,
       pieceH: ph,
     },
     {
       orientation: 'vertical',
-      cols: Math.floor(sw / ph),
-      rows: Math.floor(sh / pw),
+      cols: fit(sw, ph),
+      rows: fit(sh, pw),
       pieceW: ph,
       pieceH: pw,
     },
@@ -476,7 +516,7 @@ export function emptyFinishingState() {
   }, {});
 }
 
-export function defaultFullForm(rates, plateCosts) {
+export function defaultFullForm(rates, plateCosts, profitPct = 0) {
   const base = {
     productName: '',
     jobName: '',
@@ -510,6 +550,7 @@ export function defaultFullForm(rates, plateCosts) {
     packingCost: 0,
     deliveryCost: 0,
     miscCost: 0,
+    profitPct,
     composingSizeLabel: '',
   };
   const withPaper = applyPaperSelection(base, rates || DEFAULT_REAM_RATES, {});
@@ -596,6 +637,7 @@ export function calculateFullCost(form) {
   const totalProductionCost =
     paperCost + plateCost + printingCost + finishingCost + labourCost + packingCost + deliveryCost + miscCost;
   const costPerPiece = qty > 0 ? totalProductionCost / qty : 0;
+  const customerRate = Math.round(totalProductionCost * (1 + Math.max(0, Number(form.profitPct) || 0) / 100));
 
   return {
     layout,
@@ -618,6 +660,8 @@ export function calculateFullCost(form) {
     miscCost,
     totalProductionCost,
     costPerPiece,
+    customerRate,
+    customerPerPiece: qty > 0 ? customerRate / qty : 0,
     utilizationPct: layout.utilizationPct,
     wasteAreaMm2: layout.wasteAreaMm2,
     usedAreaMm2: layout.usedAreaMm2,

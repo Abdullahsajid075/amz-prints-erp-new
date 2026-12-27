@@ -13,9 +13,9 @@ import { deleteChats, newChat, openChat, useAssistantChat } from './assistantCha
 
 const EXAMPLES = [
   { module: 'orders', text: 'Ali Traders ka order: 1000 visiting cards, delivery Monday' },
-  { module: 'orders', text: 'Ali Traders ke order ka status batao' },
   { module: 'purchases', text: 'Yeh vendor ka bill hai, maal stock mein daal do' },
   { module: 'warehouse', text: 'Kaun se items khatam hone wale hain?' },
+  { module: 'calculator', text: 'Offset ka rate nikalo: 1000 letterhead, A4, 4 colour' },
   { module: 'customers', text: 'Sab se zyada udhaar kis customer ka hai?' },
 ];
 const when = (at) => new Date(at).toLocaleString('en-PK', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });

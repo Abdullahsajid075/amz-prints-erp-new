@@ -108,7 +108,8 @@ const {
 } = require('../lib/orderPayments');
 const { linesOf, linesToSave, purchaseIdFromCode, vendorCopy, withoutPictures } = require('../lib/purchaseOrders');
 const { findDuplicateContact, duplicateContactMessage } = require('../lib/duplicateGuard');
-const { assistantStep, assistantStatus } = require('../lib/assistant');
+const { assistantStep, assistantStatus, canUse } = require('../lib/assistant');
+const { RATES_KEY, cleanRates } = require('../lib/offsetCost');
 const { LESSONS_KEY, changeLessons, lessonsOf } = require('../lib/assistantLessons');
 
 function expenseIsApproved(row) {
@@ -2452,11 +2453,25 @@ async function dispatch(req, res) {
       }
       if (method === 'PUT' || method === 'POST') {
         // The settings page sends back everything it read; purchase prices change only on the product form,
-        // and lessons only in the AI Agent.
-        const { [COSTS_KEY]: ignored, [LESSONS_KEY]: taught, ...rest } = body;
+        // lessons only in the AI Agent, and paper rates only in the Cost Calculator.
+        const { [COSTS_KEY]: ignored, [LESSONS_KEY]: taught, [RATES_KEY]: paperRates, ...rest } = body;
         const { [LESSONS_KEY]: lessons, ...settings } = await saveSettingsObject(rest);
         return send(res, settings);
       }
+    }
+
+    // The Cost Calculator's paper, plate and profit rates. Empty until an admin has saved them.
+    if (path === '/calculator-rates' && method === 'GET') {
+      if (!['calculator', 'assistant'].some((key) => canUse(sanitizeUser(user), key))) return sendError(res, 'You do not have access to the Cost Calculator.', 403);
+      return send(res, (await getSettingsObject())[RATES_KEY] || {});
+    }
+    if (path === '/calculator-rates' && method === 'PUT') {
+      if (!isAdminRole(user)) return sendError(res, 'Only an admin can change the saved rates.', 403);
+      const value = { ...cleanRates(body), by: user.name || user.username, at: new Date().toISOString() };
+      const { error } = await supabase.from('settings').upsert({ key: RATES_KEY, value, updated_at: value.at });
+      if (error) throw error;
+      clearCache('settings:all');
+      return send(res, value);
     }
 
     if (path === '/job-materials' && method === 'GET') {

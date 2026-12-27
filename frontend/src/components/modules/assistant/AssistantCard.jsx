@@ -1,13 +1,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Check, GraduationCap, ListChecks, Loader2, PackageCheck, PackagePlus, Scale, ShoppingCart } from 'lucide-react';
+import { Calculator, Check, GraduationCap, ListChecks, Loader2, PackageCheck, PackagePlus, Scale, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import WhatsAppIcon from '@/components/shared/WhatsAppIcon';
 import { notifyOrderEvent } from '@/services/notifications';
 import { formatCurrency } from '@/utils/helpers';
 import { confirmCard, dismissCard } from './assistantChat';
 
-const ICONS = { order: ShoppingCart, order_status: ListChecks, lessons: GraduationCap, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
+const ICONS = { costing: Calculator, order: ShoppingCart, order_status: ListChecks, lessons: GraduationCap, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
 
 function Line({ line, kind }) {
   const counted = line.quantity != null;
@@ -45,6 +45,21 @@ function Line({ line, kind }) {
   );
 }
 
+function Price({ price }) {
+  return (
+    <div className="space-y-0.5 border-t border-gray-200 px-3 py-2">
+      <p className="flex justify-between text-gray-600"><span>Our cost</span><span>{formatCurrency(price.cost)}</span></p>
+      {price.customerRate != null && (
+        <>
+          <p className="flex justify-between text-gray-600"><span>Profit {price.profitPct}%</span><span>{formatCurrency(price.customerRate - price.cost)}</span></p>
+          <p className="flex justify-between text-base font-bold"><span>Customer rate</span><span data-testid="assistant-customer-rate">{formatCurrency(price.customerRate)}</span></p>
+          <p className="flex justify-between text-gray-600"><span>For one piece</span><span>{formatCurrency(price.customerPerPiece)}</span></p>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** What the assistant prepared. Nothing is saved until Save is pressed. */
 export default function AssistantCard({ item }) {
   const { card, state, problem, result } = item;
@@ -73,8 +88,14 @@ export default function AssistantCard({ item }) {
           {card.advance > 0 && <p className="flex justify-between text-gray-600"><span>Balance</span><span>{formatCurrency(card.total - card.advance)}</span></p>}
         </div>
       )}
+      {card.price && <Price price={card.price} />}
       <div className="border-t border-gray-200 px-3 py-2.5">
-        {state === 'saved' ? (
+        {card.kind === 'costing' ? (
+          <>
+            {card.note && <p className="mb-2 text-xs text-gray-600">{card.note}</p>}
+            <Link to="/calculator" state={{ costing: card.save.form }} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-gray-300 px-3 font-medium text-gray-900 hover:bg-orange-50" data-testid="assistant-open-calculator"><Calculator className="h-4 w-4" />Open in calculator</Link>
+          </>
+        ) : state === 'saved' ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p className="flex items-center gap-1.5 font-semibold text-emerald-800" data-testid="assistant-card-saved"><Check className="h-4 w-4" />{result.done}</p>
             {result.link && <Link to={result.link} className="font-medium text-[#a73206] underline max-md:py-2">{result.linkText}</Link>}

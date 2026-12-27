@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useCallback, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,6 +8,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useAuth } from '@/context/AuthContext';
+import { loadCalculatorRates, saveCalculatorRates } from '@/services/calculatorRates';
+import AskAgent from '@/components/modules/calculator/AskAgent';
 import { useBrand } from '@/context/BrandContext';
 import { JobCalculator, MaterialSetup, useCostingLists } from '@/components/modules/calculator/JobCalculator';
 import { formatCurrency } from '@/utils/helpers';
@@ -29,12 +33,9 @@ import {
   saveCosting,
   deleteCosting,
   formatArea,
-  loadReamRates,
-  saveReamRates,
-  resetReamRates,
-  loadColourPlateCosts,
-  saveColourPlateCosts,
-  resetColourPlateCosts,
+  DEFAULT_COLOUR_PLATE_COSTS,
+  DEFAULT_REAM_RATES,
+  localCalculatorRates,
   sizesForCategory,
   gsmsForSelection,
 } from '@/utils/printingCostEngine';
@@ -109,6 +110,8 @@ function buildCostingPrintHtml({ title, company, form, result, mode }) {
     ['Labour + Pack + Misc', `Rs ${moneyPKR(result.labourCost + result.packingCost + result.deliveryCost + result.miscCost)}`],
     ['TOTAL PRODUCTION COST', `Rs ${moneyPKR(result.totalProductionCost)}`],
     ['COST PER PIECE', `Rs ${moneyPKR(result.costPerPiece)}`],
+    [`CUSTOMER RATE (profit ${Number(form.profitPct) || 0}%)`, `Rs ${moneyPKR(result.customerRate)}`],
+    ['CUSTOMER RATE PER PIECE', `Rs ${moneyPKR(result.customerPerPiece)}`],
   ];
 
   const body = rows.map(([k, v], i) => `
@@ -140,14 +143,41 @@ const PrintingCostCalculator = () => {
   const accent = primary || '#c84208';
   const [tab, setTab] = useState('job');
   const costingLists = useCostingLists();
-  const [rates, setRates] = useState(() => loadReamRates());
-  const [plateCosts, setPlateCosts] = useState(() => loadColourPlateCosts());
-  const [full, setFull] = useState(() => defaultFullForm(loadReamRates(), loadColourPlateCosts()));
+  const { hasFullAccess: isAdmin, canAccessModule } = useAuth();
+  const location = useLocation();
+  const [local] = useState(localCalculatorRates);
+  const [rates, setRates] = useState(local.rates);
+  const [plateCosts, setPlateCosts] = useState(local.plateCosts);
+  const [profitPct, setProfitPct] = useState(local.profitPct);
+  const [shared, setShared] = useState(null);
+  const [savingRates, setSavingRates] = useState(false);
+  const [blank] = useState(() => defaultFullForm(local.rates, local.plateCosts, local.profitPct));
+  const [full, setFull] = useState(blank);
   const [saved, setSaved] = useState([]);
 
   useEffect(() => {
     setSaved(loadSavedCostings());
-  }, []);
+    let gone = false;
+    loadCalculatorRates().then(({ shared: isShared, values }) => {
+      if (gone) return;
+      setShared(isShared);
+      if (!isShared) return;
+      setRates(values.rates);
+      setPlateCosts(values.plateCosts);
+      setProfitPct(values.profitPct);
+      // A job that was started or opened meanwhile keeps its rates.
+      setFull((prev) => (prev === blank ? defaultFullForm(values.rates, values.plateCosts, values.profitPct) : prev));
+    });
+    return () => { gone = true; };
+  }, [blank]);
+
+  // A job the AI Agent worked out, opened from its card.
+  const costing = location.state?.costing;
+  useEffect(() => {
+    if (!costing) return;
+    setFull({ ...blank, ...costing, finishing: { ...blank.finishing, ...costing.finishing } });
+    setTab('full');
+  }, [costing, blank, location.key]);
 
   const fullResult = useMemo(() => calculateFullCost(full), [full]);
 
@@ -206,23 +236,28 @@ const PrintingCostCalculator = () => {
     }));
   };
 
-  const handleSaveRates = () => {
-    saveReamRates(rates);
-    saveColourPlateCosts(plateCosts);
+  const handleSaveRates = async () => {
+    setSavingRates(true);
+    try {
+      await saveCalculatorRates({ rates, plateCosts, profitPct });
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'The rates could not be saved');
+      return;
+    } finally {
+      setSavingRates(false);
+    }
+    setShared(true);
     setFull((prev) => {
       const withPaper = applyPaperSelection(prev, rates, {});
-      return applyColourPlateCost(withPaper, plateCosts, withPaper.colour);
+      return { ...applyColourPlateCost(withPaper, plateCosts, withPaper.colour), profitPct };
     });
-    toast.success('Paper & plate rates saved on this browser');
+    toast.success('Rates saved for everyone, and for the AI Agent');
   };
 
   const handleResetRates = () => {
-    const nextRates = resetReamRates();
-    const nextPlates = resetColourPlateCosts();
-    setRates(nextRates);
-    setPlateCosts(nextPlates);
-    setFull(defaultFullForm(nextRates, nextPlates));
-    toast.message('Rates restored to default price list');
+    setRates(DEFAULT_REAM_RATES.map((row) => ({ ...row })));
+    setPlateCosts({ ...DEFAULT_COLOUR_PLATE_COSTS });
+    toast.message('Standard price list filled in. Press Save rates to use it.');
   };
 
   const handleSave = () => {
@@ -328,6 +363,8 @@ const PrintingCostCalculator = () => {
           <Badge variant="outline" className="w-fit">Live prices</Badge>
         </div>
       </div>
+
+      {canAccessModule('assistant') && <AskAgent />}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 max-w-5xl">
@@ -601,6 +638,12 @@ const PrintingCostCalculator = () => {
                       {' · '}Reams: {fullResult.reamsUsed.toFixed(2)}
                     </p>
                   </div>
+                  <NumField label="Profit %" value={full.profitPct} onChange={(v) => setFullField('profitPct', v)} step={0.5} />
+                  <div className="rounded-xl bg-[#24211e] p-3 text-white" data-testid="calculator-customer-rate">
+                    <p className="text-xs">Customer rate</p>
+                    <p className="text-2xl font-bold">{formatCurrency(fullResult.customerRate)}</p>
+                    <p className="text-sm">Per piece: <strong>{formatCurrency(fullResult.customerPerPiece)}</strong></p>
+                  </div>
                   <div className="flex flex-col gap-2 pt-2">
                     <Button style={{ backgroundColor: accent }} className="text-white" onClick={handleSave}>
                       <Save className="h-4 w-4 mr-2" />Save calculation
@@ -608,7 +651,7 @@ const PrintingCostCalculator = () => {
                     <Button variant="outline" onClick={handlePrint}>
                       <Printer className="h-4 w-4 mr-2" />Print / Export PDF
                     </Button>
-                    <Button variant="ghost" onClick={() => setFull(defaultFullForm(rates, plateCosts))}>
+                    <Button variant="ghost" onClick={() => setFull(defaultFullForm(rates, plateCosts, profitPct))}>
                       <RotateCcw className="h-4 w-4 mr-2" />Reset
                     </Button>
                   </div>
@@ -627,19 +670,21 @@ const PrintingCostCalculator = () => {
                 <div>
                   <CardTitle className="text-base">Paper rates (per 500 sheets)</CardTitle>
                   <p className="text-xs text-gray-500 font-normal mt-0.5">
-                    Edit rates for future updates. Saved on this browser. Costing auto-fills from type + size + GSM + quality.
+                    {shared ? 'The same rates for everyone. ' : 'These rates are only in this browser so far. '}
+                    {isAdmin ? 'Save rates puts them on every computer and phone, and the AI Agent prices with them.' : 'Only an admin can save them.'}
                   </p>
                 </div>
               </div>
-              <div className="flex gap-2 shrink-0">
+              {isAdmin && <div className="flex flex-wrap justify-end gap-2 shrink-0">
                 <Button variant="outline" size="sm" onClick={handleResetRates}>Reset defaults</Button>
-                <Button size="sm" className="text-white" style={{ backgroundColor: accent }} onClick={handleSaveRates}>
-                  <Save className="h-4 w-4 mr-1" />Save rates
+                <Button size="sm" className="text-white" style={{ backgroundColor: accent }} onClick={handleSaveRates} disabled={savingRates || shared === null}>
+                  <Save className="h-4 w-4 mr-1" />{savingRates ? 'Saving…' : 'Save rates'}
                 </Button>
-              </div>
+              </div>}
             </CardHeader>
             <CardContent className="pt-0 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-orange-100 bg-[#FFF6ED] p-3">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 rounded-xl border border-orange-100 bg-[#FFF6ED] p-3">
+                <NumField label="Usual profit %" value={profitPct} onChange={setProfitPct} step={0.5} />
                 {[
                   { key: 1, label: 'Single colour plates + tracing' },
                   { key: 2, label: '2 colour plates + tracing' },

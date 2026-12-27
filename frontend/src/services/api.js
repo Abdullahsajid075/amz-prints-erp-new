@@ -105,6 +105,12 @@ export const jobMaterialsAPI = {
   save: (id, data) => gasRequest('PUT', `/job-materials/${encodeURIComponent(id)}`, withToken({ data })),
 };
 
+/** The Cost Calculator's rates, the same for everyone. Empty until an admin has saved them. */
+export const calculatorRatesAPI = {
+  get: () => gasRequest('GET', '/calculator-rates', withToken()),
+  save: (data) => gasRequest('PUT', '/calculator-rates', withToken({ data })),
+};
+
 export const designersAPI = {
   getAll: (params) => gasRequest('GET', '/designers', withToken({ params })),
   getById: (id) => gasRequest('GET', `/designers/${id}`, withToken()),
