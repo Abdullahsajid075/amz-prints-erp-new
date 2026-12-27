@@ -1,25 +1,37 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Calculator, Check, GraduationCap, ListChecks, Loader2, PackageCheck, PackagePlus, Scale, ShoppingCart } from 'lucide-react';
+import { Calculator, Check, FilePen, GraduationCap, ListChecks, Loader2, PackageCheck, PackagePlus, Receipt, Scale, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import WhatsAppIcon from '@/components/shared/WhatsAppIcon';
 import { notifyOrderEvent } from '@/services/notifications';
 import { formatCurrency } from '@/utils/helpers';
 import { confirmCard, dismissCard } from './assistantChat';
 
-const ICONS = { costing: Calculator, order: ShoppingCart, order_status: ListChecks, lessons: GraduationCap, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
+const ICONS = { costing: Calculator, order: ShoppingCart, order_status: ListChecks, order_edit: FilePen, invoice: Receipt, invoice_edit: FilePen, lessons: GraduationCap, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
+
+const CHANGE_STYLES = { New: 'bg-emerald-100 text-emerald-900', Changed: 'bg-amber-100 text-amber-900', Removed: 'bg-red-100 text-red-900' };
+
+function tellCustomer({ order, invoice, event }) {
+  if (order) return notifyOrderEvent({ event: event || 'created', order, sendEmail: false });
+  const { customerName, customerPhone, orderId, totalAmount, balanceAmount } = invoice;
+  return notifyOrderEvent({ event: 'invoice_generated', order: { customerName, customerPhone, orderId, totalAmount, balanceAmount }, invoice, sendEmail: false });
+}
 
 function Line({ line, kind }) {
   const counted = line.quantity != null;
   return (
-    <li className="px-3 py-2">
+    <li className={`px-3 py-2 ${line.change === 'Removed' ? 'line-through decoration-gray-500' : ''}`} data-testid={line.change ? `assistant-line-${line.change.toLowerCase()}` : undefined}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="break-words font-medium text-gray-900">{line.name}</p>
+          <p className="break-words font-medium text-gray-900">
+            {line.change && <span className={`mr-1.5 inline-block rounded px-1.5 text-xs font-semibold no-underline ${CHANGE_STYLES[line.change]}`}>{line.change}</span>}
+            {line.name}
+          </p>
           <p className="text-xs text-gray-600">
             {counted && (line.job ? `Print job, quantity ${line.quantity}` : `${line.quantity} × ${formatCurrency(line.rate)}`)}
             {line.size && `, size ${line.size}`}
             {line.savedRate > 0 && ` (saved rate ${formatCurrency(line.savedRate)})`}
+            {line.was && ` (was ${line.was})`}
             {line.info}
             {line.cost != null && ` · Purchase price ${formatCurrency(line.cost)}`}
             {line.photo && ' · With your picture'}
@@ -83,7 +95,11 @@ export default function AssistantCard({ item }) {
       {card.lines.length > 0 && <ul className="divide-y divide-gray-100">{card.lines.map((line, index) => <Line key={index} line={line} kind={card.kind} />)}</ul>}
       {card.total != null && (
         <div className="space-y-0.5 border-t border-gray-200 px-3 py-2">
+          {card.sums?.map(({ label, amount }) => <p key={label} className="flex justify-between text-gray-600"><span>{label}</span><span>{amount < 0 ? `- ${formatCurrency(-amount)}` : formatCurrency(amount)}</span></p>)}
           <p className="flex justify-between text-base font-bold"><span>Total</span><span data-testid="assistant-card-total">{formatCurrency(card.total)}</span></p>
+          {card.previous > 0 && <p className="flex justify-between text-gray-600"><span>Previous balance</span><span>{formatCurrency(card.previous)}</span></p>}
+          {card.paid > 0 && <p className="flex justify-between text-gray-600"><span>Already paid</span><span>{formatCurrency(card.paid)}</span></p>}
+          {card.paid > 0 && <p className="flex justify-between text-gray-600"><span>Balance</span><span>{formatCurrency(Math.max(0, card.total + (card.previous || 0) - card.paid))}</span></p>}
           {card.advance > 0 && <p className="flex justify-between text-gray-600"><span>Cash advance</span><span>{formatCurrency(card.advance)}</span></p>}
           {card.advance > 0 && <p className="flex justify-between text-gray-600"><span>Balance</span><span>{formatCurrency(card.total - card.advance)}</span></p>}
         </div>
@@ -99,8 +115,8 @@ export default function AssistantCard({ item }) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p className="flex items-center gap-1.5 font-semibold text-emerald-800" data-testid="assistant-card-saved"><Check className="h-4 w-4" />{result.done}</p>
             {result.link && <Link to={result.link} className="font-medium text-[#a73206] underline max-md:py-2">{result.linkText}</Link>}
-            {result.order && (
-              <Button type="button" size="sm" variant="outline" onClick={() => notifyOrderEvent({ event: result.event || 'created', order: result.order, sendEmail: false })}>
+            {(result.order || result.invoice) && (
+              <Button type="button" size="sm" variant="outline" onClick={() => tellCustomer(result)}>
                 <WhatsAppIcon className="mr-1.5 h-4 w-4" />Tell customer
               </Button>
             )}

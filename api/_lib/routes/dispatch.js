@@ -3945,6 +3945,8 @@ async function dispatch(req, res) {
         return send(res, (await readAll('invoices', '*', newestFirst)).map(mapInvoice));
       }
       if (path === '/invoices' && method === 'POST') {
+        const again = await savedAlready('invoices', body.id);
+        if (again) return send(res, mapInvoice(again));
         if (body.customerId) {
           const custRow = await loadCustomer(body.customerId);
           assertCustomerNotBlocked(custRow);
@@ -3971,7 +3973,7 @@ async function dispatch(req, res) {
         if (clash) return sendError(res, `Order already on invoice ${clash.id}`, 400);
         const cashPaid = num(body.paidAmount != null ? body.paidAmount : body.paid);
         const row = {
-          id: id('inv'),
+          id: body.id || id('inv'),
           invoice_no: typedNo || autoNo,
           date: body.date || today(),
           due_date: body.dueDate || '',

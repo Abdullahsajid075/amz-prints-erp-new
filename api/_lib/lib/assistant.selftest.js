@@ -55,13 +55,14 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   await assert.rejects(assistantStep({ message: 'hi' }, { role: 'Staff', permissions: ['all'] }, context), (e) => e.statusCode === 403);
 
   // Staff are offered only the tools of the screens they may open.
-  assert.deepEqual(toolsFor({ role: 'Staff', permissions: ['assistant', 'orders'] }).map((t) => t.name), ['find_products', 'find_customers', 'find_orders', 'calculate', 'prepare_order', 'prepare_order_status']);
+  assert.deepEqual(toolsFor({ role: 'Staff', permissions: ['assistant', 'orders'] }).map((t) => t.name), ['find_products', 'find_customers', 'find_orders', 'calculate', 'prepare_order', 'prepare_order_status', 'prepare_order_edit', 'prepare_invoice']);
 
   const card = async (name, input, user = admin) => {
     answers = [call(name, input)];
     const step = await assistantStep({ message: 'x' }, user, context);
     assert.equal(step.done, false);
-    return { card: step.cards[0], told: step.append[2].parts[0].functionResponse, step };
+    // As the browser gets it.
+    return { card: step.cards[0] && JSON.parse(JSON.stringify(step.cards[0])), told: step.append[2].parts[0].functionResponse, step };
   };
   const refused = async (name, input, why, user) => {
     const { card: none, told } = await card(name, input, user);
@@ -119,10 +120,78 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   assert.match(moved.card.note, /email/);
   assert.match((await card('prepare_order_status', { order: 'ORD-0012ONL', status: 'Cancelled' })).card.note, /invoice/);
   await refused('prepare_order_status', { order: 'ORD-0012ONL', status: 'Ready for Delivery' }, /already at/);
-  await refused('prepare_order_status', { order: 'ORD-0012ONL', status: 'Delivered' }, /no invoice/);
+  const delivered = await card('prepare_order_status', { order: 'ORD-0012ONL', status: 'Delivered' });
+  assert.equal(delivered.card.save.needsInvoice, true);
+  assert.match(delivered.card.note, /on one first/);
   await refused('prepare_order_status', { order: 'ORD-0013ONL', status: 'Printing' }, /is Delivered/);
   await refused('prepare_order_status', { order: 'Ali', status: 'Printing' }, /no order/);
   await refused('prepare_order_status', { order: 'ORD-0014ONL', status: 'Printing' }, /no access/, { role: 'Staff', permissions: ['assistant', 'warehouse'] });
+
+  // Changes to a saved order keep the lines that are not named, and a job's price comes from its parts.
+  const bill = { id: 'inv1', invoiceNumber: 'INV-2026-00012', customerId: 'c5', customerName: 'Hamid', customerPhone: '0333-5555555', orderIds: ['ORD-0021ONL'], date: '2026-12-01', dueDate: '', items: [{ name: 'A4 Paper', quantity: 2, rate: 1800, sourceOrderId: 'ORD-0021ONL' }, { name: 'Delivery', quantity: 1, rate: 300, productType: 'Service' }], subtotal: 3900, taxRate: 0, tax: 0, discount: 0, previousBalance: 0, totalAmount: 3900, paidAmount: 3800, balanceAmount: 100, status: 'Partial', notes: '' };
+  const job = { productId: 'calc_1', name: 'Books', quantity: 10, rate: 200, size: 'A5', costing: { version: 2, materials: [{ productId: 'p1', name: 'A4 Paper', unit: 'own', sheetsPerPiece: 1, sheets: 1, rate: 1800 }], services: [{ productId: 's1', name: 'Binding', basis: 'job', quantity: 1, rate: 200, outside: false }], discount: 0, finalPrice: null } };
+  const person = { customerId: 'c5', customerName: 'Hamid', customerPhone: '03335555555', docType: 'Order', status: 'Printing', remarks: '', deliveryDate: '' };
+  const savedOrders = DATA['/orders'];
+  DATA['/orders'] = [
+    ...savedOrders,
+    { ...person, id: 'o21', orderId: 'ORD-0021ONL', invoiceNumber: 'INV-2026-00012', products: [{ productId: 'p1', name: 'A4 Paper', quantity: 2, rate: 1800 }], totalAmount: 3600, advancePayment: 3600 },
+    { ...person, id: 'o22', orderId: 'ORD-0022ONL', products: [{ productId: 'p1', name: 'A4 Paper', quantity: 2, rate: 1800 }, job], totalAmount: 5600, advancePayment: 500 },
+    { ...person, id: 'o23', orderId: 'ORD-0023ONL', customerId: 'c6', customerPhone: '03448888888', products: [{ productId: 's1', name: 'Binding', productType: 'Service', quantity: 1, rate: 400 }], totalAmount: 400, advancePayment: 0 },
+    { ...person, id: 'o24', orderId: 'ORD-0024ONL', status: 'Cancelled', products: [], totalAmount: 0 },
+  ];
+  DATA['/invoices'] = [bill, { ...bill, id: 'inv0', invoiceNumber: 'INV-2026-00011', status: 'Cancelled' }];
+
+  const edited = (await card('prepare_order_edit', { order: 'ORD-0022ONL', changes: [{ line: 1, quantity: 3, rate: 1700 }, { line: 2, discount: 100 }], add_lines: [{ type: 'direct', product_id: 's1', quantity: 2 }], delivery_date: '2099-01-01' })).card;
+  assert.equal(edited.total, 5100 + 1900 + 400);
+  assert.deepEqual(edited.save.now, [['A4 Paper', 3, 1700, ''], ['Books', 10, 190, 'A5'], ['Binding', 1, 400, '']]);
+  assert.deepEqual(edited.lines.map((l) => l.change), ['Changed', 'Changed', 'New']);
+  assert.equal(edited.save.change.deliveryDate, '2099-01-01');
+  assert.ok(!('advancePayment' in edited.save.change) && !('status' in edited.save.change));
+  const bigger = (await card('prepare_order_edit', { order: 'ORD-0022ONL', changes: [{ line: 1, remove: true }, { line: 2, quantity: 20, parts: [{ product_id: 'p1', quantity: 2 }] }] })).card;
+  assert.deepEqual([bigger.total, bigger.save.change.products.length, bigger.save.change.products[0].productId], [3600, 1, 'calc_1']);
+  assert.deepEqual((await card('prepare_order_edit', { order: 'ORD-0022ONL', remarks: 'Urgent' })).card.save, { orderId: 'o22', change: { remarks: 'Urgent' } });
+  const lowered = (await card('prepare_order_edit', { order: 'ORD-0021ONL', changes: [{ line: 1, quantity: 1 }] })).card;
+  assert.match(lowered.note, /INV-2026-00012 is corrected.*Rs 1,800 more/);
+  await refused('prepare_order_edit', { order: 'ORD-0022ONL', changes: [{ line: 2, quantity: 20 }] }, /also give parts.*product_id p1/);
+  await refused('prepare_order_edit', { order: 'ORD-0022ONL', changes: [{ line: 2, rate: 5 }] }, /parts and discount/);
+  await refused('prepare_order_edit', { order: 'ORD-0022ONL', changes: [{ line: 3, quantity: 1 }] }, /no line 3.*1\) A4 Paper/);
+  await refused('prepare_order_edit', { order: 'ORD-0023ONL', changes: [{ line: 1, quantity: 2 }] }, /whole price of Rs 400/);
+  await refused('prepare_order_edit', { order: 'ORD-0023ONL', changes: [{ line: 1, remove: true }] }, /at least one/);
+  await refused('prepare_order_edit', { order: 'ORD-0013ONL', remarks: 'x' }, /is Delivered/);
+  await refused('prepare_order_edit', { order: 'ORD-0022ONL' }, /changes nothing/);
+
+  // Invoices: from an order, on the bill that is still open, or without any order.
+  const fresh = (await card('prepare_invoice', { orders: ['ORD-0023ONL'], discount: 50, due_date: '2099-01-01' })).card;
+  assert.deepEqual([fresh.title, fresh.total, fresh.save.orderIds, fresh.save.change.discount], ['New invoice', 350, ['o23'], 50]);
+  const joined = (await card('prepare_invoice', { orders: ['ORD-0022ONL'] })).card;
+  assert.deepEqual(joined.save, { orderIds: ['o22'] });
+  assert.match(joined.note, /INV-2026-00012 becomes Rs 9,500/);
+  await refused('prepare_invoice', { orders: ['ORD-0022ONL'], discount: 50 }, /prepare_invoice_edit/);
+  await refused('prepare_invoice', { orders: ['ORD-0021ONL'] }, /already on invoice INV-2026-00012/);
+  await refused('prepare_invoice', { orders: ['ORD-0024ONL'] }, /cancelled/);
+  await refused('prepare_invoice', { orders: ['ORD-0022ONL', 'ORD-0023ONL'] }, /different customers/);
+  const loose = { customer_id: 'c1', lines: [{ product_id: 'p1', quantity: 2 }, { name: 'Board fitting', quantity: 1, rate: 1000 }], tax_percent: 10, discount: 60 };
+  const bare = (await card('prepare_invoice', loose)).card;
+  assert.deepEqual([bare.total, bare.save.body.tax, bare.save.body.subtotal, bare.save.body.paidAmount], [5000, 460, 4600, 0]);
+  await refused('prepare_invoice', loose, /no access/, { role: 'Staff', permissions: ['assistant', 'orders'] });
+  await refused('prepare_invoice', { ...loose, customer_id: 'c2' }, /blocked/);
+
+  const changed = (await card('prepare_invoice_edit', { invoice: 'inv-2026-00012', changes: [{ line: 2, rate: 200 }], discount: 100, due_date: '2027-01-10' })).card;
+  assert.deepEqual([changed.total, changed.paid, changed.save.change.dueDate, changed.save.change.items.length], [3700, 3800, '2027-01-10', 2]);
+  assert.match(changed.note, /Rs 100 more/);
+  assert.ok(!('paidAmount' in changed.save.change));
+  assert.deepEqual((await card('prepare_invoice_edit', { invoice: 'INV-2026-00012', notes: 'Thanks' })).card.save, { invoiceId: 'inv1', change: { notes: 'Thanks' } });
+  await refused('prepare_invoice_edit', { invoice: 'INV-2026-00012', changes: [{ line: 1, quantity: 1 }] }, /belongs to order ORD-0021ONL/);
+  await refused('prepare_invoice_edit', { invoice: 'INV-2026-00012', discount: 5000 }, /cannot be more/);
+  await refused('prepare_invoice_edit', { invoice: 'INV-2026-00011', notes: 'x' }, /cancelled/);
+  await refused('prepare_invoice_edit', { invoice: 'INV-9', notes: 'x' }, /no invoice/);
+  const bills = async (query, status) => {
+    answers = [call('find_invoices', { query, status })];
+    return (await assistantStep({ message: 'x' }, admin, context)).append[2].parts[0].functionResponse.response.output.invoices.map((inv) => inv.invoice);
+  };
+  assert.deepEqual(await bills('invoice 12'), ['INV-2026-00012']);
+  assert.deepEqual(await bills('ORD-0021ONL', 'Open'), ['INV-2026-00012']);
+  DATA['/orders'] = savedOrders;
 
   // What an admin teaches is prepared as a card, and goes along with every later question.
   const taught = await card('prepare_lessons', { save: [{ topic: 'Offset printing', text: 'Plate Rs 700 each' }] });

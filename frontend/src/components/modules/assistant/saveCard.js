@@ -1,7 +1,19 @@
-import { assistantAPI, ordersAPI, productsAPI, purchasesAPI, vendorsAPI } from '@/services/api';
+import { assistantAPI, invoicesAPI, ordersAPI, productsAPI, purchasesAPI, vendorsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { emailNoticeText } from '@/utils/orderEmail';
 import { compressGalleryImageFile } from '@/utils/productImage';
+
+const facts = (lines) => JSON.stringify((lines || []).map((line) => [line.name || '', Number(line.quantity) || 0, Number(line.rate) || 0, line.size || '']));
+
+/** Reads the entry afresh, not from the short cache of the lists. */
+async function fresh(api, id) {
+  clearGasCache();
+  return (await api.getById(id)).data;
+}
+
+const invoiceResult = (invoice, note, done) => ({
+  note, done, invoice, link: `/invoices/${encodeURIComponent(invoice.id)}`, linkText: 'Open invoice',
+});
 
 /**
  * Saves a card the person approved, through the same requests as the ERP's own forms.
@@ -22,6 +34,7 @@ const SAVERS = {
   },
 
   async order_status({ save }) {
+    if (save.needsInvoice) await ordersAPI.createInvoice(save.orderId);
     const { data } = await ordersAPI.updateStatus(save.orderId, save.status);
     return {
       note: `Order ${data.orderId} was moved to ${save.status}.`,
@@ -32,6 +45,48 @@ const SAVERS = {
       event: save.confirmsWebsiteOrder ? 'website_confirmed' : 'status',
       warning: [data.jobNotice, data.invoiceSync?.message, emailNoticeText(data)].filter(Boolean).join('. '),
     };
+  },
+
+  async order_edit({ save }) {
+    if (save.was) {
+      const now = facts((await fresh(ordersAPI, save.orderId)).products);
+      // Pressing Save again after a lost connection finds the new lines already there.
+      if (now !== JSON.stringify(save.was) && now !== JSON.stringify(save.now)) throw new Error('This order was changed in the meantime. Ask the AI Agent to prepare the change again.');
+    }
+    const { data } = await ordersAPI.update(save.orderId, save.change);
+    return {
+      note: `Order ${data.orderId} was changed. Its total is Rs ${data.totalAmount}.`,
+      done: `${data.orderId} changed`,
+      link: `/orders/${encodeURIComponent(save.orderId)}`,
+      linkText: 'Open order',
+      warning: [data.jobNotice, emailNoticeText(data)].filter(Boolean).join('. '),
+    };
+  },
+
+  async invoice({ save }) {
+    if (save.body) {
+      const { data } = await invoicesAPI.create(save.body);
+      return invoiceResult(data, `Invoice ${data.invoiceNumber} for ${data.customerName} was made.`, `Saved as ${data.invoiceNumber}`);
+    }
+    // An order that is on an invoice already stays there, so this can be repeated.
+    let made;
+    for (const orderId of save.orderIds) made = (await ordersAPI.createInvoice(orderId)).data;
+    let invoice = await fresh(invoicesAPI, made.invoiceId);
+    if (save.change) {
+      if (facts(invoice.items) !== JSON.stringify(save.was)) throw new Error(`Invoice ${invoice.invoiceNumber} was made, but it holds other items than this card, so the rest was not set. Open the invoice to check it.`);
+      invoice = (await invoicesAPI.update(invoice.id, save.change)).data;
+    }
+    return invoiceResult(invoice, `Invoice ${invoice.invoiceNumber} for ${invoice.customerName} was made.`, `Saved as ${invoice.invoiceNumber}`);
+  },
+
+  async invoice_edit({ save }) {
+    if (save.was) {
+      const now = await fresh(invoicesAPI, save.invoiceId);
+      const same = ({ lines, taxRate, discount }) => facts(now.items) === JSON.stringify(lines) && now.taxRate === taxRate && now.discount === discount;
+      if (!same(save.was) && !same(save.now)) throw new Error('This invoice was changed in the meantime. Ask the AI Agent to prepare the change again.');
+    }
+    const { data } = await invoicesAPI.update(save.invoiceId, save.change);
+    return invoiceResult(data, `Invoice ${data.invoiceNumber} was changed. Its total is Rs ${data.totalAmount}.`, `${data.invoiceNumber} changed`);
   },
 
   async lessons({ save }) {
