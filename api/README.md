@@ -54,3 +54,14 @@ writes. Visible ERP tabs share one order list across Orders, the sidebar, the la
 and Overview. Orders are loaded once, then the list screens receive changed and
 deleted rows. The API uses its existing server-only Supabase key for these
 checks.
+
+## Daily backup
+
+The first request of each day (Pakistan time) saves the whole database to `~/erp-backups` on
+the web server (`_lib/lib/onlineBackup.js`): 14 daily files and one a month for 6 months.
+Administrators see, download and start backups in Settings > System. `ERP_BACKUP_DIR` moves
+the folder. Without it only a server with `NODE_ENV=production` makes backups.
+
+To restore, put the file into `%LOCALAPPDATA%\AMZ ERP Data\backups` on the computer with the
+local ERP, open `http://localhost:3210/local/` and choose it under "Is computer ki backup file
+se wapas". From there the data can be moved into an empty Supabase project.

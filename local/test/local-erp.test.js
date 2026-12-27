@@ -119,7 +119,7 @@ before(async () => {
 });
 
 after(async () => {
-  for (const office of [first, second]) if (office.child && office.child.exitCode == null) await office.stop().catch(() => office.child.kill());
+  for (const office of [first, second, third]) if (office.child && office.child.exitCode == null) await office.stop().catch(() => office.child.kill());
   await online?.end();
   await backup?.end();
   ctl('stop', '-D', CLOUD, '-m', 'fast', '-w');
@@ -133,6 +133,7 @@ test('the real Supabase pooler presents a certificate this program trusts', { sk
 
 const first = new Office('first');
 const second = new Office('second');
+const third = new Office('third');
 
 test('connection strings as the Supabase dashboard shows them', () => {
   const url = 'postgresql://postgres.abcd:[YOUR-PASSWORD]@aws-0-eu-west-1.pooler.supabase.com:6543/postgres';
@@ -281,4 +282,73 @@ test('the daily file restores, and a damaged one is refused without losing data'
   const done = await second.local('restoreFile', { name: daily.name });
   assert.equal(done.error, undefined);
   assert.equal((await second.erp('GET', '/customers')).length, 1501);
+});
+
+test('the daily backup of the online ERP restores here, complete', async () => {
+  Object.assign(process.env, { AMZ_ERP_RUNTIME: path.join(APP, 'runtime'), AMZ_ERP_DATA: first.data });
+  const { startPostgrest } = require('../lib/database');
+  const databasePort = Number(fs.readFileSync(path.join(first.data, 'database', 'postmaster.pid'), 'utf8').split('\n')[3]);
+  const open = async (office) => {
+    const db = new pg.Client({ host: '127.0.0.1', port: Number(fs.readFileSync(path.join(office.data, 'database', 'postmaster.pid'), 'utf8').split('\n')[3]), user: 'postgres', password: office.config.databasePassword, database: 'postgres', options: '-c timezone=UTC' });
+    await db.connect();
+    return db;
+  };
+  const db = await open(first);
+  // The first computer's database stands in for Supabase, with rows of the kinds that are easy to lose.
+  await db.query("insert into purchases (id, purchase_no, items) values ('po1', 'PO-1', $1)", [JSON.stringify([{ name: 'Paper', picture: PHOTO }])]);
+  await db.query("update customers set photo = $1, notes = E'Line one\\nLine two \\t \u2028 \u0627\u0631\u062f\u0648' where id = 'c3'", [PHOTO]);
+  const rest = await startPostgrest(first.config, databasePort);
+  let read = 0;
+  const supabase = http.createServer((req, res) => {
+    http.get({ host: '127.0.0.1', port: rest.port, path: req.url.slice('/rest/v1'.length), headers: req.headers }, (answer) => {
+      res.writeHead(answer.statusCode, answer.headers);
+      answer.on('data', (part) => { read += part.length; });
+      answer.pipe(res);
+    }).on('error', () => res.destroy());
+  });
+  await new Promise((resolve) => { supabase.listen(0, '127.0.0.1', resolve); });
+  const folder = path.join(WORK, 'web backups');
+  try {
+    Object.assign(process.env, {
+      SUPABASE_URL: `http://127.0.0.1:${supabase.address().port}`, SUPABASE_API_KEY: rest.key,
+      ERP_CACHE_DIR: path.join(WORK, 'web cache'), ERP_BACKUP_DIR: folder,
+    });
+    const { runBackup, backupStatus, backupFile } = require(path.join(APP, 'api', '_lib', 'lib', 'onlineBackup.js'));
+    await runBackup();
+    const { files: [{ name }], counts, error, late } = backupStatus();
+    assert.deepEqual([counts.orders, error, late], [1200, '', false]);
+    const firstRead = read;
+    await runBackup();
+    assert.ok(read - firstRead < firstRead - PHOTO.length * 2, 'photos of products and customers are read once');
+    assert.equal(backupStatus().files.length, 1);
+    assert.equal(backupFile('../status.json'), '');
+
+    await third.start();
+    fs.mkdirSync(path.join(third.data, 'backups'), { recursive: true });
+    fs.copyFileSync(backupFile(name), path.join(third.data, 'backups', name));
+    const done = await third.local('restoreFile', { name });
+    assert.equal(done.error, undefined);
+    const copy = await open(third);
+    try {
+      const { rows } = await db.query("select relname as t from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and relname not like 'erp_order_%'");
+      assert.ok(rows.length > 18);
+      for (const { t } of rows) {
+        const sql = `select count(*)::int as n, md5(string_agg(d, '|' order by d collate "C")) as sum from (select to_jsonb(t)::text from public."${t}" t) x(d)`;
+        assert.deepEqual((await copy.query(sql)).rows, (await db.query(sql)).rows, t);
+      }
+    } finally { await copy.end(); }
+    assert.ok((await third.login('admin', 'Office#2026')).token);
+
+    // A failed run leaves the good file alone and is reported.
+    rest.stop();
+    await assert.rejects(runBackup());
+    assert.ok(backupStatus().error);
+    assert.equal(backupStatus().files[0].name, name);
+    assert.deepEqual(fs.readdirSync(folder).sort(), [name, 'status.json']);
+  } finally {
+    rest.stop();
+    supabase.close();
+    supabase.closeAllConnections();
+    await db.end();
+  }
 });

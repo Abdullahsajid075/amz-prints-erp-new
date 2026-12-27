@@ -26,6 +26,7 @@ import InvoiceTemplatePicker from '@/components/modules/invoices/InvoiceTemplate
 import GuideBook from '@/components/modules/settings/GuideBook';
 import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import InventoryModeCard from '@/components/modules/inventory/InventoryModeCard';
+import BackupCard from '@/components/modules/settings/BackupCard';
 import OrderEmailCard from '@/components/modules/settings/OrderEmailCard';
 
 const defaultSettings = {
@@ -66,7 +67,7 @@ const defaultSettings = {
     whatsappTemplates: {},
     emailSubjects: {},
   },
-  system: { currency: 'PKR', dateFormat: 'DD MMM YYYY', backupEnabled: true, backupFrequency: 'daily' },
+  system: { currency: 'PKR', dateFormat: 'DD MMM YYYY' },
   guidebook: { openingHours: '', escalation: '', houseRules: '', supportNotes: '' },
 };
 
@@ -1188,15 +1189,9 @@ const Settings = () => {
                   <SelectContent><SelectItem value="DD MMM YYYY">DD MMM YYYY</SelectItem><SelectItem value="DD/MM/YYYY">DD/MM/YYYY</SelectItem><SelectItem value="MM/DD/YYYY">MM/DD/YYYY</SelectItem><SelectItem value="YYYY-MM-DD">YYYY-MM-DD</SelectItem></SelectContent>
                 </Select>
               </div>
-              <div className="col-span-2 flex items-center justify-between"><Label>Auto Backup</Label><Switch checked={settings.system.backupEnabled} onCheckedChange={(v) => update('system', 'backupEnabled', v)} /></div>
-              <div><Label>Backup Frequency</Label>
-                <Select value={settings.system.backupFrequency} onValueChange={(v) => update('system', 'backupFrequency', v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="hourly">Hourly</SelectItem><SelectItem value="daily">Daily</SelectItem><SelectItem value="weekly">Weekly</SelectItem></SelectContent>
-                </Select>
-              </div>
             </CardContent>
           </Card>
+          <div className="mt-4"><BackupCard /></div>
         </TabsContent>
 
         <TabsContent value="guidebook">

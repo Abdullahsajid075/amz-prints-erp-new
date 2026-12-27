@@ -1,4 +1,4 @@
-import { gasRequest, withToken } from './gasClient';
+import { downloadFile, gasRequest, withToken } from './gasClient';
 import { tokenStorage } from './tokenStorage';
 import { tasksAPI, broadcastsAPI } from './opsFallback';
 import { appendOrderToInvoicePayload } from '@/utils/invoiceOrders';
@@ -168,6 +168,12 @@ export const expensesAPI = {
 export const settingsAPI = {
   get: () => gasRequest('GET', '/settings', withToken()),
   update: (data) => gasRequest('PUT', '/settings', withToken({ data })),
+};
+
+export const backupsAPI = {
+  get: () => gasRequest('GET', '/backups', withToken()),
+  run: () => gasRequest('POST', '/backups', withToken({ data: {} })),
+  download: (name) => downloadFile('/backups/file', name),
 };
 
 export const posRegisterAPI = {
