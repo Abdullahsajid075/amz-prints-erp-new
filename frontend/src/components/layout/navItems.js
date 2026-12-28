@@ -185,6 +185,7 @@ const INNER_TITLES = [
   [/^\/invoices\/[^/]+$/, 'Invoice'],
   [/^\/purchases\/assets$/, 'Company assets'],
   [/^\/purchases\/orders\/[^/]+$/, 'Purchase order'],
+  [/^\/purchases\/vendors\/[^/]+$/, 'Vendor statement'],
   [/^\/hr/, 'Employees'],
 ];
 

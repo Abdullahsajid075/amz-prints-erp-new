@@ -1,25 +1,6 @@
+import { purchaseBills, purchaseOutstanding, purchaseTotal } from './spending.js';
+
 /** Shared vendor / purchase payable helpers */
-
-export function isPurchaseCancelled(status) {
-  return /cancel|revers/i.test(String(status || ''));
-}
-
-export function isPurchaseFullyPaid(purchase = {}) {
-  const status = String(purchase.status || purchase.paymentStatus || '').toLowerCase();
-  if (/fully\s*paid|^paid$/.test(status)) return true;
-  const total = Number(purchase.totalAmount ?? purchase.total ?? 0);
-  const paid = Number(purchase.paidAmount ?? purchase.paid ?? 0);
-  return total > 0 && paid >= total;
-}
-
-/** Remaining amount owed to vendor on one PO */
-export function purchaseOutstanding(purchase = {}) {
-  if (isPurchaseCancelled(purchase.status)) return 0;
-  if (isPurchaseFullyPaid(purchase)) return 0;
-  const total = Number(purchase.totalAmount ?? purchase.total ?? 0);
-  const paid = Number(purchase.paidAmount ?? purchase.paid ?? 0);
-  return Math.max(0, total - paid);
-}
 
 /** Sum of all unpaid / partial purchase balances */
 export function totalVendorPayables(purchases = []) {
@@ -29,15 +10,13 @@ export function totalVendorPayables(purchases = []) {
 /** Per-vendor aggregates from purchases list */
 export function aggregateVendorPurchases(purchases = []) {
   const byVendor = {};
-  (purchases || []).forEach((p) => {
-    if (isPurchaseCancelled(p.status)) return;
+  purchaseBills(purchases || []).forEach((p) => {
     const key = String(p.vendorId || p.vendorName || '').trim();
     if (!key) return;
     if (!byVendor[key]) {
       byVendor[key] = { totalPurchases: 0, outstandingBalance: 0, count: 0 };
     }
-    const total = Number(p.totalAmount ?? p.total ?? 0);
-    byVendor[key].totalPurchases += total;
+    byVendor[key].totalPurchases += purchaseTotal(p);
     byVendor[key].outstandingBalance += purchaseOutstanding(p);
     byVendor[key].count += 1;
   });

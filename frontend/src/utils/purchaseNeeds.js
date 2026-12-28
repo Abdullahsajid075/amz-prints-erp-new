@@ -1,5 +1,6 @@
 import { isServiceItem, tracksInventory } from './inventoryTrack.js';
 import { openJobMaterials } from './jobCosting.js';
+import { isBill } from './spending.js';
 
 function qtyOf(v) {
   return Math.max(0, Number(v) || 0);
@@ -29,7 +30,7 @@ export function isCoveringPurchase(purchase) {
   const s = String(purchase.status || '').trim().toLowerCase();
   if (!s) return true;
   if (/cancel|revers/.test(s)) return false;
-  if (/received|complete/.test(s)) return false;
+  if (/complete/.test(s) || isBill(purchase)) return false;
   return true;
 }
 

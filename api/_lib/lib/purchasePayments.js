@@ -7,6 +7,7 @@
 const { supabase } = require('../db');
 const { today, num } = require('./util');
 const { isCancelledStatus } = require('./ledger');
+const { loadVendor, unpaidBills } = require('./vendorAccounts');
 
 const NOT_INSTALLED = ['PGRST202', '42883', '42501'];
 const fail = (message, statusCode = 409) => Object.assign(new Error(message), { statusCode });
@@ -74,6 +75,64 @@ async function payPurchase({ purchaseId, paymentId, amount, date, method, notes 
   throw error;
 }
 
+/** Same rule as allocateVendorPayment in the screens: a bill of exactly this amount first, then the oldest. */
+function allocate(bills, amountCents) {
+  const pending = [...bills];
+  const parts = [];
+  let left = amountCents;
+  while (left > 0 && pending.length) {
+    const exact = pending.findIndex((bill) => bill.dueCents === left);
+    const [bill] = pending.splice(Math.max(0, exact), 1);
+    const amount = Math.min(left, bill.dueCents);
+    parts.push({ id: bill.id, number: bill.number, amountCents: amount, beforeCents: bill.dueCents });
+    left -= amount;
+  }
+  return parts;
+}
+
+/**
+ * One payment on a vendor's account, spread over bills of received goods only.
+ * The database's own erp_record_vendor_payment also pays orders that have not arrived, so it is not used.
+ */
+async function payVendor({ vendorId, requestId, amountCents, date, method, notes, allocations }) {
+  const paymentId = `vpay_${requestId}`;
+  const { data: saved, error } = await supabase.from('payments').select('*').eq('id', paymentId).maybeSingle();
+  if (error) throw error;
+  if (saved) {
+    if (String(saved.customer_id) === String(vendorId) && cents(saved.amount) === amountCents) return saved;
+    throw fail('That payment reference was already used.');
+  }
+  const { vendor, purchases } = await loadVendor(vendorId);
+  const bills = unpaidBills(purchases);
+  const due = bills.reduce((sum, bill) => sum + bill.dueCents, 0);
+  if (amountCents > due) throw fail('The payment is more than the bills of this vendor. Review the bills.');
+  const plan = allocate(bills, amountCents);
+  const key = (parts) => JSON.stringify(parts.map((part) => [String(part?.id), part?.amountCents]));
+  if (key(plan) !== key(allocations)) throw fail('The bills of this vendor have changed. Review them again.');
+
+  const done = [];
+  const undo = async () => { for (const { after, before } of done.reverse()) await setPaid(after, before); };
+  try {
+    for (const part of plan) {
+      const bill = await readBill(part.id);
+      if (!bill || cents(bill.total) - cents(bill.paid_amount) !== part.beforeCents) throw fail('The bills of this vendor have changed. Review them again.');
+      done.push({ after: await setPaid(bill, cents(bill.paid_amount) + part.amountCents), before: cents(bill.paid_amount) });
+    }
+    const payment = {
+      id: paymentId, date, type: 'outflow', category: 'Vendor Payment', ref_id: paymentId,
+      customer_id: vendor.id, customer_name: vendor.name || '', party_phone: vendor.phone || '',
+      amount: amountCents / 100, method, notes: notes || '',
+      balance_due: (due - amountCents) / 100, total_amount: due / 100, vendor_allocations: plan,
+    };
+    const { error: insertError } = await supabase.from('payments').insert(payment);
+    if (insertError) throw insertError;
+    return payment;
+  } catch (err) {
+    await undo();
+    throw err;
+  }
+}
+
 /**
  * The bills a vendor payment was used on, as [{ bill, cents }]. An entry typed by
  * hand on the Payments page never changed a bill, so it has none.
@@ -120,4 +179,4 @@ function assertPaidStays(bill, next) {
   }
 }
 
-module.exports = { assertPaidStays, billsOfPayment, payPurchase, returnToBills };
+module.exports = { assertPaidStays, billsOfPayment, payPurchase, payVendor, returnToBills };

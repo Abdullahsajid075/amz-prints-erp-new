@@ -111,8 +111,9 @@ const {
   syncLinkedOrderBalances,
   updateLinkedInvoice,
 } = require('../lib/orderPayments');
-const { assertPaidStays, payPurchase } = require('../lib/purchasePayments');
-const { livePurchases, purchaseSpending, withoutBillPayments } = require('../lib/spending');
+const { assertPaidStays, payPurchase, payVendor } = require('../lib/purchasePayments');
+const { accountPaymentsReady, vendorBills, vendorStatement } = require('../lib/vendorAccounts');
+const { billDate, purchaseBills, purchaseSpending, withoutBillPayments } = require('../lib/spending');
 const { linesOf, linesToSave, purchaseIdFromCode, vendorCopy, withoutPictures } = require('../lib/purchaseOrders');
 const { findDuplicateContact, duplicateContactMessage, normPhone } = require('../lib/duplicateGuard');
 const { assistantStep, assistantStatus, canUse } = require('../lib/assistant');
@@ -369,17 +370,14 @@ const LEAN_PAYMENT_COLS = 'id,date,type,amount,customer_id,customer_name,party_p
 /** Live expenses table has approved, not status. */
 const LEAN_EXPENSE_COLS = 'id,date,amount,approved,description,category,payment_method,paid_to';
 /** Live purchases table has date, not purchase_date. */
-const LEAN_PURCHASE_COLS = 'id,purchase_no,date,vendor_id,vendor_name,total,paid_amount,status';
+const LEAN_PURCHASE_COLS = 'id,purchase_no,date,vendor_id,vendor_name,total,paid_amount,status,actual_delivery_date,notes';
 
 async function loadVendorPayables(vendors) {
-  const { data, error } = await supabase.rpc('erp_vendor_payable_totals');
-  if (!error) return vendors.map((row) => ({
-    ...mapVendor({ ...row, outstanding_balance: data?.[row.id] || 0 }),
-    accountPaymentsEnabled: true,
+  const [purchases, accountPaymentsEnabled] = await Promise.all([dbSelect('purchases', LEAN_PURCHASE_COLS), accountPaymentsReady()]);
+  return vendors.map((row) => ({
+    ...mapVendor({ ...row, outstanding_balance: computeVendorOutstanding(row, purchases, vendors) }),
+    accountPaymentsEnabled,
   }));
-  if (!['PGRST202', '42883', '42501'].includes(error.code)) throw error;
-  const purchases = await dbSelect('purchases', LEAN_PURCHASE_COLS);
-  return vendors.map((row) => mapVendor({ ...row, outstanding_balance: computeVendorOutstanding(row, purchases, vendors) }));
 }
 
 function canRecordVendorPayment(user) {
@@ -418,8 +416,8 @@ function buildMonthlySales(orders, expenses, purchases) {
     if (!index[key]) return;
     index[key].expenses += num(e.amount);
   });
-  livePurchases(purchases).forEach((p) => {
-    const key = dateKey(p.date).slice(0, 7);
+  purchaseBills(purchases).forEach((p) => {
+    const key = billDate(p).slice(0, 7);
     if (index[key]) index[key].expenses += num(p.total);
   });
   return months;
@@ -907,12 +905,16 @@ async function rememberMaterials(products) {
   if (Object.keys(fresh).length) await saveSettingsObject({ [MATERIALS_KEY]: { ...setup, ...fresh } });
 }
 
+/** A service or market item written by hand. It is on the bill only, even when a product has the same name. */
+const isTypedLine = (item) => !item.productId && item.productType === 'Service';
+
 /** Brings `arrived` lines into stock and takes `returned` lines out. The same line in both changes nothing. */
 async function movePurchaseStock(arrived, returned = []) {
   const rows = await dbSelect('products', 'id,name,stock,product_type,category,track_inventory,variations');
   const moves = new Map();
   for (const [items, sign] of [[arrived, 1], [returned, -1]]) {
     for (const item of asArray(items)) {
+      if (isTypedLine(item)) continue;
       const row = findCatalogProduct(rows, item);
       if (!row || isServiceProduct(row) || !productTracksInventory(row)) continue;
       const key = `${row.id}|${item.variationId || item.variation_id || ''}`;
@@ -995,7 +997,7 @@ async function applyPurchaseInventoryTransition(existing, row) {
 function unitCosts(items, catalog) {
   const bought = new Map();
   for (const item of asArray(items)) {
-    const product = findCatalogProduct(catalog, item);
+    const product = isTypedLine(item) ? null : findCatalogProduct(catalog, item);
     if (!product || isServiceProduct(product) || !(num(item.rate) > 0) || !(num(item.quantity) > 0)) continue;
     const { quantity, amount } = bought.get(product.id) || { quantity: 0, amount: 0 };
     bought.set(product.id, { quantity: quantity + num(item.quantity), amount: amount + num(item.quantity) * num(item.rate) });
@@ -2736,7 +2738,7 @@ async function dispatch(req, res) {
       const realOrders = (orders || []).filter((o) => !isQuotation(o) && inRange(o.date) && !isCancelledStatus(o.status));
       const allDatedOrders = (orders || []).filter((o) => !isQuotation(o) && inRange(o.date));
       const expenseRows = (expenses || []).filter((e) => inRange(e.date) && expenseIsApproved(e));
-      const purchaseRows = (purchases || []).filter((p) => inRange(p.date || p.purchase_date));
+      const purchaseRows = (purchases || []).filter((p) => inRange(billDate(p)));
       const invoiceRows = (invoices || []).filter((inv) => inRange(inv.date) && !isCancelledStatus(inv.status));
       const paymentRows = (payments || []).filter((p) => inRange(p.date));
       const revenue = realOrders.reduce((s, o) => s + num(o.total_amount), 0);
@@ -3609,14 +3611,18 @@ async function dispatch(req, res) {
     }
 
     if (path === '/vendors' || path.startsWith('/vendors/')) {
+      const account = path.match(/^\/vendors\/([^/]+)\/statement$/);
+      if (account && method === 'GET') {
+        if (!['vendors', 'purchases', 'accounts'].some((key) => canUse(sanitizeUser(user), key))) return sendError(res, 'You do not have access to vendor accounts.', 403);
+        const [{ vendor, ...statement }, accountPaymentsEnabled] = await Promise.all([vendorStatement(decodeURIComponent(account[1])), accountPaymentsReady()]);
+        return send(res, { accountPaymentsEnabled, vendor: mapVendor({ ...vendor, outstanding_balance: statement.payable }), ...statement });
+      }
       const vendorPayment = path.match(/^\/vendors\/([^/]+)\/(payables|pay)$/);
       if (vendorPayment) {
         if (!canRecordVendorPayment(user)) return sendError(res, 'You do not have permission to record vendor payments', 403);
         const vendorId = decodeURIComponent(vendorPayment[1]);
-        let result;
-        if (method === 'GET' && vendorPayment[2] === 'payables') {
-          result = await supabase.rpc('erp_vendor_payables', { p_vendor_id: vendorId });
-        } else if (method === 'POST' && vendorPayment[2] === 'pay') {
+        if (method === 'GET' && vendorPayment[2] === 'payables') return send(res, { purchases: await vendorBills(vendorId) });
+        if (method === 'POST' && vendorPayment[2] === 'pay') {
           if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(body.requestId || '')
             || !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0
             || !/^\d{4}-\d{2}-\d{2}$/.test(body.date || '')
@@ -3624,30 +3630,23 @@ async function dispatch(req, res) {
             || !Array.isArray(body.allocations) || !body.allocations.length) {
             return sendError(res, 'Enter a valid payment amount, date and method', 400);
           }
-          result = await supabase.rpc('erp_record_vendor_payment', {
-            p_vendor_id: vendorId,
-            p_request_id: body.requestId,
-            p_amount_cents: body.amountCents,
-            p_date: body.date,
-            p_method: body.method.trim(),
-            p_notes: String(body.notes || '').trim().slice(0, 2000),
-            p_allocations: body.allocations,
+          if (!await accountPaymentsReady()) return sendError(res, 'Vendor payment service is not ready', 503);
+          const payment = await payVendor({
+            vendorId,
+            requestId: body.requestId,
+            amountCents: body.amountCents,
+            date: body.date,
+            method: body.method.trim(),
+            notes: String(body.notes || '').trim().slice(0, 2000),
+            allocations: body.allocations,
           });
-        } else return sendError(res, 'Not found', 404);
-
-        const { data, error } = result;
-        if (error?.code === 'PT409') return sendError(res, error.message, 409);
-        if (error?.code === 'P0002') return sendError(res, 'Vendor not found', 404);
-        if (['PGRST202', '42883', '42501'].includes(error?.code)) return sendError(res, 'Vendor payment service is not ready', 503);
-        if (['22023', '22007', '22008'].includes(error?.code)) return sendError(res, 'Enter a valid payment amount, date and method', 400);
-        if (error) throw error;
-        return method === 'GET'
-          ? send(res, { purchases: data || [] })
-          : send(res, {
-            payment: mapPayment(data),
-            allocations: data.vendor_allocations,
-            whatsapp: await notifyVendorPayment(data, getSettingsObject),
+          return send(res, {
+            payment: mapPayment(payment),
+            allocations: payment.vendor_allocations,
+            whatsapp: await notifyVendorPayment(payment, getSettingsObject),
           });
+        }
+        return sendError(res, 'Not found', 404);
       }
       if (method === 'GET' && path === '/vendors') {
         const vendors = await dbSelect('vendors', '*', (query) => query.order('created_at', { ascending: false }));

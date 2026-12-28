@@ -10,19 +10,22 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { FormSection } from '@/components/ui/form-section';
 import { purchasesAPI, vendorsAPI, ordersAPI, productsAPI, settingsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
-import { formatCurrency, formatDate, toDateInputValue, PO_WORKFLOW_STATUSES, normalizePoStatus, isPoPayable, isPoReceived } from '@/utils/helpers';
+import { formatCurrency, formatDate, toDateInputValue } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
 import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
 import PurchaseSectionNav from './PurchaseSectionNav';
 import purchaseDeadline from '@/utils/purchaseDeadline';
-import { purchaseLineName, purchaseNotes } from '@/utils/purchaseOrder';
+import { isTypedLine, PURCHASE_STATE_STYLES, purchaseBody, purchaseLineName, purchaseLinesTotal, purchaseNotes, purchaseState } from '@/utils/purchaseOrder';
+import { billDate, isBill, purchaseOutstanding } from '@/utils/spending';
+import ReceivePurchaseDialog from './ReceivePurchaseDialog';
 import PurchasePicture, { PasteCatcher } from './PurchasePicture';
 import { sendPurchaseOrder } from './sendPurchaseOrder';
 import { finishPaymentRecording } from '@/utils/paymentActions';
@@ -32,12 +35,13 @@ import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
 import { purchasePrice, sellingPrice } from '@/utils/productPrices';
 import { isServiceItem } from '@/utils/inventoryTrack';
 import ProductPicker from '@/components/shared/ProductPicker';
-import { Plus, Search, Edit, Trash2, ShoppingBag, PackageCheck, X, Save, FileText, PackagePlus, Building2, Truck, CreditCard, CalendarDays, Clock3, Eye, Printer } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, ShoppingBag, PackageCheck, X, Save, FileText, PackagePlus, Building2, Truck, CreditCard, CalendarDays, Clock3, Eye, Printer, Ban, RotateCcw, ReceiptText, Wrench } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 
-const PO_STATUS = PO_WORKFLOW_STATUSES;
-const isOpenPurchase = (purchase) => isPoPayable(purchase.status) && !isPoReceived(purchase.status);
+const STATES = ['Upcoming', 'Received', 'Cancelled'];
+const MARKET = 'Market purchase';
+const isUpcoming = (purchase) => purchaseState(purchase) === 'Upcoming';
 
 const PURCHASE_SORT_OPTS = [
   { value: 'date', label: 'Date' },
@@ -67,21 +71,22 @@ function vendorPreviousPayable(purchases, vendorId, excludeId) {
   return (purchases || []).reduce((sum, p) => {
     if (String(p.vendorId || '') !== vid) return sum;
     if (excludeId && String(p.id) === String(excludeId)) return sum;
-    if (!isPoPayable(p.status, p)) return sum;
-    return sum + Math.max(0, Number(p.totalAmount || 0) - Number(p.paidAmount || 0));
+    return sum + purchaseOutstanding(p);
   }, 0);
 }
 
-const emptyPurchase = {
-  vendorId: '', vendorInvoiceNumber: '',
-  get purchaseDate() { return todayKey(); },
+const newLine = (more) => ({ _key: `i_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, productId: '', name: '', quantity: 1, rate: 0, unit: 'piece', variationId: '', variationName: '', ...more });
+/** `bill` is a purchase without an order, such as from the market: it is received and billed at once. */
+const emptyPurchase = (bill = false) => ({
+  vendorId: '', vendorName: '', shop: '', vendorInvoiceNumber: '',
+  purchaseDate: todayKey(),
   expectedDeliveryDate: '', actualDeliveryDate: '',
-  status: 'Draft',
+  status: bill ? 'Received' : 'Submitted',
   linkedOrderId: '',
-  items: [{ _key: 'i_init', productId: '', name: '', quantity: 1, rate: 0, unit: 'piece', variationId: '', variationName: '' }],
+  items: [newLine()],
   notes: '', totalAmount: 0, paidAmount: 0, poNumber: '',
-  payNow: 0, payMethod: '',
-};
+  paidInFull: bill, payNow: 0, payMethod: '',
+});
 
 const errorText = (error, fallback) => error?.response?.data?.message || fallback;
 
@@ -122,7 +127,7 @@ const normalizePurchase = (p = {}) => {
     })),
     totalAmount: total,
     paidAmount: paid,
-    status: normalizePoStatus(p.status || 'Draft', p),
+    status: p.status || 'Submitted',
     notes: p.notes || '',
   };
 };
@@ -149,7 +154,8 @@ const Purchases = () => {
   const [viewOpen, setViewOpen] = useState(false);
   const [viewData, setViewData] = useState(null);
   const [editing, setEditing] = useState(null);
-  const [formData, setFormData] = useState(emptyPurchase);
+  const [formData, setFormData] = useState(() => emptyPurchase());
+  const [receiving, setReceiving] = useState(null);
   const [saving, setSaving] = useState(false);
   const [paymentPurchase, setPaymentPurchase] = useState(null);
   const [paymentData, setPaymentData] = useState({ amount: 0, method: 'Cash', date: todayKey(), notes: '' });
@@ -158,6 +164,7 @@ const Purchases = () => {
   const [busyId, setBusyId] = useState('');
   const [searchParams] = useSearchParams();
   const ackPrefillDone = useRef(false);
+  const openViewRef = useRef(null);
   // Lists carry no pictures. They are read with one order and kept here by their id.
   const [pictures, setPictures] = useState({});
   const pictureOf = (item) => item.image || pictures[item.imageId] || '';
@@ -194,6 +201,16 @@ const Purchases = () => {
 
   useEffect(() => {
     if (ackPrefillDone.current || loading) return;
+    // Links from Inventory and from a vendor's statement.
+    const linked = (key) => searchParams.get(key) && purchases.find((p) => p.id === searchParams.get(key));
+    const toReceive = linked('receive');
+    const toView = linked('view');
+    if (toReceive || toView) {
+      ackPrefillDone.current = true;
+      if (toReceive && isUpcoming(toReceive)) setReceiving(toReceive);
+      else openViewRef.current(toReceive || toView);
+      return;
+    }
     const pid = String(searchParams.get('product') || '').trim();
     if (!pid) return;
     ackPrefillDone.current = true;
@@ -206,7 +223,7 @@ const Purchases = () => {
     const variation = product.variations?.find((item) => String(item.id) === searchParams.get('variation'));
     setEditing(null);
     setFormData({
-      ...emptyPurchase,
+      ...emptyPurchase(),
       items: [{
         _key: 'i_ack',
         variationId: variation?.id || '',
@@ -219,7 +236,7 @@ const Purchases = () => {
       }],
     });
     setDialogOpen(true);
-  }, [searchParams, products, loading]);
+  }, [searchParams, products, purchases, loading]);
 
   useEffect(() => {
     settingsAPI.get().then((res) => {
@@ -243,44 +260,49 @@ const Purchases = () => {
     const matchS = !q
       || String(p.poNumber || '').toLowerCase().includes(q)
       || String(p.vendorName || '').toLowerCase().includes(q)
-      || String(p.vendorInvoiceNumber || '').toLowerCase().includes(q);
-    const matchStatus = !statusFilter || p.status === statusFilter;
+      || String(p.vendorInvoiceNumber || '').toLowerCase().includes(q)
+      || p.items.some((item) => purchaseLineName(item).toLowerCase().includes(q));
+    const matchStatus = !statusFilter || purchaseState(p) === statusFilter;
     return matchS && matchStatus;
   });
 
   const sorted = useMemo(() => sortBy(filtered, sort, {
-    date: (p) => p.purchaseDate || p.date || '',
-    purchaseDate: (p) => p.purchaseDate || p.date || '',
+    date: (p) => billDate(p),
     vendorName: (p) => p.vendorName || '',
     totalAmount: (p) => Number(p.totalAmount ?? p.total ?? 0) || 0,
     total: (p) => Number(p.totalAmount ?? p.total ?? 0) || 0,
-    status: (p) => p.status || '',
+    status: purchaseState,
     poNumber: (p) => p.poNumber || '',
   }), [filtered, sort]);
-  const openPurchases = sorted.filter(isOpenPurchase);
-  const closedPurchases = sorted.filter((purchase) => !isOpenPurchase(purchase));
+  const openPurchases = sorted.filter(isUpcoming);
+  const bills = sorted.filter(isBill);
+  const cancelled = sorted.filter((purchase) => purchaseState(purchase) === 'Cancelled');
 
+  const allUpcoming = purchases.filter(isUpcoming);
+  const allBills = purchases.filter(isBill);
+  const sumOf = (rows) => rows.reduce((sum, p) => sum + (p.totalAmount || 0), 0);
   const stats = {
-    total: purchases.length,
-    pending: purchases.filter(isOpenPurchase).length,
-    received: purchases.filter((p) => isPoReceived(p.status)).length,
-    totalValue: purchases.filter((p) => isPoPayable(p.status)).reduce((s, p) => s + (p.totalAmount || 0), 0),
-    unpaid: purchases.filter((p) => isPoPayable(p.status))
-      .reduce((s, p) => s + Math.max(0, (p.totalAmount || 0) - (p.paidAmount || 0)), 0),
+    upcoming: allUpcoming.length,
+    upcomingValue: sumOf(allUpcoming),
+    bills: allBills.length,
+    billed: sumOf(allBills),
+    unpaid: allBills.reduce((sum, p) => sum + purchaseOutstanding(p), 0),
   };
 
-  const openCreate = () => { setEditing(null); setFormData(emptyPurchase); setDialogOpen(true); };
+  const openCreate = () => { setEditing(null); setFormData(emptyPurchase()); setDialogOpen(true); };
+  const openMarketBill = () => { setEditing(null); setFormData(emptyPurchase(true)); setDialogOpen(true); };
   const openEdit = (p) => {
     const row = normalizePurchase(p);
     setEditing(row);
     setFormData({
-      ...emptyPurchase,
+      ...emptyPurchase(),
       ...row,
-      purchaseDate: toDateInputValue(row.purchaseDate) || emptyPurchase.purchaseDate,
+      shop: row.vendorId ? '' : row.vendorName,
+      purchaseDate: toDateInputValue(row.purchaseDate) || todayKey(),
       expectedDeliveryDate: toDateInputValue(row.expectedDeliveryDate),
       actualDeliveryDate: toDateInputValue(row.actualDeliveryDate),
-      status: normalizePoStatus(row.status, row),
-      items: (row.items?.length ? row.items : emptyPurchase.items).map((it, i) => ({
+      status: isBill(row) ? 'Received' : 'Submitted',
+      items: (row.items?.length ? row.items : [newLine()]).map((it, i) => ({
         ...it,
         _key: it._key || it.id || `i_${i}`,
         productId: it.productId || '',
@@ -297,8 +319,9 @@ const Purchases = () => {
     setViewOpen(true);
     loadPictures(row);
   };
+  openViewRef.current = openView;
 
-  const calcTotal = () => formData.items.reduce((s, i) => s + (Number(i.quantity) * Number(i.rate)), 0);
+  const calcTotal = () => purchaseLinesTotal(formData.items);
 
   const previousPayable = useMemo(
     () => vendorPreviousPayable(purchases, formData.vendorId, editing?.id),
@@ -306,9 +329,9 @@ const Purchases = () => {
   );
 
   const thisPoTotal = calcTotal();
-  const thisPoPaid = editing ? Number(editing.paidAmount) || 0 : Number(formData.payNow) || 0;
+  const billForm = formData.status === 'Received';
+  const thisPoPaid = editing ? Number(editing.paidAmount) || 0 : formData.paidInFull ? thisPoTotal : Number(formData.payNow) || 0;
   const thisPoDue = Math.max(0, thisPoTotal - thisPoPaid);
-  const totalPayable = previousPayable + thisPoDue;
 
   const updateItem = (i, field, value) => {
     const items = [...formData.items];
@@ -346,10 +369,13 @@ const Purchases = () => {
     setFormData({ ...formData, items });
   };
 
-  const addItem = () => setFormData({
-    ...formData,
-    items: [...formData.items, { _key: `i_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, productId: '', name: '', quantity: 1, rate: 0, unit: 'piece', variationId: '', variationName: '' }],
-  });
+  const addItem = (more) => setFormData({ ...formData, items: [...formData.items, newLine(more)] });
+  /** Turns an empty first line into the typed one, so that no empty line is left behind. */
+  const addTypedItem = () => {
+    const at = formData.items.findIndex((item) => !item.productId && !item.name && !isTypedLine(item));
+    if (at < 0) addItem({ productType: 'Service' });
+    else setFormData({ ...formData, items: formData.items.map((item, i) => (i === at ? { ...item, productType: 'Service' } : item)) });
+  };
   const removeItem = (i) => setFormData({ ...formData, items: formData.items.filter((_, x) => x !== i) });
 
   const vendorPhoneFor = useCallback((purchaseOrVendorId, vendorName) => {
@@ -393,7 +419,8 @@ const Purchases = () => {
         notify: false,
         sendEmail: false,
       });
-      showVendorPaymentNotification(slip, data.whatsapp, company);
+      // A market bill has nobody to send the message to.
+      if (purchase.vendorId) showVendorPaymentNotification(slip, data.whatsapp, company);
     } catch (slipErr) {
       console.warn('Vendor payment slip/WhatsApp failed', slipErr);
     }
@@ -401,7 +428,11 @@ const Purchases = () => {
   };
 
   const tellReceived = (saved) => {
-    toast.success('Purchase received. Stock is updated.');
+    const due = purchaseOutstanding(saved);
+    toast.success(`${saved.poNumber}: bill of ${formatCurrency(saved.totalAmount)} made. Stock is updated.`, {
+      duration: 10000,
+      ...(due > 0 && { action: { label: 'Pay bill', onClick: () => openPayment(saved) } }),
+    });
     if (!saved.linkedOrderId) return;
     toast.info(saved.linkedOrderReady
       ? `Order ${saved.linkedOrderId} is Ready for Delivery.`
@@ -410,16 +441,22 @@ const Purchases = () => {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!formData.vendorId) {
-      toast.error('Select a vendor — or add a new vendor first');
+    const vendor = vendors.find((v) => String(v.id) === String(formData.vendorId));
+    if (formData.vendorId ? !vendor : !billForm) {
+      toast.error(formData.vendorId ? 'Selected vendor not found. Refresh the page and select again.' : 'Select a vendor, or add a new vendor first');
       return;
     }
     if (!formData.items.length) {
       toast.error('Add at least one item');
       return;
     }
-    if (!formData.items.every((it) => it.productId)) {
-      toast.error('Select a catalog product on every line — or add a new product');
+    if (formData.items.some((it) => isTypedLine(it) && !it.name.trim())) {
+      toast.error('Write the name of the service or item');
+      return;
+    }
+    // A line saved without a product, on an older order, may stay as it is.
+    if (!formData.items.every((it) => it.productId || isTypedLine(it) || (editing && it.name))) {
+      toast.error('Select a product on every line. For anything else, use “Service / other”.');
       return;
     }
     const missingVar = formData.items.find((it) => {
@@ -431,80 +468,55 @@ const Purchases = () => {
       toast.error(`Select a variation — ${missingVar.name || 'item'}`);
       return;
     }
-    const noQuantity = formData.items.find((it) => !(Number(it.quantity) > 0));
+    // An ordered item that did not come stays on the bill with 0.
+    const noQuantity = formData.items.find((it) => !(Number(it.quantity) > 0) && it.orderedQuantity == null);
     if (noQuantity) {
       toast.error(`Enter the quantity of ${noQuantity.name || 'every item'}`);
       return;
     }
     const totalAmount = calcTotal();
-    const payNow = editing ? 0 : Number(formData.payNow) || 0;
-    if (payNow > totalAmount) {
-      toast.error(`The payment cannot be more than the bill (${formatCurrency(totalAmount)})`);
+    if (billForm && !(totalAmount > 0)) {
+      toast.error('Enter the purchase price, so that the bill has an amount');
       return;
     }
-    if (payNow > 0 && !isPoPayable(formData.status)) {
-      toast.error('A cancelled or reversed purchase cannot be paid');
+    const payNow = editing ? 0 : thisPoPaid;
+    if (payNow > totalAmount) {
+      toast.error(`The payment cannot be more than the total (${formatCurrency(totalAmount)})`);
+      return;
+    }
+    if (billForm && !vendor && !editing && payNow < totalAmount) {
+      toast.error('This bill is not fully paid. Select the vendor you owe the rest to.');
       return;
     }
     // The server takes 4 MB at once; pictures saved before are not sent again.
     if (formData.items.reduce((size, item) => size + (item.image?.length || 0), 0) > 3500000) {
-      toast.error('Too many new pictures at once. Save some first, then edit this PO to add the rest.');
+      toast.error('Too many new pictures at once. Save some first, then edit this order to add the rest.');
       return;
     }
     setSaving(true);
-    const vendor = vendors.find((v) => String(v.id) === String(formData.vendorId));
-    if (!vendor) {
-      toast.error('Selected vendor not found — refresh the list and select again');
-      setSaving(false);
-      return;
-    }
-    const payload = {
-      vendorId: String(vendor.id),
-      vendorName: String(vendor.name || '').trim(),
-      vendorInvoiceNumber: formData.vendorInvoiceNumber || '',
-      purchaseDate: toDateInputValue(formData.purchaseDate) || todayKey(),
-      date: toDateInputValue(formData.purchaseDate) || todayKey(),
-      expectedDeliveryDate: toDateInputValue(formData.expectedDeliveryDate) || '',
-      actualDeliveryDate: formData.status === 'Received' ? (toDateInputValue(formData.actualDeliveryDate) || todayKey()) : '',
-      status: normalizePoStatus(formData.status || 'Draft'),
-      linkedOrderId: formData.linkedOrderId || '',
-      items: formData.items.map(({ productId, name, quantity, rate, unit, variationId, variationName, image, imageId }) => ({
-        productId, name, quantity: Number(quantity) || 0, rate: Number(rate) || 0, unit: unit || 'piece',
-        variationId: variationId || '', variationName: variationName || '',
-        ...(image && { image }), ...(imageId && { imageId }),
-      })),
-      notes: formData.notes || '',
-      totalAmount,
-      total: totalAmount,
-      poNumber: formData.poNumber || editing?.poNumber || '',
-      purchaseNo: formData.poNumber || editing?.poNumber || '',
-    };
+    const payload = purchaseBody(formData, {
+      vendorName: vendor ? String(vendor.name || '').trim() : formData.shop.trim() || MARKET,
+      actualDeliveryDate: billForm ? (editing ? formData.actualDeliveryDate : '') || formData.purchaseDate : '',
+      items: formData.items,
+    });
     const playChime = payNow > 0 ? preparePaymentChime() : undefined;
     try {
       let saved;
-      const wasReceived = isPoReceived(editing?.status);
       if (editing) {
         const res = await purchasesAPI.update(editing.id, payload);
-        saved = normalizePurchase(res.data || { ...editing, ...payload });
-        toast.success('Updated');
+        saved = normalizePurchase(res.data);
+        toast.success(billForm ? 'Bill updated' : 'Purchase order updated');
       } else {
         const res = await purchasesAPI.create(payload);
-        saved = normalizePurchase(res.data || payload);
-        toast.success('Purchase order created');
-        if (payload.status === 'Submitted') {
-          sendVendorWhatsApp({ ...saved, vendorName: vendor?.name || payload.vendorName }, 'po');
+        saved = normalizePurchase(res.data);
+        if (billForm) toast.success('Bill saved. Stock is updated.');
+        else {
+          toast.success(`${saved.poNumber} created. Its items are now upcoming in Inventory.`, {
+            duration: 10000,
+            action: { label: 'Send to vendor', onClick: () => sendVendorWhatsApp(saved, 'po') },
+          });
         }
       }
-
-      if (
-        editing
-        && normalizePoStatus(editing.status) === 'Draft'
-        && payload.status === 'Submitted'
-      ) {
-        sendVendorWhatsApp({ ...saved, vendorName: vendor?.name || payload.vendorName }, 'po');
-      }
-
-      if (payload.status === 'Received' && !wasReceived) tellReceived(saved);
       setDialogOpen(false);
 
       if (payNow > 0) {
@@ -514,35 +526,58 @@ const Purchases = () => {
           });
           playChime?.();
         } catch (payErr) {
-          console.error('Payment on new PO failed', payErr);
-          toast.error(`${errorText(payErr, 'The payment was not recorded.')} The purchase order is saved. Use Pay vendor on it.`, { duration: 10000 });
+          console.error('Payment on new purchase failed', payErr);
+          toast.error(`${errorText(payErr, 'The payment was not recorded.')} The purchase is saved. Use Pay on it.`, { duration: 10000 });
         }
       }
       fetchAll();
     } catch (err) {
       console.error(err);
-      toast.error(errorText(err, 'The purchase order could not be saved'));
+      toast.error(errorText(err, 'The purchase could not be saved'));
     } finally { setSaving(false); }
   };
 
-  const markReceived = async (p) => {
-    if (busyId || !window.confirm('Mark as received? Stock will update from this PO.')) return;
-    const row = normalizePurchase(p);
-    setBusyId(row.id);
+  /** Saves a change of a purchase from its card. Returns the saved purchase, or null. */
+  const saveChange = async (purchase, change, problem) => {
+    if (busyId) return null;
+    setBusyId(purchase.id);
     try {
-      const { data } = await purchasesAPI.update(row.id, {
-        ...row, notes: purchaseNotes(row.notes), status: 'Received', actualDeliveryDate: todayKey(),
-      });
-      tellReceived(normalizePurchase(data));
+      const { data } = await purchasesAPI.update(purchase.id, purchaseBody(purchase, change));
+      setViewOpen(false);
       fetchAll();
+      return normalizePurchase(data);
     } catch (err) {
       console.error(err);
-      toast.error(errorText(err, 'The purchase could not be marked as received'));
+      toast.error(errorText(err, problem), { duration: 8000 });
+      return null;
     } finally { setBusyId(''); }
   };
 
+  const receive = async (change) => {
+    const saved = await saveChange(receiving, change, 'The purchase could not be received');
+    if (!saved) return;
+    setReceiving(null);
+    tellReceived(saved);
+  };
+
+  const cancelPurchase = async (purchase) => {
+    if (purchase.paidAmount > 0) {
+      toast.error(`${formatCurrency(purchase.paidAmount)} is already paid on ${purchase.poNumber}. Cancel that payment on the Payments page first.`, { duration: 8000 });
+      return;
+    }
+    const question = isBill(purchase)
+      ? `Cancel the bill ${purchase.poNumber}? Its items come out of stock and it leaves the vendor's statement.`
+      : `Cancel the purchase order ${purchase.poNumber}? Its items are no longer expected.`;
+    if (!window.confirm(question)) return;
+    if (await saveChange(purchase, { status: 'Cancelled' }, 'It could not be cancelled')) toast.success(`${purchase.poNumber} cancelled`);
+  };
+
+  const reopen = async (purchase) => {
+    if (await saveChange(purchase, { status: 'Submitted', actualDeliveryDate: '' }, 'It could not be opened again')) toast.success(`${purchase.poNumber} is expected again`);
+  };
+
   const handleDelete = async (id) => {
-    if (busyId || !window.confirm('Delete this purchase?')) return;
+    if (busyId || !window.confirm('Delete this cancelled purchase for good?')) return;
     setBusyId(id);
     try {
       await purchasesAPI.delete(id);
@@ -555,13 +590,13 @@ const Purchases = () => {
 
   const openPayment = (purchase) => {
     const row = normalizePurchase(purchase);
-    if (!isPoPayable(row.status)) {
-      toast.error('Cancelled or reversed purchases cannot be paid');
+    if (purchaseState(row) === 'Cancelled') {
+      toast.error('A cancelled purchase cannot be paid');
       return;
     }
     const outstanding = Math.max(0, row.totalAmount - row.paidAmount);
     if (!(outstanding > 0)) {
-      toast.message('This vendor bill is already fully paid');
+      toast.message('This is already fully paid');
       return;
     }
     setPaymentPurchase(row);
@@ -597,12 +632,12 @@ const Purchases = () => {
         requestId: paymentData.requestId,
         date: paymentData.date,
         method: paymentData.method,
-        notes: paymentData.notes || `Vendor bill payment — PO ${paymentPurchase.poNumber || paymentPurchase.id}`,
+        notes: paymentData.notes || `${isBill(paymentPurchase) ? 'Bill' : 'Advance for'} ${paymentPurchase.poNumber || paymentPurchase.id}`,
       });
       playChime?.();
       setPaymentPurchase(null);
       setViewOpen(false);
-      toast.success(remaining <= 0 ? 'Vendor bill paid in full' : 'Partial vendor payment recorded');
+      toast.success(!isBill(paymentPurchase) ? 'Advance recorded' : remaining <= 0 ? 'Bill paid in full' : 'Part payment recorded');
       fetchAll();
     } catch (err) {
       console.error('Vendor payment failed', err);
@@ -612,21 +647,11 @@ const Purchases = () => {
     }
   };
 
-  const statusColor = (s) => ({
-    Draft: 'bg-gray-100 text-gray-800',
-    Submitted: 'bg-blue-100 text-blue-800',
-    Ordered: 'bg-blue-100 text-blue-800',
-    'Partial Paid': 'bg-yellow-100 text-yellow-800',
-    'Fully Paid': 'bg-emerald-100 text-emerald-800',
-    Received: 'bg-green-100 text-green-800',
-    Reversed: 'bg-purple-100 text-purple-800',
-    Cancelled: 'bg-red-100 text-red-800',
-    'Purchase Order': 'bg-blue-100 text-blue-800',
-    'In Transit': 'bg-yellow-100 text-yellow-800',
-  }[s] || 'bg-gray-100');
+  const stateBadge = (purchase) => <Badge className={PURCHASE_STATE_STYLES[purchaseState(purchase)]}>{purchaseState(purchase)}</Badge>;
 
   const purchaseMenu = (purchase) => {
-    const canReceive = isOpenPurchase(purchase);
+    const state = purchaseState(purchase);
+    const upcoming = state === 'Upcoming';
     const balance = Math.max(0, Number(purchase.totalAmount) - Number(purchase.paidAmount));
     return (
       <CardMenu
@@ -635,22 +660,29 @@ const Purchases = () => {
         groups={[
           {
             items: [
-              isPoPayable(purchase.status) && balance > 0 && { label: 'Pay vendor', icon: CreditCard, iconClass: 'text-emerald-700', hint: formatCurrency(balance), onSelect: () => openPayment(purchase), testId: `pay-vendor-bill-${purchase.id}` },
-              canReceive && { label: 'Mark received', icon: PackageCheck, hint: 'Adds to stock', onSelect: () => markReceived(purchase) },
+              state === 'Received' && balance > 0 && { label: 'Pay bill', icon: CreditCard, iconClass: 'text-emerald-700', hint: formatCurrency(balance), onSelect: () => openPayment(purchase), testId: `pay-vendor-bill-${purchase.id}` },
               { label: 'View details', icon: Eye, onSelect: () => openView(purchase) },
-              { label: 'Open purchase order', icon: FileText, hint: 'Print / PDF', onSelect: () => navigate(`/purchases/orders/${purchase.id}`), testId: `open-purchase-${purchase.id}` },
-              { label: 'Edit purchase order', icon: Edit, onSelect: () => openEdit(purchase) },
+              { label: upcoming ? 'Open purchase order' : 'Open document', icon: FileText, hint: 'Print / PDF', onSelect: () => navigate(`/purchases/orders/${purchase.id}`), testId: `open-purchase-${purchase.id}` },
+              state !== 'Cancelled' && { label: upcoming ? 'Edit purchase order' : 'Correct bill', icon: Edit, onSelect: () => openEdit(purchase) },
+              upcoming && balance > 0 && { label: 'Pay advance', icon: CreditCard, onSelect: () => openPayment(purchase) },
+              state !== 'Upcoming' && purchase.vendorId && { label: 'Vendor statement', icon: ReceiptText, onSelect: () => navigate(`/purchases/vendors/${encodeURIComponent(purchase.vendorId)}`) },
             ],
           },
-          {
+          upcoming && {
             label: 'Message vendor',
             items: [
               { label: 'Send purchase order', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => sendVendorWhatsApp(purchase, 'po') },
-              canReceive && { label: 'Delivery reminder', icon: Truck, hint: 'WhatsApp', onSelect: () => sendVendorWhatsApp(purchase, 'delivery') },
+              { label: 'Delivery reminder', icon: Truck, hint: 'WhatsApp', onSelect: () => sendVendorWhatsApp(purchase, 'delivery') },
             ],
           },
-          { items: [{ label: 'Delete purchase order', icon: Trash2, danger: true, onSelect: () => handleDelete(purchase.id) }] },
-        ]}
+          {
+            items: [
+              state === 'Received' && { label: 'Cancel bill', icon: Ban, danger: true, hint: 'Takes it out of stock', onSelect: () => cancelPurchase(purchase) },
+              state === 'Cancelled' && { label: 'Expect it again', icon: RotateCcw, onSelect: () => reopen(purchase) },
+              state === 'Cancelled' && { label: 'Delete', icon: Trash2, danger: true, onSelect: () => handleDelete(purchase.id) },
+            ],
+          },
+        ].filter(Boolean)}
       />
     );
   };
@@ -663,33 +695,38 @@ const Purchases = () => {
     <div className="erp-page space-y-6" data-testid="purchases-page">
       <PageHeader
         title="Purchases"
-        subtitle="Manage supplier orders, delivery deadlines and vendor payments."
+        subtitle="An order is upcoming until you receive or cancel it. Receiving it makes the bill."
         actions={(
-          <Button onClick={openCreate} data-testid="add-purchase-button">
-            <Plus className="h-4 w-4" /> New PO
-          </Button>
+          <>
+            <Button variant="outline" onClick={openMarketBill} data-testid="add-market-bill">
+              <ReceiptText className="h-4 w-4" /> Market bill
+            </Button>
+            <Button onClick={openCreate} data-testid="add-purchase-button">
+              <Plus className="h-4 w-4" /> New purchase order
+            </Button>
+          </>
         )}
       />
       <PurchaseSectionNav />
 
       <div className="erp-stats grid grid-cols-2 md:grid-cols-5 gap-4">
-        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Total POs</p><p className="text-2xl font-bold">{stats.total}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Pending</p><p className="text-2xl font-bold text-yellow-600">{stats.pending}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Received</p><p className="text-2xl font-bold text-green-600">{stats.received}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Total Value</p><p className="text-xl font-bold" style={{ color: '#c84208' }}>{formatCurrency(stats.totalValue)}</p></CardContent></Card>
-        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Payable</p><p className="text-xl font-bold text-red-600">{formatCurrency(stats.unpaid)}</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Upcoming orders</p><p className="text-xl font-bold text-blue-700">{stats.upcoming}</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Upcoming value</p><p className="text-xl font-bold text-ink">{formatCurrency(stats.upcomingValue)}</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Bills</p><p className="text-xl font-bold text-green-700">{stats.bills}</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">Total billed</p><p className="text-xl font-bold text-ink">{formatCurrency(stats.billed)}</p></CardContent></Card>
+        <Card><CardContent className="p-4"><p className="text-xs text-gray-500 uppercase font-medium mb-1">To pay</p><p className="text-xl font-bold text-red-600">{formatCurrency(stats.unpaid)}</p></CardContent></Card>
       </div>
 
       <Card><CardContent className="erp-filters p-4">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div className="md:col-span-2 relative">
             <Search className="absolute left-3 top-3 h-4 w-4 text-gray-400" />
-            <Input placeholder="Search by PO or vendor..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" data-testid="purchase-search" />
+            <Input placeholder="Search by number, vendor or item..." value={search} onChange={(e) => setSearch(e.target.value)} className="pl-10" data-testid="purchase-search" />
             <FilterToggle active={!!statusFilter} />
           </div>
           <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v === 'all' ? undefined : v)}>
-            <SelectTrigger className="erp-filter-more"><SelectValue placeholder="All Statuses" /></SelectTrigger>
-            <SelectContent><SelectItem value="all">All Statuses</SelectItem>{PO_STATUS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
+            <SelectTrigger className="erp-filter-more"><SelectValue placeholder="All" /></SelectTrigger>
+            <SelectContent><SelectItem value="all">All</SelectItem>{STATES.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
           </Select>
         </div>
         <div className="mt-3 max-w-md">
@@ -698,21 +735,21 @@ const Purchases = () => {
       </CardContent></Card>
 
       <section aria-labelledby="purchase-orders-heading">
-        <h2 id="purchase-orders-heading" className="mb-3 font-display text-xl font-bold text-ink">Purchase orders</h2>
+        <h2 id="purchase-orders-heading" className="sr-only">Purchase orders and bills</h2>
         {loading ? <div className="erp-panel p-5 text-center text-muted-foreground">Loading purchases…</div>
           : sorted.length === 0 ? (
             <div className="erp-panel px-5 py-8 text-center">
               <ShoppingBag className="mx-auto mb-3 h-8 w-8 text-primary" aria-hidden="true" />
               <p className="mb-3 text-sm text-muted-foreground">
-                {purchases.length ? 'No purchase orders match these filters.' : 'No purchase orders yet.'}
+                {purchases.length ? 'Nothing matches these filters.' : 'No purchase orders yet.'}
               </p>
-              {!purchases.length && <Button onClick={openCreate}><Plus className="h-4 w-4" /> Create first PO</Button>}
+              {!purchases.length && <Button onClick={openCreate}><Plus className="h-4 w-4" /> Create the first order</Button>}
             </div>
           ) : (
             <div className="space-y-5">
               {openPurchases.length > 0 && (
                 <section aria-labelledby="open-purchases-heading">
-                  <h3 id="open-purchases-heading" className="mb-2 text-sm font-bold text-muted-foreground">Open purchase orders</h3>
+                  <h3 id="open-purchases-heading" className="mb-2 font-display text-lg font-bold text-ink">Upcoming orders</h3>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                     {openPurchases.map((purchase) => {
                       const deadline = purchaseDeadline(purchase.expectedDeliveryDate, purchase.status, deadlineNow);
@@ -729,7 +766,7 @@ const Purchases = () => {
                               <p className="mt-0.5 break-words text-xs font-semibold text-muted-foreground">{title}</p>
                             </div>
                             <div className="-mr-1.5 -mt-1 flex shrink-0 items-center gap-0.5">
-                              <Badge className={statusColor(purchase.status)}>{purchase.status}</Badge>
+                              {stateBadge(purchase)}
                               {purchaseMenu(purchase)}
                             </div>
                           </div>
@@ -759,12 +796,14 @@ const Purchases = () => {
                             </div>
                           </dl>
 
-                          <div className="flex flex-wrap items-end justify-between gap-2">
-                            <div className="min-w-0 text-xs">
-                              <p className="break-words font-bold text-ink">{formatCurrency(purchase.totalAmount)}</p>
-                              <p className="text-muted-foreground">{formatCurrency(purchase.paidAmount || 0)} paid</p>
-                            </div>
-                            {viewPurchaseButton(purchase)}
+                          <p className="line-clamp-2 break-words text-xs text-ink">{purchase.items.map((item) => `${item.quantity} × ${purchaseLineName(item)}`).join(', ')}</p>
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            <b className="text-sm text-ink">{formatCurrency(purchase.totalAmount)}</b>
+                            {purchase.paidAmount > 0 && ` · ${formatCurrency(purchase.paidAmount)} advance paid`}
+                          </p>
+                          <div className="mt-2 flex gap-2">
+                            <Button size="sm" className="flex-1" disabled={Boolean(busyId)} onClick={() => setReceiving(purchase)} data-testid={`receive-${purchase.id}`}><PackageCheck className="h-4 w-4" />Received</Button>
+                            <Button size="sm" variant="outline" className="flex-1 text-red-700" disabled={Boolean(busyId)} onClick={() => cancelPurchase(purchase)} data-testid={`cancel-${purchase.id}`}><Ban className="h-4 w-4" />Cancel</Button>
                           </div>
                         </article>
                       );
@@ -772,17 +811,16 @@ const Purchases = () => {
                   </div>
                 </section>
               )}
-              {closedPurchases.length > 0 && (
-                <section aria-labelledby="closed-purchases-heading" className="erp-panel min-w-0 p-3 sm:p-4">
-                  <h3 id="closed-purchases-heading" className="mb-3 font-display text-lg font-bold text-ink">Closed purchase orders</h3>
-                  <div className="overflow-x-auto rounded-md" role="region" aria-labelledby="closed-purchases-heading" tabIndex={0}>
-                    <table className="w-full md:min-w-[720px] text-left text-sm" aria-labelledby="closed-purchases-heading">
+              {[['bills', 'Bills', bills], ['cancelled', 'Cancelled', cancelled]].map(([part, heading, rows]) => rows.length > 0 && (
+                <section key={part} aria-labelledby={`${part}-heading`} className="erp-panel min-w-0 p-3 sm:p-4">
+                  <h3 id={`${part}-heading`} className="mb-3 font-display text-lg font-bold text-ink">{heading}</h3>
+                  <div className="overflow-x-auto rounded-md" role="region" aria-labelledby={`${part}-heading`} tabIndex={0}>
+                    <table className="w-full md:min-w-[720px] text-left text-sm" aria-labelledby={`${part}-heading`}>
                       <thead className="border-b bg-muted text-xs font-semibold text-muted-foreground">
                         <tr>
-                          <th scope="col" className="px-3 py-2">PO #</th>
+                          <th scope="col" className="px-3 py-2">Number</th>
                           <th scope="col" className="px-3 py-2 max-md:hidden">Vendor</th>
                           <th scope="col" className="px-3 py-2 max-md:hidden">Date</th>
-                          <th scope="col" className="px-3 py-2 max-md:hidden">Delivery</th>
                           <th scope="col" className="px-3 py-2 max-md:hidden">Status</th>
                           <th scope="col" className="px-3 py-2 text-right max-md:hidden">Paid</th>
                           <th scope="col" className="px-3 py-2 text-right">Amount</th>
@@ -790,47 +828,46 @@ const Purchases = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y">
-                        {closedPurchases.map((purchase) => (
+                        {rows.map((purchase) => (
                           <tr key={purchase.id} className="hover:bg-muted/50" data-testid={`purchase-row-${purchase.id}`}>
                             <th scope="row" className="px-3 py-2 font-bold text-ink">
                               <span className="block md:hidden">{purchase.vendorName || 'Vendor unspecified'}</span>
                               <span className="max-md:text-xs max-md:font-normal max-md:text-muted-foreground">{purchase.poNumber || 'Purchase order'}</span>
-                              <span className="mt-1 block md:hidden"><Badge className={statusColor(purchase.status)}>{purchase.status}</Badge></span>
                               {purchase.vendorInvoiceNumber && <p className="text-xs font-normal text-muted-foreground">Inv: {purchase.vendorInvoiceNumber}</p>}
                               {purchase.linkedOrderId && <p className="text-xs font-normal text-primary">{purchase.linkedOrderId}</p>}
                             </th>
                             <td className="px-3 py-2 max-md:hidden">{purchase.vendorName || 'Vendor unspecified'}</td>
-                            <td className="whitespace-nowrap px-3 py-2 max-md:hidden">{formatDate(purchase.purchaseDate) || '—'}</td>
-                            <td className="whitespace-nowrap px-3 py-2 max-md:hidden">{formatDate(purchase.actualDeliveryDate || purchase.expectedDeliveryDate) || '—'}</td>
-                            <td className="px-3 py-2 max-md:hidden"><Badge className={statusColor(purchase.status)}>{purchase.status}</Badge></td>
+                            <td className="whitespace-nowrap px-3 py-2 max-md:hidden">{formatDate(billDate(purchase)) || '—'}</td>
+                            <td className="px-3 py-2 max-md:hidden">{part === 'cancelled' ? stateBadge(purchase) : <Badge className={purchaseOutstanding(purchase) > 0.009 ? (purchase.paidAmount > 0 ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-800') : 'bg-green-100 text-green-800'}>{purchaseOutstanding(purchase) > 0.009 ? (purchase.paidAmount > 0 ? 'Part paid' : 'Not paid') : 'Paid'}</Badge>}</td>
                             <td className="whitespace-nowrap px-3 py-2 text-right max-md:hidden">{formatCurrency(purchase.paidAmount)}</td>
                             <td className="whitespace-nowrap px-3 py-2 text-right font-bold text-ink">
                               {formatCurrency(purchase.totalAmount)}
-                              {isPoPayable(purchase.status) && purchase.totalAmount - purchase.paidAmount > 0.009 && (
-                                <p className="text-xs font-semibold text-red-600">{formatCurrency(purchase.totalAmount - purchase.paidAmount)} due</p>
+                              {purchaseOutstanding(purchase) > 0.009 && (
+                                <p className="text-xs font-semibold text-red-600">{formatCurrency(purchaseOutstanding(purchase))} due</p>
                               )}
                             </td>
-                            <td className="px-3 py-2"><div className="flex items-center justify-end gap-1"><span className="max-md:hidden">{viewPurchaseButton(purchase)}</span>{purchaseMenu(purchase)}</div></td>
+                            <td className="px-3 py-2"><div className="flex items-center justify-end gap-1"><span className="max-md:hidden">{purchaseOutstanding(purchase) > 0.009 ? <Button size="sm" onClick={() => openPayment(purchase)}><CreditCard className="h-3 w-3" />Pay</Button> : viewPurchaseButton(purchase)}</span>{purchaseMenu(purchase)}</div></td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 </section>
-              )}
+              ))}
             </div>
           )}
       </section>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle className="text-2xl font-bold" style={{ color: '#24211e' }}>{editing ? 'Edit PO' : 'New Purchase Order'}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="text-2xl font-bold" style={{ color: '#24211e' }}>{billForm ? (editing ? `Correct bill ${editing.poNumber}` : 'Market bill') : editing ? `Edit ${editing.poNumber}` : 'New purchase order'}</DialogTitle></DialogHeader>
           <form onSubmit={handleSave} className="space-y-3">
+            {billForm && !editing && <p className="text-sm text-gray-600">For things you bought yourself, without a purchase order. The bill and its stock are saved at once.</p>}
             <PasteCatcher items={formData.items} onPicture={setPicture} />
             <FormSection title="Vendor and dates" cols={3}>
               <div className="col-span-2 sm:col-span-1">
                 <div className="flex items-center justify-between mb-1">
-                  <Label className="text-xs">Vendor *</Label>
+                  <Label className="text-xs">{billForm ? 'Bought from' : 'Vendor *'}</Label>
                   <Button
                     type="button"
                     variant="link"
@@ -842,8 +879,12 @@ const Purchases = () => {
                   </Button>
                 </div>
                 <Select
-                  value={formData.vendorId ? String(formData.vendorId) : undefined}
+                  value={formData.vendorId ? String(formData.vendorId) : billForm ? 'market' : undefined}
                   onValueChange={(v) => {
+                    if (v === 'market') {
+                      setFormData({ ...formData, vendorId: '', vendorName: '' });
+                      return;
+                    }
                     const vend = vendors.find((x) => String(x.id) === String(v));
                     setFormData({
                       ...formData,
@@ -854,15 +895,13 @@ const Purchases = () => {
                 >
                   <SelectTrigger data-testid="vendor-select"><SelectValue placeholder="Select vendor" /></SelectTrigger>
                   <SelectContent>
+                    {billForm && <SelectItem value="market">Market, no vendor account</SelectItem>}
                     {vendors.map((v) => (
                       <SelectItem key={String(v.id)} value={String(v.id)}>{v.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
-                {formData.vendorName ? (
-                  <p className="text-[11px] text-gray-500 mt-1">Selected: {formData.vendorName}</p>
-                ) : null}
-                {!vendors.length && (
+                {!vendors.length && !billForm && (
                   <p className="text-[11px] text-red-600 mt-1">
                     No vendors yet —{' '}
                     <button type="button" className="underline font-medium" onClick={() => navigate('/purchases/vendors?new=1')}>
@@ -871,17 +910,19 @@ const Purchases = () => {
                   </p>
                 )}
               </div>
-              <div><Label>Vendor Invoice #</Label><Input value={formData.vendorInvoiceNumber} onChange={(e) => setFormData({ ...formData, vendorInvoiceNumber: e.target.value })} /></div>
+              {billForm && !formData.vendorId && <div><Label>Shop or market</Label><Input value={formData.shop} onChange={(e) => setFormData({ ...formData, shop: e.target.value })} placeholder="Optional" data-testid="shop-name" /></div>}
+              {billForm && <div><Label>Bill no.</Label><Input value={formData.vendorInvoiceNumber} onChange={(e) => setFormData({ ...formData, vendorInvoiceNumber: e.target.value })} placeholder="Optional" /></div>}
               <div>
-                <Label>Purchase Date</Label>
+                <Label>{!billForm ? 'Order date' : editing ? 'Received on' : 'Bill date'}</Label>
                 <Input
                   type="date"
-                  value={toDateInputValue(formData.purchaseDate)}
-                  onChange={(e) => setFormData({ ...formData, purchaseDate: e.target.value })}
+                  required
+                  value={toDateInputValue(billForm && editing ? formData.actualDeliveryDate || formData.purchaseDate : formData.purchaseDate)}
+                  onChange={(e) => setFormData({ ...formData, [billForm && editing ? 'actualDeliveryDate' : 'purchaseDate']: e.target.value })}
                   data-testid="purchase-date"
                 />
               </div>
-              <div>
+              {!billForm && <div>
                 <Label>Expected arrival</Label>
                 <Input
                   type="date"
@@ -889,25 +930,22 @@ const Purchases = () => {
                   onChange={(e) => setFormData({ ...formData, expectedDeliveryDate: e.target.value })}
                   data-testid="expected-delivery-date"
                 />
-              </div>
-              <div><Label>Status</Label>
-                <Select
-                  value={PO_STATUS.includes(formData.status) ? formData.status : 'Draft'}
-                  onValueChange={(v) => setFormData({ ...formData, status: v })}
-                >
-                  <SelectTrigger data-testid="purchase-status"><SelectValue /></SelectTrigger>
-                  <SelectContent>{PO_STATUS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
+              </div>}
               {editing ? (
                 <div>
                   <Label>Paid</Label>
                   <Input disabled value={formatCurrency(thisPoPaid)} data-testid="paid-amount" />
-                  {isPoPayable(editing.status) && <p className="mt-1 text-xs text-gray-500">To pay more, use Pay vendor on this order.</p>}
+                  <p className="mt-1 text-xs text-gray-500">{billForm ? 'To pay more, use Pay on this bill.' : 'An advance is entered from its menu.'}</p>
                 </div>
               ) : (
                 <>
-                  <div><Label>Paying now</Label>
+                  {billForm && (
+                    <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium">
+                      <Checkbox checked={formData.paidInFull} onCheckedChange={(checked) => setFormData({ ...formData, paidInFull: checked === true })} data-testid="paid-in-full" />
+                      Paid in full
+                    </label>
+                  )}
+                  {!formData.paidInFull && <div><Label>{billForm ? 'Paid now' : 'Advance paid'}</Label>
                     <Input
                       type="number"
                       step="0.01"
@@ -916,8 +954,8 @@ const Purchases = () => {
                       onChange={(e) => setFormData({ ...formData, payNow: parseFloat(e.target.value) || 0 })}
                       data-testid="paid-amount"
                     />
-                  </div>
-                  {formData.payNow > 0 && (
+                  </div>}
+                  {(formData.paidInFull || formData.payNow > 0) && (
                     <div><Label>Payment Method</Label>
                       <Select value={formData.payMethod || paymentMethods[0]} onValueChange={(v) => setFormData({ ...formData, payMethod: v })}>
                         <SelectTrigger data-testid="pay-method"><SelectValue /></SelectTrigger>
@@ -940,7 +978,7 @@ const Purchases = () => {
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-gray-500 mt-1">
-                  Only open orders. When this PO is received, the order moves to &quot;Ready for Delivery&quot; only if everything it sells is in stock and nothing is left to print.
+                  Only open orders. When this is received, the order moves to &quot;Ready for Delivery&quot; only if everything it sells is in stock and nothing is left to print.
                 </p>
                 {!linkableOrders.length && (
                   <p className="text-[11px] text-amber-700 mt-1">No open customer orders available to link.</p>
@@ -952,11 +990,12 @@ const Purchases = () => {
               title="Items"
               className="block"
               action={(
-                <div className="flex gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   <Button type="button" size="sm" variant="outline" onClick={() => setQuickProduct({ open: true, index: -1, name: '' })}>
                     <PackagePlus className="h-3 w-3 mr-1" />Add New Product
                   </Button>
-                  <Button type="button" size="sm" variant="outline" onClick={addItem}><Plus className="h-3 w-3 mr-1" />Add Item</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => addItem()}><Plus className="h-3 w-3 mr-1" />Add Item</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={addTypedItem} data-testid="add-typed-item"><Wrench className="h-3 w-3 mr-1" />Service / other</Button>
                 </div>
               )}
             >
@@ -974,7 +1013,13 @@ const Purchases = () => {
                   const vars = Array.isArray(product?.variations) ? product.variations : [];
                   return (
                     <div key={item._key || item.id || `item-${i}`} className="space-y-2 p-2 border rounded" data-po-line={item._key}>
-                      <ProductPicker
+                      {isTypedLine(item) ? (
+                        <div>
+                          <Label className="text-xs">Service or item name *</Label>
+                          <Input value={item.name} onChange={(e) => updateItem(i, 'name', e.target.value)} placeholder="Such as lamination, die cutting, rickshaw" data-testid={`typed-item-${i}`} />
+                          <p className="mt-1 text-xs text-gray-600">Not counted in stock.</p>
+                        </div>
+                      ) : <ProductPicker
                         catalog={products}
                         value={item.productId || ''}
                         selectedName={item.name}
@@ -986,7 +1031,7 @@ const Purchases = () => {
                         inlineSuggestions
                         testId={`product-select-${i}`}
                         required
-                      />
+                      />}
                       {vars.length > 0 && (
                         <div>
                           <Label className="text-xs">Variation</Label>
@@ -1016,7 +1061,7 @@ const Purchases = () => {
                         testId={`purchase-picture-${i}`}
                       />
                       <div className="grid grid-cols-12 gap-2 items-end">
-                        <div className="col-span-3"><Label className="text-xs">Quantity</Label><Input type="number" min="0" step="any" value={item.quantity} onChange={(e) => updateItem(i, 'quantity', parseFloat(e.target.value) || 0)} /></div>
+                        <div className="col-span-3"><Label className="text-xs">{item.orderedQuantity == null ? 'Quantity' : `Received of ${item.orderedQuantity}`}</Label><Input type="number" min="0" step="any" value={item.quantity} onChange={(e) => updateItem(i, 'quantity', parseFloat(e.target.value) || 0)} /></div>
                         <div className="col-span-3"><Label className="text-xs">Purchase Price</Label><Input type="number" step="0.01" min="0" value={item.rate} onChange={(e) => updateItem(i, 'rate', parseFloat(e.target.value) || 0)} /></div>
                         <div className="col-span-4"><Label className="text-xs">Subtotal</Label><Input disabled value={formatCurrency(item.quantity * item.rate)} /></div>
                         <div className="col-span-2 flex justify-end"><Button type="button" size="icon" variant="ghost" onClick={() => removeItem(i)}><Trash2 className="h-4 w-4 text-red-600" /></Button></div>
@@ -1033,36 +1078,36 @@ const Purchases = () => {
                 })}
               </div>
               <div className="mt-3 pt-3 border-t space-y-1.5 text-sm" data-testid="po-payable-summary">
-                <div className="flex justify-between text-gray-600">
-                  <span>Previous payable</span>
-                  <span className="font-semibold">{formatCurrency(previousPayable)}</span>
+                <div className="flex justify-between text-base font-bold text-ink">
+                  <span>{billForm ? 'Bill total' : 'Order total'}</span>
+                  <span data-testid="purchase-form-total">{formatCurrency(thisPoTotal)}</span>
                 </div>
-                <div className="flex justify-between text-gray-600">
-                  <span>This PO payment</span>
-                  <span className="font-semibold">{formatCurrency(thisPoPaid)}</span>
-                </div>
-                <div className="flex justify-between text-gray-600">
-                  <span>This PO remaining</span>
-                  <span className="font-semibold">{formatCurrency(thisPoDue)}</span>
-                </div>
-                <div className="flex justify-between pt-2 border-t">
-                  <span className="text-sm text-gray-700 font-semibold">Total payable</span>
-                  <span className="text-xl font-bold" style={{ color: '#c84208' }}>{formatCurrency(totalPayable)}</span>
-                </div>
-                <div className="text-right text-xs text-gray-500">This PO total: {formatCurrency(thisPoTotal)}</div>
+                {thisPoPaid > 0 && (
+                  <div className="flex justify-between text-gray-600">
+                    <span>{billForm ? 'Paid' : 'Advance paid'}</span>
+                    <span className="font-semibold">{formatCurrency(thisPoPaid)}</span>
+                  </div>
+                )}
+                {billForm ? formData.vendorId && (
+                  <>
+                    <div className="flex justify-between text-gray-600"><span>Left on this bill</span><span className="font-semibold">{formatCurrency(thisPoDue)}</span></div>
+                    <div className="flex justify-between text-gray-600"><span>Owed from other bills</span><span className="font-semibold">{formatCurrency(previousPayable)}</span></div>
+                    <div className="flex justify-between border-t pt-2 font-bold text-ink"><span>Total owed to vendor</span><span>{formatCurrency(previousPayable + thisPoDue)}</span></div>
+                  </>
+                ) : <p className="text-xs text-gray-600">Nothing is owed yet. The bill is made when you receive the order, for what really came.</p>}
               </div>
             </FormSection>
 
-            <FormSection title="Message to vendor">
+            <FormSection title={billForm ? 'Note' : 'Message to vendor'}>
               <div>
-                <Textarea aria-label="Message to vendor" value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} rows={2} />
-                <p className="mt-1 text-xs text-gray-500">The vendor reads this on the purchase order and in the WhatsApp message.</p>
+                <Textarea aria-label={billForm ? 'Note' : 'Message to vendor'} value={formData.notes} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} rows={2} />
+                {!billForm && <p className="mt-1 text-xs text-gray-500">The vendor reads this on the purchase order and in the WhatsApp message.</p>}
               </div>
             </FormSection>
 
             <DialogFooter className="gap-2">
               <DialogClose asChild><Button type="button" variant="outline"><X className="h-4 w-4 mr-1" />Cancel</Button></DialogClose>
-              <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving}><Save className="h-4 w-4 mr-1" />{saving ? 'Saving...' : editing ? 'Update' : 'Create PO'}</Button>
+              <Button type="submit" style={{ backgroundColor: '#c84208' }} className="text-white" disabled={saving}><Save className="h-4 w-4 mr-1" />{saving ? 'Saving...' : editing ? 'Update' : billForm ? 'Save bill' : 'Create order'}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -1070,19 +1115,19 @@ const Purchases = () => {
 
       <Dialog open={viewOpen} onOpenChange={setViewOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader><DialogTitle className="flex items-center gap-2"><FileText className="h-5 w-5" />Purchase Order Details</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle className="flex items-center gap-2"><FileText className="h-5 w-5" />{viewData && isBill(viewData) ? 'Bill' : 'Purchase order'}</DialogTitle></DialogHeader>
           {viewData && (
             <div className="space-y-4">
               <div className="flex justify-between items-start p-3 rounded-lg" style={{ backgroundColor: '#FFF4EB' }}>
-                <div><p className="text-xs uppercase text-gray-500">PO Number</p><p className="text-xl font-bold" style={{ color: '#c84208' }}>{viewData.poNumber}</p></div>
-                <div className="space-y-1 text-right"><Badge className={statusColor(viewData.status)}>{viewData.status}</Badge></div>
+                <div><p className="text-xs uppercase text-gray-500">Number</p><p className="text-xl font-bold" style={{ color: '#c84208' }}>{viewData.poNumber}</p></div>
+                <div className="space-y-1 text-right">{stateBadge(viewData)}</div>
               </div>
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div><p className="text-xs text-gray-500">Vendor</p><p className="font-semibold">{viewData.vendorName}</p></div>
-                <div><p className="text-xs text-gray-500">Vendor Invoice</p><p className="font-semibold">{viewData.vendorInvoiceNumber || '-'}</p></div>
-                <div><p className="text-xs text-gray-500">Purchase Date</p><p className="font-semibold">{formatDate(viewData.purchaseDate)}</p></div>
+                <div><p className="text-xs text-gray-500">Vendor&apos;s bill no.</p><p className="font-semibold">{viewData.vendorInvoiceNumber || '-'}</p></div>
+                <div><p className="text-xs text-gray-500">Ordered on</p><p className="font-semibold">{formatDate(viewData.purchaseDate)}</p></div>
                 <div><p className="text-xs text-gray-500">Expected arrival</p><p className="font-semibold">{formatDate(viewData.expectedDeliveryDate)}</p></div>
-                <div><p className="text-xs text-gray-500">Actual Delivery</p><p className="font-semibold">{formatDate(viewData.actualDeliveryDate) || 'Not received'}</p></div>
+                <div><p className="text-xs text-gray-500">Received on</p><p className="font-semibold">{formatDate(viewData.actualDeliveryDate) || 'Not received'}</p></div>
                 <div><p className="text-xs text-gray-500">Linked Order</p><p className="font-semibold" style={{ color: '#c84208' }}>{viewData.linkedOrderId || 'None'}</p></div>
               </div>
               <div>
@@ -1091,50 +1136,40 @@ const Purchases = () => {
                   <thead><tr className="border-b bg-gray-50"><th className="text-left p-2">Item</th><th className="text-right p-2">Qty</th><th className="text-right p-2">Rate</th><th className="text-right p-2">Amount</th></tr></thead>
                   <tbody>
                     {(viewData.items || []).map((it, i) => (
-                      <tr key={it.id || `${it.name}-${it.quantity}-${it.rate}-${i}`} className="border-b"><td className="p-2"><div className="flex items-center gap-2">{it.imageId && (pictureOf(it) ? <img src={pictureOf(it)} alt={`Picture of ${it.name}`} className="h-12 w-12 shrink-0 rounded border bg-white object-contain" /> : <span className="h-12 w-12 shrink-0 animate-pulse rounded border bg-muted" />)}<span>{purchaseLineName(it)}</span></div></td><td className="text-right p-2">{it.quantity}</td><td className="text-right p-2">{formatCurrency(it.rate)}</td><td className="text-right p-2 font-semibold">{formatCurrency(it.quantity * it.rate)}</td></tr>
+                      <tr key={it.id || `${it.name}-${it.quantity}-${it.rate}-${i}`} className="border-b"><td className="p-2"><div className="flex items-center gap-2">{it.imageId && (pictureOf(it) ? <img src={pictureOf(it)} alt={`Picture of ${it.name}`} className="h-12 w-12 shrink-0 rounded border bg-white object-contain" /> : <span className="h-12 w-12 shrink-0 animate-pulse rounded border bg-muted" />)}<span>{purchaseLineName(it)}</span></div></td><td className="text-right p-2">{it.quantity}{it.orderedQuantity != null && it.orderedQuantity !== it.quantity && <span className="block text-xs text-gray-600">of {it.orderedQuantity}</span>}</td><td className="text-right p-2">{formatCurrency(it.rate)}</td><td className="text-right p-2 font-semibold">{formatCurrency(it.quantity * it.rate)}</td></tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <div className="p-3 rounded-lg text-white" style={{ backgroundColor: '#c84208' }} data-testid="po-view-payable-summary">
-                {(() => {
-                  const prev = vendorPreviousPayable(purchases, viewData.vendorId, viewData.id);
-                  const paid = Number(viewData.paidAmount || 0);
-                  const due = Math.max(0, Number(viewData.totalAmount || 0) - paid);
-                  return (
-                    <>
-                      <div className="flex justify-between"><span>Previous payable</span><span>{formatCurrency(prev)}</span></div>
-                      <div className="flex justify-between"><span>This PO payment</span><span>{formatCurrency(paid)}</span></div>
-                      <div className="flex justify-between"><span>This PO remaining</span><span>{formatCurrency(due)}</span></div>
-                      <div className="flex justify-between border-t border-white/20 pt-2 mt-2"><span>Total payable</span><span className="text-xl font-bold">{formatCurrency(prev + due)}</span></div>
-                    </>
-                  );
-                })()}
-              </div>
-              {purchaseNotes(viewData.notes) && <div><p className="text-xs text-gray-500">Message to vendor</p><p className="text-sm">{purchaseNotes(viewData.notes)}</p></div>}
+              <dl className="space-y-1 rounded-lg bg-muted p-3 text-sm" data-testid="po-view-payable-summary">
+                <div className="flex justify-between text-base font-bold text-ink"><dt>{isBill(viewData) ? 'Bill total' : 'Order total'}</dt><dd>{formatCurrency(viewData.totalAmount)}</dd></div>
+                <div className="flex justify-between text-gray-600"><dt>{isBill(viewData) ? 'Paid' : 'Advance paid'}</dt><dd>{formatCurrency(viewData.paidAmount)}</dd></div>
+                {isBill(viewData) && <div className="flex justify-between font-semibold text-red-700"><dt>Left to pay</dt><dd>{formatCurrency(purchaseOutstanding(viewData))}</dd></div>}
+              </dl>
+              {purchaseNotes(viewData.notes) && <div><p className="text-xs text-gray-500">{isBill(viewData) ? 'Note' : 'Message to vendor'}</p><p className="text-sm">{purchaseNotes(viewData.notes)}</p></div>}
               <div className="flex flex-wrap gap-2 pt-2 border-t">
                 <Button type="button" variant="outline" onClick={() => navigate(`/purchases/orders/${viewData.id}`)}>
-                  <Printer className="h-4 w-4 mr-2" />Open purchase order
+                  <Printer className="h-4 w-4 mr-2" />Open document
                 </Button>
-                {isPoPayable(viewData.status) && Math.max(0, Number(viewData.totalAmount) - Number(viewData.paidAmount)) > 0 && (
+                {purchaseOutstanding(viewData) > 0 && (
                   <Button
                     type="button"
                     className="text-white"
                     style={{ backgroundColor: '#c84208' }}
                     onClick={() => openPayment(viewData)}
                   >
-                    <CreditCard className="h-4 w-4 mr-2" />Pay vendor bill
+                    <CreditCard className="h-4 w-4 mr-2" />Pay bill
                   </Button>
                 )}
-                <Button
+                {isUpcoming(viewData) && <Button
                   type="button"
                   variant="outline"
                   className="text-green-700 border-green-200 hover:bg-green-50"
                   onClick={() => sendVendorWhatsApp(viewData, 'po')}
                 >
                   <WhatsAppIcon className="h-4 w-4 mr-2" />Send PO to vendor
-                </Button>
-                {isPoPayable(viewData.status) && !isPoReceived(viewData.status) && (
+                </Button>}
+                {isUpcoming(viewData) && (
                   <Button
                     type="button"
                     variant="outline"
@@ -1153,13 +1188,13 @@ const Purchases = () => {
       <Dialog open={!!paymentPurchase} onOpenChange={(open) => { if (!open && !paying) setPaymentPurchase(null); }}>
         <DialogContent className="max-w-md" data-testid="vendor-payment-dialog">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">Pay Vendor Bill</DialogTitle>
+            <DialogTitle className="text-xl font-bold">{paymentPurchase && !isBill(paymentPurchase) ? 'Pay advance' : 'Pay bill'}</DialogTitle>
           </DialogHeader>
           {paymentPurchase && (
             <form onSubmit={saveVendorPayment} className="space-y-4 mt-2">
               <div className="rounded-xl border border-orange-100 bg-orange-50/60 p-3 text-sm" data-testid="vendor-pay-payable-summary">
                 <p className="font-semibold text-gray-900">{paymentPurchase.vendorName || 'Vendor'}</p>
-                <p className="text-gray-600 mt-1">PO: {paymentPurchase.poNumber || paymentPurchase.purchaseNo || '-'}</p>
+                <p className="text-gray-600 mt-1">{paymentPurchase.poNumber || paymentPurchase.purchaseNo || '-'}</p>
                 {(() => {
                   const prev = vendorPreviousPayable(purchases, paymentPurchase.vendorId, paymentPurchase.id);
                   const thisRemaining = Math.max(0, Number(paymentPurchase.totalAmount) - Number(paymentPurchase.paidAmount));
@@ -1167,11 +1202,11 @@ const Purchases = () => {
                   const thisAfter = Math.max(0, thisRemaining - thisPay);
                   return (
                     <div className="mt-3 space-y-1">
-                      <div className="flex justify-between"><span className="text-gray-600">Previous payable</span><span>{formatCurrency(prev)}</span></div>
-                      <div className="flex justify-between"><span className="text-gray-600">This PO payment</span><span>{formatCurrency(thisPay)}</span></div>
-                      <div className="flex justify-between"><span className="text-gray-600">This PO remaining</span><span>{formatCurrency(thisAfter)}</span></div>
-                      <div className="flex justify-between pt-1 border-t border-orange-200">
-                        <span className="font-semibold">Total payable</span>
+                      <div className="flex justify-between"><span className="text-gray-600">Owed from other bills</span><span>{formatCurrency(prev)}</span></div>
+                      <div className="flex justify-between"><span className="text-gray-600">Paying now</span><span>{formatCurrency(thisPay)}</span></div>
+                      <div className="flex justify-between"><span className="text-gray-600">Left on this</span><span>{formatCurrency(thisAfter)}</span></div>
+                      <div className={`flex justify-between pt-1 border-t border-orange-200 ${isBill(paymentPurchase) ? '' : 'hidden'}`}>
+                        <span className="font-semibold">Total owed after this</span>
                         <strong style={{ color: '#c84208' }}>{formatCurrency(prev + thisAfter)}</strong>
                       </div>
                     </div>
@@ -1218,6 +1253,8 @@ const Purchases = () => {
           )}
         </DialogContent>
       </Dialog>
+
+      {receiving && <ReceivePurchaseDialog key={receiving.id} purchase={receiving} saving={busyId === receiving.id} onClose={() => setReceiving(null)} onReceive={receive} />}
 
       <ProductQuickCreate
         open={quickProduct.open}

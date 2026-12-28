@@ -31,6 +31,7 @@ import Expenses from '@/components/modules/expenses/Expenses';
 import Reports from '@/components/modules/reports/Reports';
 import Settings from '@/components/modules/settings/Settings';
 import Vendors from '@/components/modules/vendors/Vendors';
+import VendorStatement from '@/components/modules/vendors/VendorStatement';
 import Purchases from '@/components/modules/purchases/Purchases';
 import PurchaseOrderView from '@/components/modules/purchases/PurchaseOrderView';
 import CompanyAssets from '@/components/modules/purchases/CompanyAssets';
@@ -200,6 +201,7 @@ function AppRoutes() {
           <Route path="purchases/orders/:purchaseId" element={<PurchaseOrderView />} />
           <Route path="purchases/assets" element={<CompanyAssets />} />
           <Route path="purchases/vendors" element={<Vendors />} />
+          <Route path="purchases/vendors/:vendorId" element={<VendorStatement />} />
           <Route path="inventory" element={<Navigate to="/warehouse/inventory" replace />} />
           <Route path="production" element={<Navigate to="/warehouse" replace />} />
           <Route path="designers" element={<Navigate to="/hr/employees" replace />} />

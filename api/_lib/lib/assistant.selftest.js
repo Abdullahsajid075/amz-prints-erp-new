@@ -27,7 +27,7 @@ const DATA = {
   '/products': PRODUCTS,
   '/customers': [{ id: 'c1', name: 'Ali Traders', phone: '0300-1234567', outstanding: 900, creditBalance: 0 }, { id: 'c2', name: 'Blocked Co', phone: '0300-7654321', blocked: true, outstanding: 0 }],
   '/vendors': [{ id: 'v1', name: 'Paper House', phone: '0321-1111111' }],
-  '/purchases': [{ vendorId: 'v1', vendorInvoiceNumber: 'B-7', poNumber: 'PO-1', status: 'Received' }],
+  '/purchases': [{ vendorId: 'v1', vendorInvoiceNumber: 'B-7', poNumber: 'PO-1', status: 'Received', isBill: true, items: [] }],
   '/orders': [
     { id: 'o1', orderId: 'ORD-0012ONL', customerName: 'Ali Traders', customerPhone: '0300-1234567', status: 'Ready', docType: 'Order', products: [], totalAmount: 100 },
     { id: 'o2', orderId: 'ORD-0013ONL', customerName: 'Ali Traders', customerPhone: '0300-1234567', status: 'Closed', docType: 'Order', products: [], totalAmount: 100 },
@@ -105,6 +105,31 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   assert.deepEqual(goods.card.lines.map((l) => [l.before, l.after]), [[5, 15], [4, 10]]);
   await refused('prepare_stock_in', { vendor_id: 'v1', bill_number: 'b7', items: [{ product_id: 'p1', quantity: 1, rate: 1 }] }, /already saved as PO-1/);
   await refused('prepare_stock_in', { vendor_id: 'v1', items: [{ product_id: 'p2', quantity: 1, rate: 1 }] }, /choice_id/);
+
+  // Buying: an order is only expected, receiving it makes the bill for what came.
+  const saved = DATA['/purchases'];
+  const ordered = await card('prepare_purchase_order', { vendor_id: 'v1', expected_date: '2099-01-05', items: [{ product_id: 'p1', quantity: 10 }, { name: 'Lamination', quantity: 1, rate: 700 }] });
+  assert.deepEqual([ordered.card.save.status, ordered.card.total, ordered.card.save.items[1].productType], ['Submitted', 15700, 'Service']);
+  await refused('prepare_purchase_order', { vendor_id: 'v1', items: [{ name: 'a4 paper', quantity: 1 }] }, /product_id p1/);
+  await refused('prepare_purchase_order', { items: [{ product_id: 'p1', quantity: 1 }] }, /vendor/);
+  const po = { ...ordered.card.save, poNumber: 'PO-9', isBill: false, paidAmount: 1000, outstanding: 0, vendorInvoiceNumber: '', linkedOrderId: '' };
+  DATA['/purchases'] = [...saved, po, { ...po, id: 'jobbill_o1_v1', poNumber: 'SRV-1', isBill: true, linkedOrderId: 'ORD-1' }, { ...po, id: 'free', poNumber: 'PO-10', paidAmount: 0 }];
+  answers = [call('find_purchase_orders', { query: 'paper', state: 'upcoming' })];
+  assert.deepEqual((await assistantStep({ message: 'x' }, admin, context)).append[2].parts[0].functionResponse.response.output.orders.map((o) => o.order), ['PO-9', 'PO-10']);
+  const orderEdit = await card('prepare_purchase_edit', { order: 'po-9', changes: [{ line: 1, quantity: 12 }, { line: 2, remove: true }], add_items: [{ product_id: 'p2', choice_id: 'm', quantity: 2, rate: 400 }] });
+  assert.deepEqual([orderEdit.card.total, orderEdit.card.lines.map((l) => l.change), orderEdit.card.save.change.items.length], [18800, ['Changed', 'Removed', 'New'], 2]);
+  const came = await card('prepare_purchase_received', { order: 'PO-9', bill_number: 'B-9', items: [{ line: 1, received: 8, rate: 1600 }] });
+  assert.deepEqual([came.card.total, came.card.save.change.status, came.card.save.change.items[0].orderedQuantity, came.card.save.change.items[0].quantity], [13500, 'Received', 10, 8]);
+  await refused('prepare_purchase_received', { order: 'PO-9', items: [{ line: 1, received: 0 }, { line: 2, received: 0 }] }, /Nothing arrived/);
+  await refused('prepare_purchase_received', { order: 'PO-9', items: [{ line: 1, received: 0 }] }, /already paid/);
+  await refused('prepare_purchase_received', { order: 'PO-1' }, /already received/);
+  await refused('prepare_purchase_cancel', { order: 'PO-9' }, /already paid/);
+  assert.equal((await card('prepare_purchase_cancel', { order: 'PO-10' })).card.save.change.status, 'Cancelled');
+  await refused('prepare_purchase_edit', { order: 'SRV-1', bill_number: '1' }, /changed in that order/);
+  DATA['/purchases'] = saved;
+  const market = await card('prepare_stock_in', { shop: 'Urdu Bazar', items: [{ name: 'Tape', quantity: 2, rate: 150 }], paid: 300 });
+  assert.deepEqual([market.card.save.vendorId, market.card.save.vendorName, market.card.payment.amount, market.card.payment.method], ['', 'Urdu Bazar', 300, 'Cash']);
+  await refused('prepare_stock_in', { items: [{ name: 'Tape', quantity: 2, rate: 150 }], paid: 100 }, /needs a vendor/);
 
   // Orders are found by number or name, whatever filler words come along, and by today's names of the stages.
   const find = async (query, status) => {
@@ -218,6 +243,8 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   assert.equal(totals(await paper({ type: 'business_report', from: '2026-12-01', to: '2026-12-31' })).Sales, 300);
   assert.equal((await paper({ type: 'letter', title: 'Notice', text: 'Office band rahega.' })).body, 'Office band rahega.');
   assert.ok(!JSON.stringify((await card('make_document', { type: 'payments' })).told).includes('Paper House'));
+  DATA['/vendors/v1/statement'] = { statement: [{ date: '2026-11-01', particular: 'Bill PO-1', billed: 1000, paid: 0, balance: 1000 }, { date: '2026-12-05', particular: 'Payment for PO-1', billed: 0, paid: 400, balance: 600 }] };
+  assert.deepEqual(totals(await paper({ type: 'vendor_statement', vendor_id: 'v1', from: '2026-12-01' })), { Purchases: 0, Paid: 400, 'We owe': 600 });
   await refused('make_document', { type: 'payments' }, /no access/, staff);
   await refused('make_document', { type: 'employees' }, /no access/, staff);
   await refused('make_document', { type: 'invoice', number: 'INV-1' }, /no invoice/);

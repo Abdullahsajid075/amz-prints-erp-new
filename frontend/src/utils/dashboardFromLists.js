@@ -1,5 +1,5 @@
 import { cashTotals } from './paymentRows.js';
-import { livePurchases, purchaseSpending, purchaseTotal, withoutBillPayments } from './spending.js';
+import { billDate, purchaseBills, purchaseOutstanding, purchaseSpending, purchaseTotal, withoutBillPayments } from './spending.js';
 import { todayKey } from './today.js';
 
 function num(v) {
@@ -54,15 +54,6 @@ function expenseApproved(row) {
   const s = String(row.approved ?? row.status ?? '').trim().toLowerCase();
   if (s === 'false' || s === '0' || s === 'no' || s === 'pending' || s === 'rejected') return false;
   return true;
-}
-
-function purchaseOutstanding(p) {
-  if (!p || isCancelled(p.status)) return 0;
-  const status = String(p.status || '').toLowerCase();
-  if (status.includes('fully paid') || status === 'paid') return 0;
-  const total = num(p.total != null ? p.total : p.totalAmount);
-  const paid = num(p.paidAmount != null ? p.paidAmount : p.paid_amount);
-  return Math.max(0, total - paid);
 }
 
 function invoiceDue(inv) {
@@ -134,7 +125,7 @@ export function buildDashboardFromLists({
   const allDatedOrders = orders.filter((o) => !isQuotation(o) && inDateRange(o.date, from, to));
   const expenseList = withoutBillPayments(expenses, purchases);
   const expenseRows = expenseList.filter((e) => inDateRange(e.date, from, to) && expenseApproved(e));
-  const purchaseRows = purchases.filter((p) => inDateRange(p.date || p.purchaseDate || p.purchase_date, from, to));
+  const purchaseRows = purchases.filter((p) => inDateRange(billDate(p), from, to));
   const invoiceRows = invoices.filter((inv) => inDateRange(inv.date, from, to) && !isCancelled(inv.status));
   const paymentRows = payments.filter((p) => inDateRange(p.date, from, to));
 
@@ -208,8 +199,8 @@ export function buildDashboardFromLists({
     if (!index[key]) return;
     index[key].expenses += num(e.amount);
   });
-  livePurchases(purchaseRows).forEach((p) => {
-    const key = dateKey(p.date || p.purchaseDate).slice(0, 7);
+  purchaseBills(purchaseRows).forEach((p) => {
+    const key = dateKey(billDate(p)).slice(0, 7);
     if (index[key]) index[key].expenses += purchaseTotal(p);
   });
 

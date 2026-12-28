@@ -10,7 +10,7 @@ import { useBrand } from '@/context/BrandContext';
 import { getPublicPurchase, purchasesAPI } from '@/services/api';
 import { buildDocumentFilename } from '@/utils/documentFilename';
 import { printIsolatedNode } from '@/utils/printHelpers';
-import { purchaseOrderUrl } from '@/utils/purchaseOrder';
+import { purchaseOrderUrl, purchaseState } from '@/utils/purchaseOrder';
 import PurchaseOrderDocument from './PurchaseOrderDocument';
 import { sendPurchaseOrder } from './sendPurchaseOrder';
 
@@ -77,9 +77,9 @@ export default function PurchaseOrderView({ isPublic = false }) {
           <Button variant="outline" onClick={() => navigate('/purchases')}><ArrowLeft className="h-4 w-4" />Back to purchases</Button>
           <div className="flex flex-wrap gap-2">
             {link && <Button variant="outline" onClick={copyLink}><Copy className="h-4 w-4" />Copy link</Button>}
-            <Button variant="outline" className="text-green-700" onClick={() => sendPurchaseOrder(purchase, purchase.vendorPhone, company)} data-testid="send-purchase-order">
+            {purchaseState(purchase) === 'Upcoming' && <Button variant="outline" className="text-green-700" onClick={() => sendPurchaseOrder(purchase, purchase.vendorPhone, company)} data-testid="send-purchase-order">
               <WhatsAppIcon className="h-4 w-4" />Send to vendor
-            </Button>
+            </Button>}
             <Button onClick={print} data-testid="print-purchase-order"><Printer className="h-4 w-4" />Print / PDF</Button>
           </div>
         </div>

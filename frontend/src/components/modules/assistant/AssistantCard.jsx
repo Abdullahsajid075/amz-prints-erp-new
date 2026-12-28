@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Calculator, Check, FilePen, FileText, GraduationCap, ListChecks, Loader2, PackageCheck, PackagePlus, Receipt, Scale, ShoppingCart } from 'lucide-react';
+import { Calculator, Check, FilePen, FileText, GraduationCap, ListChecks, Loader2, PackageCheck, PackagePlus, PackageX, Receipt, ReceiptText, Scale, ShoppingBag, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import WhatsAppIcon from '@/components/shared/WhatsAppIcon';
 import { notifyOrderEvent } from '@/services/notifications';
@@ -8,7 +8,7 @@ import { formatCurrency } from '@/utils/helpers';
 import { confirmCard, dismissCard } from './assistantChat';
 import DocumentCard from './DocumentCard';
 
-const ICONS = { costing: Calculator, order: ShoppingCart, order_status: ListChecks, order_edit: FilePen, invoice: Receipt, invoice_edit: FilePen, document: FileText, lessons: GraduationCap, stock_in: PackageCheck, stock_count: Scale, products: PackagePlus };
+const ICONS = { costing: Calculator, order: ShoppingCart, order_status: ListChecks, order_edit: FilePen, invoice: Receipt, invoice_edit: FilePen, document: FileText, lessons: GraduationCap, stock_in: ReceiptText, purchase_order: ShoppingBag, purchase_edit: FilePen, purchase_received: PackageCheck, purchase_cancel: PackageX, stock_count: Scale, products: PackagePlus };
 
 const CHANGE_STYLES = { New: 'bg-emerald-100 text-emerald-900', Changed: 'bg-amber-100 text-amber-900', Removed: 'bg-red-100 text-red-900' };
 

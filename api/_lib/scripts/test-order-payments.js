@@ -83,6 +83,7 @@ process.on('exit', () => fs.rmSync(process.env.ERP_CACHE_DIR, { recursive: true,
 
 const { dispatch } = require('../routes/dispatch');
 const { clearCache } = require('../lib/memoCache');
+const { billDate } = require('../lib/spending');
 
 const { makeToken } = require('../lib/auth');
 const { issueToken } = require('../lib/signedToken');
@@ -323,6 +324,91 @@ const tests = {
     // Paying the vendor is not a second expense.
     await ok('POST', `/purchases/${po.id}/pay`, { amount: 10000, method: 'Cash' });
     await expect();
+  },
+  async 'an order costs nothing until it is received, then the bill is what arrived'() {
+    paperShop();
+    tables.payments = [];
+    const figures = async () => {
+      clearCache();
+      const { summary } = await ok('GET', '/reports');
+      const stats = await ok('GET', '/dashboard/stats');
+      const vendor = (await ok('GET', '/vendors')).find((v) => v.id === 'v1');
+      return [summary.purchases, stats.expenses, stats.vendorPayables, vendor.outstandingBalance];
+    };
+    const typed = { productId: '', name: 'Photo paper 200g', productType: 'Service', quantity: 1, rate: 500 };
+    const po = await buy({ purchaseDate: '2026-11-20', items: [PAPER, typed], total: 10500 });
+    assert.deepEqual([await figures(), po.isBill, po.outstanding], [[0, 0, 0, 0], false, 0]);
+    // 8 of 10 packs came, dearer than ordered. The service has the name of a product and still moves no stock.
+    const bill = await ok('PUT', `/purchases/${po.id}`, {
+      ...po, status: 'Received', actualDeliveryDate: '2026-12-05', vendorInvoiceNumber: 'B-7', total: 9300,
+      items: [{ ...PAPER, quantity: 8, orderedQuantity: 10, rate: 1100 }, typed],
+    });
+    assert.deepEqual([bill.isBill, bill.total, bill.items[0].orderedQuantity, stockNow()], [true, 9300, 10, 11]);
+    assert.deepEqual(await figures(), [9300, 9300, 9300, 9300]);
+    // The bill counts in the month the goods came.
+    assert.equal(billDate(row('purchases', po.id)), '2026-12-05');
+    // A cancelled order never becomes a bill, and a cancelled bill gives the stock back.
+    const other = await buy();
+    await ok('PUT', `/purchases/${other.id}`, { ...other, status: 'Cancelled' });
+    await ok('PUT', `/purchases/${po.id}`, { ...bill, status: 'Cancelled' });
+    assert.deepEqual([await figures(), stockNow()], [[0, 0, 0, 0], 3]);
+  },
+  async 'a vendor account reads like a bank statement'() {
+    paperShop();
+    const bill = (date, total, extra = {}) => buy({ poNumber: `PO-${total}`, status: 'Received', purchaseDate: date, actualDeliveryDate: date, total, ...extra });
+    const first = await bill('2026-12-01', 10000);
+    const second = await bill('2026-12-03', 4000);
+    const waiting = await buy({ poNumber: 'PO-7000', purchaseDate: '2026-11-01', total: 7000 });
+    const ofOther = await bill('2026-12-02', 900, { vendorId: 'v2', vendorName: 'Spare' });
+    await ok('POST', `/purchases/${first.id}/pay`, { amount: 3000, method: 'Cash', date: '2026-12-02' });
+    const wrong = await ok('POST', `/purchases/${second.id}/pay`, { amount: 50, method: 'Cash', date: '2026-12-03' });
+    await ok('POST', `/payments/${wrong.payment.id}/cancel`, { reason: 'wrong bill' });
+
+    // Only received goods can be paid from the account, although the waiting order is older.
+    const { purchases } = await ok('GET', '/vendors/v1/payables');
+    assert.deepEqual(purchases.map((p) => [p.id, p.dueCents]), [[first.id, 700000], [second.id, 400000]]);
+    const request = {
+      requestId: '11111111-1111-4111-8111-111111111111', amountCents: 900000, date: '2026-12-04', method: 'Bank Transfer',
+      allocations: [{ id: first.id, amountCents: 700000 }, { id: second.id, amountCents: 200000 }],
+    };
+    await refused(409, 'POST', '/vendors/v1/pay', { ...request, amountCents: 1100001 });
+    await refused(409, 'POST', '/vendors/v1/pay', { ...request, allocations: [{ id: second.id, amountCents: 900000 }] });
+    failInsert = 'payments';
+    await call('POST', '/vendors/v1/pay', request);
+    failInsert = null;
+    assert.deepEqual([owed(first), owed(second)], [[10000, 3000], [4000, 0]]);
+    await ok('POST', '/vendors/v1/pay', request);
+    await ok('POST', '/vendors/v1/pay', request);
+    assert.deepEqual([owed(first), owed(second), owed(waiting), owed(ofOther)], [[10000, 10000], [4000, 2000], [7000, 0], [900, 0]]);
+
+    let account = await ok('GET', '/vendors/v1/statement');
+    assert.deepEqual(account.statement.map((l) => [l.date, l.billed, l.paid, l.balance]), [
+      ['2026-12-01', 10000, 0, 10000], ['2026-12-02', 0, 3000, 7000], ['2026-12-03', 4000, 0, 11000], ['2026-12-04', 0, 9000, 2000],
+    ]);
+    assert.deepEqual([account.billed, account.paid, account.balance, account.payable, account.upcomingValue], [14000, 12000, 2000, 2000, 7000]);
+
+    // An advance on an order that is on its way, and an old bill whose paid amount has no entry.
+    await ok('POST', `/purchases/${waiting.id}/pay`, { amount: 2500, method: 'Cash', date: '2026-12-05' });
+    tables.purchases.push({ id: 'old', purchase_no: 'PO-OLD', date: '2026-10-01', vendor_id: '', vendor_name: 'paper house', total: 600, paid_amount: 400, status: 'Fully Paid', notes: '[STOCK_APPLIED]', items: [] });
+    account = await ok('GET', '/vendors/v1/statement');
+    assert.deepEqual(account.statement.slice(0, 2).map((l) => [l.particular, l.balance]), [['Bill PO-OLD', 600], ['Paid earlier on PO-OLD', 0]]);
+    assert.equal(account.statement.at(-1).particular, `Advance for ${waiting.poNumber}`);
+    assert.deepEqual([account.balance, account.payable, account.advance], [-500, 2000, 2500]);
+
+    await ok('POST', '/payments/vpay_11111111-1111-4111-8111-111111111111/cancel', { reason: 'cheque returned' });
+    assert.equal((await ok('GET', '/vendors/v1/statement')).payable, 11000);
+    tables.users.push({ id: 'nobody', username: 'nobody', name: 'Nobody', role: 'Designer', status: 'Active', permissions: ['orders'] });
+    clearCache();
+    await refused(403, 'GET', '/vendors/v1/statement', {}, 'nobody');
+    await refused(404, 'GET', '/vendors/none/statement');
+  },
+  async 'a market bill needs no vendor and no order'() {
+    paperShop();
+    const bill = await ok('POST', '/purchases', { vendorId: '', vendorName: 'Market purchase', status: 'Received', items: [{ name: 'Tape', productType: 'Service', quantity: 2, rate: 150 }], total: 300 });
+    assert.deepEqual([bill.isBill, bill.outstanding], [true, 300]);
+    const { payment } = await ok('POST', `/purchases/${bill.id}/pay`, { amount: 300, method: 'Cash' });
+    assert.deepEqual([owed(bill), payment.category], [[300, 300], 'Vendor Payment']);
+    assert.equal((await ok('GET', '/reports')).summary.purchases, 300);
   },
   async 'a vendor with bills or payments cannot be deleted'() {
     paperShop();
