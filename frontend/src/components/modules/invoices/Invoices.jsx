@@ -113,20 +113,24 @@ const Invoices = () => {
     return (
       <CardMenu
         name={invoice.invoiceNumber}
+        detail={invoice.customerName}
         testId={`invoice-menu-${invoice.id}`}
         groups={[
           {
+            label: 'Invoice',
+            tone: 'orange',
             items: [
               !row && { label: 'Edit invoice', icon: Edit, onSelect: () => navigate(`/invoices/${invoice.id}/edit`), testId: `edit-invoice-${invoice.id}` },
-              due && { label: 'Receive payment', icon: Wallet, iconClass: 'text-emerald-700', onSelect: () => setPaymentInvoice(invoice), testId: `pay-invoice-${invoice.id}` },
+              due && { label: 'Receive payment', icon: Wallet, onSelect: () => setPaymentInvoice(invoice), testId: `pay-invoice-${invoice.id}` },
               { label: 'Print invoice', icon: Printer, hint: 'A4 or PDF', onSelect: () => navigate(`/invoices/${invoice.id}`, { state: { print: true } }), testId: `print-invoice-${invoice.id}` },
             ],
           },
           {
-            label: 'Message customer',
+            label: 'Send to customer on WhatsApp',
+            tone: 'green',
             items: [
-              { label: 'Send invoice', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => shareOnWhatsApp(invoice), testId: `whatsapp-invoice-${invoice.id}` },
-              due && { label: 'Ask for payment', icon: Bell, iconClass: 'text-amber-700', hint: 'WhatsApp', onSelect: () => sendPaymentReminder(invoice), testId: `remind-invoice-${invoice.id}` },
+              { label: 'Send invoice', icon: WhatsAppIcon, onSelect: () => shareOnWhatsApp(invoice), testId: `whatsapp-invoice-${invoice.id}` },
+              due && { label: 'Ask for payment', icon: Bell, onSelect: () => sendPaymentReminder(invoice), testId: `remind-invoice-${invoice.id}` },
               { label: 'Copy invoice link', icon: CopyIcon, onSelect: () => copyShareLink(invoice), testId: `share-invoice-${invoice.id}` },
             ],
           },
