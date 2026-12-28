@@ -15,6 +15,8 @@ export const authAPI = {
   login: (credentials) => gasRequest('POST', '/auth/login', { data: credentials }),
   logout: () => gasRequest('POST', '/auth/logout', withToken()),
   getCurrentUser: () => gasRequest('GET', '/auth/me', withToken()),
+  readStaffLink: (token) => gasRequest('POST', '/public/staff-link', { data: { token } }),
+  acceptStaffLink: (token, password) => gasRequest('POST', '/public/staff-link/accept', { data: { token, password } }),
 };
 
 export const assistantAPI = {
@@ -254,6 +256,8 @@ export const usersAPI = {
   create: (data) => gasRequest('POST', '/users', withToken({ data })),
   update: (id, data) => gasRequest('PUT', `/users/${id}`, withToken({ data })),
   delete: (id) => gasRequest('DELETE', `/users/${id}`, withToken()),
+  /** Emails the access request again, or a link for a new password. */
+  sendLink: (id) => gasRequest('POST', `/users/${id}/link`, withToken()),
 };
 
 export const notificationsAPI = {

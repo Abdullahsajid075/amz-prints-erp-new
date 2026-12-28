@@ -11,6 +11,7 @@ import { LeaveGuard } from '@/components/ui/unsaved-guard';
 import CancelOrderDialog from '@/components/shared/CancelOrderDialog';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import Login from '@/components/modules/auth/Login';
+import AcceptAccess from '@/components/modules/auth/AcceptAccess';
 import MainLayout from '@/components/layout/MainLayout';
 import Overview from '@/components/modules/dashboard/Overview';
 import OrdersList from '@/components/modules/orders/OrdersList';
@@ -92,6 +93,7 @@ function AppRoutes() {
       <Routes>
         {/* Public — no Auth / no Vercel login */}
         <Route path="/login" element={<Login />} />
+        <Route path="/invite" element={<AcceptAccess />} />
         <Route
           path="/invoice/:shareToken"
           element={(

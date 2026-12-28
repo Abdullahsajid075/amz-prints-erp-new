@@ -51,6 +51,15 @@ export function hasFullAccess(user) {
   return ['super admin', 'admin', 'administrator', 'owner'].includes(role);
 }
 
+/** The modules of a login in words, for lists. */
+export function modulesText(user) {
+  if (hasFullAccess(user)) return 'everything';
+  const keys = normalizePermissions(user?.permissions);
+  if (keys.includes('*') || keys.includes('all')) return 'all modules';
+  const names = ASSIGNABLE_MODULES.filter((mod) => keys.includes(mod.key)).map((mod) => mod.label);
+  return names.length ? names.join(', ') : 'only Dashboard and own work';
+}
+
 /**
  * Effective module access:
  * - Admin / Super Admin / Owner → all modules

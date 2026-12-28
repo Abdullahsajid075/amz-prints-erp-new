@@ -4,7 +4,10 @@ const {
 const { randomBytes, randomInt } = require('node:crypto');
 const { supabase } = require('../db');
 const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache, isActiveUser } = require('../lib/auth');
-const { checkStaffPassword, hashStaffPassword } = require('../lib/staffPassword');
+const { checkStaffPassword } = require('../lib/staffPassword');
+const {
+  createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, readLink, acceptLink,
+} = require('../lib/staffAccess');
 const { readAll, newestFirst } = require('../lib/readAll');
 const { loadOrderSync } = require('../lib/orderSync');
 const { id, today, nowTime, dateKey, num, truthy, send, sendError } = require('../lib/util');
@@ -120,7 +123,7 @@ const { assistantStep, assistantStatus, canUse } = require('../lib/assistant');
 const { RATES_KEY, cleanRates } = require('../lib/offsetCost');
 const { TEMPLATES_KEY, addTemplate, templatesOf } = require('../lib/jobTemplates');
 const {
-  assignNewOrder, assignOrders, forgetOrder, isLabRow, labCounts, listLab, listTasks, loadPeople, mayUseTask, personFor, publicPerson, selfOf, setWork,
+  assignNewOrder, assignOrders, forgetOrder, isDesigner, isLabRow, labCounts, listLab, listTasks, loadPeople, mayUseTask, personFor, publicPerson, selfOf, setWork,
 } = require('../lib/printingLab');
 const { LESSONS_KEY, changeLessons, lessonsOf } = require('../lib/assistantLessons');
 
@@ -2145,6 +2148,9 @@ async function dispatch(req, res) {
 
     // Public routes
     if (path.startsWith('/public/')) {
+      // The link an employee gets by email. The token comes in the body, so it stays out of logs.
+      if (method === 'POST' && path === '/public/staff-link') return send(res, await readLink(body.token));
+      if (method === 'POST' && path === '/public/staff-link/accept') return send(res, await acceptLink(body.token, body.password));
       if (method === 'GET' && (path === '/public/catalog.js' || path === '/catalog.js')) {
         if (typeof res.setHeader === 'function') {
           res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -3056,64 +3062,21 @@ async function dispatch(req, res) {
     // Users
     if (path === '/users' || path.startsWith('/users/')) {
       if (!isAdminRole(user)) return sendError(res, 'Only an administrator can manage staff logins.', 403);
-      const saveUser = async (query) => {
-        const { error } = await query;
-        clearSessionUserCache();
-        if (error?.code === '23505') throw Object.assign(new Error('This username is already used.'), { statusCode: 409 });
-        if (error) throw error;
-      };
+      const answer = ({ user: login, ...email }) => send(res, { ...mapUser(login), ...email });
+      const companyName = async () => String((await getSettingsObject()).company?.name || '').trim() || 'Amazon Printing Services';
       if (path === '/users' && method === 'GET') {
         return send(res, (await readAll('users')).map(mapUser));
       }
-      if (path === '/users' && method === 'POST') {
-        const username = String(body.username || body.email || '').trim();
-        const password = String(body.password || '').trim();
-        if (!username) return sendError(res, 'Username is required.', 400);
-        if (password.length < 6) return sendError(res, 'The password must have at least 6 characters.', 400);
-        const row = {
-          id: id('user'),
-          username,
-          password: await hashStaffPassword(password),
-          name: body.name || '',
-          role: body.role || 'Sales',
-          status: body.status || 'Active',
-          permissions: body.permissions || [],
-          email: body.email || username,
-          employee_id: body.employeeId || body.employee_id || '',
-        };
-        await saveUser(supabase.from('users').insert(row));
-        return send(res, mapUser(row));
-      }
-      const uid = decodeURIComponent(path.split('/')[2] || '');
-      const self = uid === String(user.id);
-      if (method === 'PUT') {
-        if (self && ((body.role != null && !isAdminRole({ role: body.role }))
-          || (body.status != null && !isActiveUser({ status: body.status })))) {
-          return sendError(res, 'You cannot remove your own administrator access.', 409);
-        }
-        const updates = {
-          username: body.username,
-          name: body.name,
-          role: body.role,
-          status: body.status,
-          permissions: body.permissions,
-          email: body.email,
-          employee_id: body.employeeId != null ? body.employeeId : body.employee_id,
-        };
-        const password = String(body.password || '').trim();
-        if (password) {
-          if (password.length < 6) return sendError(res, 'The password must have at least 6 characters.', 400);
-          updates.password = await hashStaffPassword(password);
-        }
-        Object.keys(updates).forEach((k) => updates[k] === undefined && delete updates[k]);
-        await saveUser(supabase.from('users').update(updates).eq('id', uid));
-        const { data } = await supabase.from('users').select('*').eq('id', uid).maybeSingle();
-        if (!data) return sendError(res, 'User not found', 404);
-        return send(res, mapUser(data));
-      }
+      if (path === '/users' && method === 'POST') return answer(await createLogin(body, await companyName()));
+      const [, , rawId, action] = path.split('/');
+      const uid = decodeURIComponent(rawId || '');
+      if (action === 'link' && method === 'POST') return answer(await sendLinkAgain(uid, await companyName()));
+      if (method === 'PUT') return answer(await changeLogin(uid, body, user, await companyName()));
       if (method === 'DELETE') {
-        if (self) return sendError(res, 'You cannot delete your own login.', 409);
-        await saveUser(supabase.from('users').delete().eq('id', uid));
+        if (uid === String(user.id)) return sendError(res, 'You cannot delete your own login.', 409);
+        const { error } = await supabase.from('users').delete().eq('id', uid);
+        clearSessionUserCache();
+        if (error) throw error;
         return send(res, { success: true });
       }
     }
@@ -3458,13 +3421,8 @@ async function dispatch(req, res) {
       }
       const empId = decodeURIComponent(path.split('/')[2] || '');
       if (empId && ['PUT', 'DELETE'].includes(method)) {
-        const { data: login, error } = await supabase.from('users').select('id,username,status').eq('employee_id', empId);
-        if (error) throw error;
-        const active = (login || []).find(isActiveUser);
-        const leaving = method === 'DELETE' || /inactive|resign|terminat|left/i.test(String(body.status || ''));
-        if (active && leaving) {
-          return sendError(res, `This employee can still sign in as "${active.username}". Turn that login off first in Settings, Users.`, 409);
-        }
+        const updateLogin = await checkEmployeeChange(empId, method, body);
+        if (updateLogin) await updateLogin();
       }
       const done = await handleCollection('employees', '/employees', mapEmployee, (b, rid) => {
         const packed = withCustomerPhoto({ notes: b.notes || '' }, b.photo != null ? b.photo : (b.image || ''));
@@ -4812,18 +4770,8 @@ async function dispatch(req, res) {
           photo: emp.photo || '',
         };
       };
-      const isDesignerEmp = (e) => {
-        const status = String(e.status || 'Active').toLowerCase();
-        if (status === 'inactive') return false;
-        const blob = `${e.role || ''} ${e.designation || ''} ${e.department || ''}`.toLowerCase();
-        return /design/.test(blob);
-      };
       if (path === '/designers' && method === 'GET') {
-        const data = await readAll('employees');
-        let designers = (data || []).filter(isDesignerEmp);
-        if (!designers.length) {
-          designers = (data || []).filter((e) => String(e.status || 'Active').toLowerCase() !== 'inactive');
-        }
+        const designers = (await readAll('employees')).filter((e) => isDesigner(e) && String(e.status || 'Active').toLowerCase() !== 'inactive');
         return send(res, designers.map(asDesigner));
       }
       if (path === '/designers' && method === 'POST') {
