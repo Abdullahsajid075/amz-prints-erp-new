@@ -524,16 +524,18 @@ const Customers = () => {
                                 testId={`customer-menu-${c.id}`}
                                 groups={[
                                   {
+                                    label: 'Customer',
+                                    tone: 'orange',
                                     items: [
                                       { label: 'Edit customer', icon: Edit, onSelect: () => openEdit(c) },
-                                      { label: 'Receive payment', icon: Wallet, iconClass: 'text-emerald-700', onSelect: () => openCustomerPayment(c) },
-                                      { label: 'Balance message', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', disabled: balanceSending, onSelect: () => sendBalanceRequest(c, c.outstanding) },
+                                      { label: 'Receive payment', icon: Wallet, onSelect: () => openCustomerPayment(c) },
+                                      { label: 'Balance message', icon: WhatsAppIcon, hint: 'WhatsApp', disabled: balanceSending, onSelect: () => sendBalanceRequest(c, c.outstanding) },
                                       canUnblock && c.id !== 'cust_walkin' && { label: 'Website login', icon: KeyRound, onSelect: () => { setWebCustomer(c); setWebPassword(''); } },
                                     ],
                                   },
                                   {
                                     label: 'Customer card',
-                                    icon: IdCard,
+                                    tone: 'blue',
                                     items: [
                                       { label: 'View card', icon: IdCard, disabled: !pending, hint: pending ? '' : 'Only with a balance', onSelect: () => setCardCustomer(c) },
                                       { label: 'Print card', icon: Download, disabled: !pending, hint: pending ? 'Or save as PDF' : 'Only with a balance', onSelect: () => printCardFor(c) },

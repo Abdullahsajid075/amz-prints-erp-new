@@ -656,24 +656,27 @@ const Purchases = () => {
     return (
       <CardMenu
         name={purchase.poNumber || 'purchase order'}
+        detail={purchase.vendorName}
         testId={`purchase-menu-${purchase.id}`}
         groups={[
           {
+            label: state === 'Received' ? 'Bill' : 'Purchase order',
+            tone: 'orange',
             items: [
-              state === 'Received' && balance > 0 && { label: 'Pay bill', icon: CreditCard, iconClass: 'text-emerald-700', hint: formatCurrency(balance), onSelect: () => openPayment(purchase), testId: `pay-vendor-bill-${purchase.id}` },
+              state === 'Received' && balance > 0 && { label: 'Pay bill', icon: CreditCard, hint: formatCurrency(balance), onSelect: () => openPayment(purchase), testId: `pay-vendor-bill-${purchase.id}` },
               { label: 'View details', icon: Eye, onSelect: () => openView(purchase) },
-              { label: upcoming ? 'Open purchase order' : 'Open document', icon: FileText, hint: 'Print / PDF', onSelect: () => navigate(`/purchases/orders/${purchase.id}`), testId: `open-purchase-${purchase.id}` },
-              state !== 'Cancelled' && { label: upcoming ? 'Edit purchase order' : 'Correct bill', icon: Edit, onSelect: () => openEdit(purchase) },
+              { label: 'Open document', icon: FileText, hint: 'Print / PDF', onSelect: () => navigate(`/purchases/orders/${purchase.id}`), testId: `open-purchase-${purchase.id}` },
+              state !== 'Cancelled' && { label: upcoming ? 'Edit order' : 'Correct bill', icon: Edit, onSelect: () => openEdit(purchase) },
               upcoming && balance > 0 && { label: 'Pay advance', icon: CreditCard, onSelect: () => openPayment(purchase) },
               state !== 'Upcoming' && purchase.vendorId && { label: 'Vendor statement', icon: ReceiptText, onSelect: () => navigate(`/purchases/vendors/${encodeURIComponent(purchase.vendorId)}`) },
             ],
           },
           upcoming && {
-            label: 'Message vendor',
-            icon: WhatsAppIcon,
+            label: 'Send to vendor on WhatsApp',
+            tone: 'green',
             items: [
-              { label: 'Send purchase order', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => sendVendorWhatsApp(purchase, 'po') },
-              { label: 'Delivery reminder', icon: Truck, hint: 'WhatsApp', onSelect: () => sendVendorWhatsApp(purchase, 'delivery') },
+              { label: 'Send order', icon: WhatsAppIcon, onSelect: () => sendVendorWhatsApp(purchase, 'po') },
+              { label: 'Delivery reminder', icon: Truck, onSelect: () => sendVendorWhatsApp(purchase, 'delivery') },
             ],
           },
           {

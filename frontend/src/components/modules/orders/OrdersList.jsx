@@ -31,7 +31,7 @@ import { addBeforeSignature, orderReminderMessage } from '@/utils/whatsappMessag
 import { orderIsDeliveredWithBalance, openUrduBalanceWhatsApp } from '@/utils/customerHelpers';
 import ReceivePaymentDialog from '@/components/shared/ReceivePaymentDialog';
 import { useLiveOrderData } from '@/context/LiveOrdersContext';
-import { Plus, Search, RefreshCw, Eye, Edit, Copy, Trash2, User, Phone, Mail, MapPin, Calendar, Package, FileText, X, Printer, Receipt, Truck, Link2, Bell, StickyNote, Wallet, Link, Globe, CheckCircle2, ChevronDown } from 'lucide-react';
+import { Plus, Search, RefreshCw, Eye, Edit, Copy, Trash2, User, Phone, Mail, MapPin, Calendar, Package, FileText, X, Printer, Receipt, Truck, Link2, Bell, StickyNote, Wallet, Link, Globe, CheckCircle2, ChevronDown, FileUp } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 
@@ -691,48 +691,53 @@ const OrdersList = () => {
     return (
       <CardMenu
         name={order.orderId}
+        detail={order.customerName}
         testId={`order-menu-${order.id}`}
         groups={[
           {
+            label: 'Order',
+            tone: 'orange',
             items: [
               !row && !isLockedOrder(order) && {
                 label: 'Mark delivered',
                 icon: Truck,
-                hint: deliverGate.ok ? '' : (deliverGate.message === STOCK_REQUIRED_MESSAGE ? 'Needs stock' : 'Invoice required'),
+                hint: deliverGate.ok ? '' : (deliverGate.message === STOCK_REQUIRED_MESSAGE ? 'Needs stock' : 'Needs invoice'),
                 disabled: !!statusBusyId,
                 onSelect: () => confirmManualDeliver(order),
                 testId: `deliver-order-${order.id}`,
               },
-              { label: 'Receive payment', icon: Wallet, iconClass: 'text-emerald-700', onSelect: () => openPayment(order), testId: `pay-order-${order.id}` },
+              { label: 'Receive payment', icon: Wallet, onSelect: () => openPayment(order), testId: `pay-order-${order.id}` },
               !row && !isLockedOrder(order) && { label: 'Edit order', icon: Edit, onSelect: () => navigate(`/orders/${order.id}/edit`), testId: `edit-order-${order.id}` },
-              row && { label: 'Duplicate order', icon: Copy, onSelect: () => handleDuplicate(order.id) },
+              row && { label: 'Copy order', icon: Copy, onSelect: () => handleDuplicate(order.id) },
             ],
           },
           {
+            label: 'Invoice',
+            tone: 'blue',
             items: [
               order.invoiceId && { label: 'Open invoice', icon: FileText, hint: order.invoiceNumber, onSelect: () => navigate(`/invoices/${order.invoiceId}`), testId: `invoice-order-${order.id}` },
-              !order.invoiceId && !cancelled && { label: 'Create invoice', icon: FileText, onSelect: () => handleGenerateInvoice(order), testId: `invoice-order-${order.id}` },
-              !order.invoiceId && !cancelled && { label: 'Add to current invoice', icon: Link, onSelect: () => handleAddToCurrentInvoice(order), testId: `add-current-invoice-${order.id}` },
+              !order.invoiceId && !cancelled && { label: 'Make invoice', icon: FileText, onSelect: () => handleGenerateInvoice(order), testId: `invoice-order-${order.id}` },
+              !order.invoiceId && !cancelled && { label: 'Add to open invoice', icon: Link, onSelect: () => handleAddToCurrentInvoice(order), testId: `add-current-invoice-${order.id}` },
             ],
           },
           {
             label: 'Print',
-            icon: Printer,
+            tone: 'gray',
             items: [
               { label: 'Order sheet', icon: Printer, hint: 'A4 page', onSelect: () => handlePrint(order), testId: `print-order-${order.id}` },
-              { label: 'Customer slip', icon: Receipt, hint: 'POS printer', onSelect: () => handlePrintOrderSlip(order), testId: `order-slip-${order.id}` },
-              !row && isReadyForDeliveryStatus(order.status) && { label: 'Delivery slip', icon: Truck, hint: 'With the parcel', onSelect: () => navigate(`/orders/${order.id}/delivery-slip`), testId: `delivery-slip-${order.id}` },
+              { label: 'Customer slip', icon: Receipt, hint: 'Small slip', onSelect: () => handlePrintOrderSlip(order), testId: `order-slip-${order.id}` },
+              !row && isReadyForDeliveryStatus(order.status) && { label: 'Delivery slip', icon: Truck, onSelect: () => navigate(`/orders/${order.id}/delivery-slip`), testId: `delivery-slip-${order.id}` },
             ],
           },
           {
-            label: 'Message customer',
-            icon: WhatsAppIcon,
+            label: 'Send to customer on WhatsApp',
+            tone: 'green',
             items: [
-              { label: 'Order status', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => handleWhatsApp(order), testId: `whatsapp-order-${order.id}` },
-              showDesignReminders && { label: 'Ask for approval', icon: Bell, iconClass: 'text-amber-700', hint: 'WhatsApp', onSelect: () => sendOrderReminder(order, 'approval'), testId: `reminder-approval-${order.id}` },
-              showDesignReminders && { label: 'Ask for docs / data', icon: Bell, iconClass: 'text-sky-700', hint: 'WhatsApp', onSelect: () => sendOrderReminder(order, 'documents'), testId: `reminder-docs-${order.id}` },
-              { label: 'Ask for advance', icon: Bell, iconClass: 'text-emerald-700', hint: hasAdvanceReceived(order) ? 'Already paid' : 'WhatsApp', disabled: hasAdvanceReceived(order), onSelect: () => sendOrderReminder(order, 'advance'), testId: `reminder-advance-${order.id}` },
-              orderIsDeliveredWithBalance(order) && { label: 'Ask for balance', icon: Bell, iconClass: 'text-green-700', hint: 'WhatsApp', onSelect: () => handleUrduBalanceRequest(order), testId: `balance-urdu-${order.id}` },
+              { label: 'Order status', icon: WhatsAppIcon, onSelect: () => handleWhatsApp(order), testId: `whatsapp-order-${order.id}` },
+              showDesignReminders && { label: 'Ask for approval', icon: CheckCircle2, onSelect: () => sendOrderReminder(order, 'approval'), testId: `reminder-approval-${order.id}` },
+              showDesignReminders && { label: 'Ask for files', icon: FileUp, onSelect: () => sendOrderReminder(order, 'documents'), testId: `reminder-docs-${order.id}` },
+              !hasAdvanceReceived(order) && { label: 'Ask for advance', icon: Wallet, onSelect: () => sendOrderReminder(order, 'advance'), testId: `reminder-advance-${order.id}` },
+              orderIsDeliveredWithBalance(order) && { label: 'Ask for balance', icon: Wallet, onSelect: () => handleUrduBalanceRequest(order), testId: `balance-urdu-${order.id}` },
               { label: 'Copy tracking link', icon: Link2, onSelect: () => copyTrackingLink(order), testId: `track-link-${order.id}` },
             ],
           },
@@ -1138,7 +1143,7 @@ const OrdersList = () => {
                       <Receipt className="h-4 w-4 mr-1" style={{ color: '#c84208' }} />Create invoice
                     </Button>
                     <Button variant="outline" onClick={() => handleAddToCurrentInvoice(viewOrder)}>
-                      <Link className="h-4 w-4 mr-1" />Add to current invoice
+                      <Link className="h-4 w-4 mr-1" />Add to open invoice
                     </Button>
                   </>
                 ) : null}
@@ -1168,7 +1173,7 @@ const OrdersList = () => {
       <Dialog open={!!addInvoicePick} onOpenChange={(open) => { if (!open && !addInvoiceBusy) setAddInvoicePick(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Add to current invoice</DialogTitle>
+            <DialogTitle>Add to open invoice</DialogTitle>
             <DialogDescription>
               {addInvoicePick?.order?.orderId} · {addInvoicePick?.order?.customerName} — pick the open invoice to attach this order.
             </DialogDescription>
