@@ -76,6 +76,7 @@ export function CancelPaymentDialog({ payment, onClose, onDone }) {
 export function PaymentMismatches({ onDone }) {
   const [rows, setRows] = useState([]);
   const [doubled, setDoubled] = useState([]);
+  const [repeated, setRepeated] = useState([]);
   const [current, setCurrent] = useState(null);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -85,7 +86,8 @@ export function PaymentMismatches({ onDone }) {
     try {
       const { data } = await paymentsAPI.getMismatches();
       const list = Array.isArray(data) ? data : [];
-      setRows(list.filter((row) => row.kind !== 'previous'));
+      setRows(list.filter((row) => !row.kind));
+      setRepeated(list.filter((row) => row.kind === 'duplicate'));
       setDoubled(list.filter((row) => row.kind === 'previous'));
     } catch (error) {
       console.error('payment differences', error);
@@ -111,7 +113,13 @@ export function PaymentMismatches({ onDone }) {
     }
   };
 
-  const doubleList = doubled.length > 0 && <DoubleBalances rows={doubled} onDone={() => { load(); onDone(); }} />;
+  const reload = () => { load(); onDone(); };
+  const doubleList = (repeated.length > 0 || doubled.length > 0) && (
+    <>
+      {repeated.length > 0 && <DuplicateInvoices rows={repeated} onDone={reload} />}
+      {doubled.length > 0 && <DoubleBalances rows={doubled} onDone={reload} />}
+    </>
+  );
   if (!rows.length) return doubleList || null;
   return (
     <>
@@ -163,6 +171,101 @@ export function PaymentMismatches({ onDone }) {
       </CorrectionDialog>
     </div>
     </>
+  );
+}
+
+/** One order on two invoices: the customer was billed twice, and often the payment was entered on both. */
+function DuplicateInvoices({ rows, onDone }) {
+  const [current, setCurrent] = useState(null);
+  const [picked, setPicked] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const choice = current?.choices[picked];
+
+  const open = (row) => {
+    setCurrent(row);
+    setPicked(row.choices[0].problem && !row.choices[1].problem ? 1 : 0);
+  };
+  const clear = async () => {
+    setBusy(true);
+    try {
+      await invoicesAPI.clearDuplicate(choice.keep.id, choice.cancel.id);
+      toast.success(`${current.customerName || 'Customer'}: ${choice.keep.invoiceNumber} stays, ${choice.cancel.invoiceNumber} is cancelled`);
+      setCurrent(null);
+      onDone();
+    } catch (error) {
+      toast.error(messageOf(error, 'The extra invoice could not be cleared'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 space-y-2" data-testid="duplicate-invoices">
+      <h2 className="font-semibold text-rose-900">Same order on two invoices ({rows.length})</h2>
+      <p className="text-xs text-rose-800">These customers were billed twice for one order. Clear the extra invoice, and the payments entered twice go with it.</p>
+      <div className="space-y-2 max-h-96 overflow-y-auto">
+        {rows.map((row) => (
+          <div key={row.choices[0].keep.id + row.choices[0].cancel.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-white rounded-xl border px-3 py-2 text-sm">
+            <div className="flex-1 min-w-[180px]">
+              <p className="font-semibold">{row.customerName || 'Customer'}</p>
+              <p className="text-xs text-slate-500">{row.orderIds.join(', ')} · {formatDate(row.date)}</p>
+            </div>
+            <div className="text-xs">
+              {[row.choices[0].keep, row.choices[0].cancel].map((invoice) => (
+                <span key={invoice.id} className="block">
+                  <Link className="underline" to={`/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link> · Total {formatCurrency(invoice.total)} · Paid <strong>{formatCurrency(invoice.paid)}</strong>
+                </span>
+              ))}
+            </div>
+            <Button size="sm" variant="outline" onClick={() => open(row)}>Clear</Button>
+          </div>
+        ))}
+      </div>
+      <Dialog open={!!current} onOpenChange={(next) => { if (!next && !busy) setCurrent(null); }}>
+        <DialogContent className="max-w-md" data-testid="clear-duplicate-dialog">
+          <DialogHeader>
+            <DialogTitle>Clear extra invoice</DialogTitle>
+            <DialogDescription>{current?.customerName} · {current?.orderIds.join(', ')}</DialogDescription>
+          </DialogHeader>
+          {choice && (
+            <div className="space-y-3 text-sm">
+              <div>
+                <Label>Which invoice is right?</Label>
+                <div className="grid grid-cols-2 gap-2 mt-1">
+                  {current.choices.map((option, index) => (
+                    <button
+                      key={option.keep.id}
+                      type="button"
+                      aria-pressed={index === picked}
+                      onClick={() => setPicked(index)}
+                      className={`rounded-xl border p-2 text-left ${index === picked ? 'border-emerald-600 bg-emerald-50' : 'bg-white'}`}
+                    >
+                      <strong className="block">{option.keep.invoiceNumber}</strong>
+                      <span className="block text-xs text-slate-600">Total {formatCurrency(option.keep.total)}</span>
+                      <span className="block text-xs text-slate-600">Paid {formatCurrency(option.keep.paid)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {choice.problem ? <p className="text-rose-700">{choice.problem}</p> : (
+                <ul className="list-disc pl-5 space-y-1 text-slate-700">
+                  <li>{choice.cancel.invoiceNumber} is cancelled.</li>
+                  {choice.cancelledPayments.length > 0 && (
+                    <li>These payments are cancelled as entered twice: {choice.cancelledPayments.map((payment) => `${formatCurrency(payment.amount)} (${formatDate(payment.date)})`).join(', ')}.</li>
+                  )}
+                  {choice.creditBack > 0 && <li>{formatCurrency(choice.creditBack)} goes back to the customer&apos;s credit.</li>}
+                  <li>{choice.keep.due > 0.009 ? `${formatCurrency(choice.keep.due)} stays due on ${choice.keep.invoiceNumber}.` : `${choice.keep.invoiceNumber} is fully paid.`}</li>
+                </ul>
+              )}
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <DialogClose asChild><Button type="button" variant="outline" disabled={busy}>Close</Button></DialogClose>
+            <Button type="button" variant="destructive" disabled={busy || !!choice?.problem} onClick={clear} data-testid="clear-duplicate-save">{busy ? 'Saving…' : 'Clear extra invoice'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 

@@ -733,10 +733,154 @@ function doubledBalances(orders, invoices) {
     .sort((a, b) => b.madeAt.localeCompare(a.madeAt));
 }
 
+/** The orders an invoice bills, as they are written on it. */
+const billedRefs = (invoice) => collectOrderIds({}, invoice).filter(Boolean).map(String);
+const sameCustomer = (a, b) => String(a.customer_id || '') === String(b.customer_id || '');
+
+/** Another live invoice that bills one of the same orders, or null. */
+async function findDuplicateInvoice(invoice) {
+  const refs = billedRefs(invoice);
+  if (!invoice.customer_id || !refs.length) return null;
+  const { data, error } = await supabase.from('invoices').select('id,invoice_no,customer_id,order_id,order_ids,status')
+    .eq('customer_id', invoice.customer_id);
+  if (error) throw error;
+  return (data || []).find((other) => other.id !== invoice.id && !isCancelledStatus(other.status)
+    && billedRefs(other).some((ref) => refs.includes(ref))) || null;
+}
+
+/** Entries on an invoice that stand for money received or credit used, and still count. */
+const standingEntries = (invoice) => historyOf(invoice)
+  .filter((entry) => !entry.moved && !entry.reversal && !entry.cancelled && !entry.correction);
+const isCreditEntry = (entry) => entry.method === 'Advance';
+const isTwin = (a, b) => a.id !== b.id && num(a.amount) === num(b.amount)
+  && String(a.date) === String(b.date) && String(a.notes || '') === String(b.notes || '');
+
+/** What has to be undone when one of two invoices for the same order goes. */
+function planDuplicate(keep, drop, payments) {
+  const byId = new Map(payments.map((row) => [String(row.id), row]));
+  const live = (row) => row && !byId.has(cancelIdFor(row.id)) && !/outflow|^out$/i.test(String(row.type || ''));
+  const entries = standingEntries(drop);
+  const credit = round(entries.filter(isCreditEntry).reduce((sum, entry) => sum + num(entry.applied), 0));
+  const receipts = entries.filter((entry) => !isCreditEntry(entry)).map((entry) => byId.get(String(entry.id))).filter(live);
+  // An older fault saved one advance as two receipts, with only one of them on the invoice.
+  const onBills = new Set([keep, drop].flatMap(historyOf).map((entry) => String(entry.id)));
+  const listed = payments.filter((row) => onBills.has(String(row.id)));
+  const strays = payments.filter((row) => live(row) && row.category === 'Invoice Payment' && !onBills.has(String(row.id))
+    && !wasUsedAsCredit(row) && [keep, drop].some((invoice) => String(row.ref_id) === String(invoice.invoice_no))
+    && listed.some((other) => String(other.ref_id) === String(row.ref_id) && isTwin(row, other)));
+  return { receipts: [...receipts, ...strays], credit };
+}
+
+/** Why `drop` cannot simply go in favour of `keep`, or '' when it can. */
+function duplicateProblem(keep, drop) {
+  if (isCancelledStatus(keep.status) || isCancelledStatus(drop.status)) return 'One of these invoices is already cancelled. Reload the page.';
+  const kept = billedRefs(keep);
+  const dropped = billedRefs(drop);
+  if (!sameCustomer(keep, drop) || !dropped.length || !dropped.every((ref) => kept.includes(ref))) {
+    return 'These two invoices are not for the same order.';
+  }
+  if (num(drop.previous_balance) > CENT) return `${drop.invoice_no} also carries an older balance. Correct that first.`;
+  if (invoiceRemaining(keep) > CENT && num(drop.paid) > CENT) {
+    return `${keep.invoice_no} is not fully paid, but money was received on ${drop.invoice_no}. Keep the paid invoice instead.`;
+  }
+  return '';
+}
+
+/** Orders billed on two live invoices, with the invoice that looks right first. */
+function listDuplicateInvoices(orders, invoices, payments) {
+  const totals = new Map(orders.flatMap((order) => orderKeys(order).map((key) => [key, num(order.total_amount)])));
+  const live = invoices.filter((invoice) => !isCancelledStatus(invoice.status) && invoice.customer_id);
+  const receiptIds = new Set(payments.map((row) => String(row.id)));
+  const byRef = new Map();
+  live.forEach((invoice) => billedRefs(invoice).forEach((ref) => byRef.set(ref, [...(byRef.get(ref) || []), invoice])));
+  const rank = (invoice) => [
+    Math.abs(billedRefs(invoice).reduce((sum, ref) => sum + (totals.get(ref) || 0), 0) - invoiceTotal(invoice)) <= 1,
+    invoiceRemaining(invoice) <= CENT,
+    standingEntries(invoice).some((entry) => receiptIds.has(String(entry.id))),
+  ].reduce((score, good) => score * 2 + (good ? 1 : 0), 0);
+  const facts = (invoice) => ({
+    id: invoice.id,
+    invoiceNumber: invoice.invoice_no || invoice.id,
+    total: invoiceTotal(invoice),
+    paid: num(invoice.paid),
+    due: invoiceRemaining(invoice),
+  });
+  const seen = new Set();
+  const rows = [];
+  byRef.forEach((group) => {
+    for (let i = 0; i < group.length; i += 1) {
+      for (let j = i + 1; j < group.length; j += 1) {
+        const pair = [group[i], group[j]];
+        const key = pair.map((invoice) => invoice.id).sort().join('|');
+        if (seen.has(key) || !sameCustomer(...pair)) continue;
+        seen.add(key);
+        pair.sort((a, b) => rank(b) - rank(a) || String(a.created_at || a.date).localeCompare(String(b.created_at || b.date)));
+        const choices = [pair, [pair[1], pair[0]]].map(([keep, drop]) => {
+          const plan = planDuplicate(keep, drop, payments);
+          return {
+            keep: facts(keep),
+            cancel: facts(drop),
+            problem: duplicateProblem(keep, drop),
+            cancelledPayments: plan.receipts.map((row) => ({ id: row.id, date: row.date, amount: num(row.amount) })),
+            creditBack: plan.credit,
+          };
+        });
+        rows.push({
+          kind: 'duplicate',
+          invoiceId: pair[0].id,
+          invoiceNumber: pair[0].invoice_no || pair[0].id,
+          date: pair[0].date || '',
+          customerName: pair[0].customer_name || '',
+          orderIds: billedRefs(pair[1]).filter((ref) => billedRefs(pair[0]).includes(ref)),
+          choices,
+          orders: [],
+        });
+      }
+    }
+  });
+  return rows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+
+/**
+ * An administrator says that `dropId` repeats `keepId`: its receipts were entered
+ * twice, so they are cancelled, and it no longer counts in the customer's account.
+ * If a step fails the invoice stays open and the same call can be made again.
+ */
+async function clearDuplicateInvoice(keepId, dropId, user) {
+  const load = async (invoiceId) => {
+    const { data, error } = await supabase.from('invoices').select('*').eq('id', invoiceId || '-').maybeSingle();
+    if (error) throw error;
+    if (!data) throw fail('Invoice not found', 404);
+    return data;
+  };
+  const [keep, drop] = await Promise.all([load(keepId), load(dropId)]);
+  if (keep.id === drop.id) throw fail('Choose two different invoices.', 400);
+  const problem = duplicateProblem(keep, drop);
+  if (problem) throw fail(problem);
+  const { data: payments, error } = await supabase.from('payments').select('*').eq('customer_id', keep.customer_id);
+  if (error) throw error;
+  const plan = planDuplicate(keep, drop, payments || []);
+  const why = `Entered twice, ${drop.invoice_no} repeats ${keep.invoice_no}`;
+  for (const receipt of plan.receipts) await cancelPayment(receipt.id, why, user);
+
+  const current = await load(drop.id);
+  const note = `Cancelled ${today()} ${nowTime()} by ${userLabel(user)}: ${why}`;
+  const cancelled = await saveInvoiceMoney(current, {
+    paid: 0,
+    // Marked as cancelled, so no later step takes them for money of this order.
+    history: historyOf(current).map((entry) => (entry.reversal || entry.cancelled ? entry : { ...entry, cancelled: true, cancelNote: note })),
+    creditDelta: plan.credit,
+  });
+  await updateLinkedInvoice(cancelled, { status: 'Cancelled', notes: [current.notes, note].filter(Boolean).join(' | ') });
+  await syncLinkedOrderBalances(await load(keep.id));
+  return { keep: await load(keep.id), dropped: await load(drop.id), cancelledPayments: plan.receipts.length };
+}
+
 async function listMismatches() {
-  const [orders, invoices] = await Promise.all([
+  const [orders, invoices, payments] = await Promise.all([
     readAll('orders', 'id,order_id,date,created_at,doc_type,customer_id,total_amount,advance_payment,balance_amount,status'),
     readAll('invoices', 'id,invoice_no,date,created_at,customer_id,customer_name,order_id,order_ids,total,previous_balance,paid,status,payment_history'),
+    readAll('payments', 'id,date,type,category,ref_id,customer_id,amount,notes'),
   ]);
   const byKey = new Map(orders.flatMap((order) => orderKeys(order).map((key) => [key, order])));
   const differing = invoices.map((invoice) => {
@@ -745,7 +889,10 @@ async function listMismatches() {
         && (!invoice.customer_id || !order.customer_id || String(order.customer_id) === String(invoice.customer_id)));
     return invoiceMismatch(invoice, linked);
   }).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  return [...doubledBalances(orders, invoices), ...differing];
+  const duplicates = listDuplicateInvoices(orders, invoices, payments);
+  // The payments of these are put right together with the invoice.
+  const repeated = new Set(duplicates.flatMap((row) => row.choices.map((choice) => choice.keep.id)));
+  return [...duplicates, ...doubledBalances(orders, invoices), ...differing.filter((row) => !repeated.has(row.invoiceId))];
 }
 
 /** Administrator states the right paid amount for an invoice on the mismatch list. */
@@ -800,7 +947,9 @@ module.exports = {
   attachOrderPayments,
   cancelPayment,
   cashTotals,
+  clearDuplicateInvoice,
   correctMismatch,
+  findDuplicateInvoice,
   historyOf,
   insertPayment,
   invoiceLimit,

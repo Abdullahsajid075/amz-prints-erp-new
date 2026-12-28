@@ -89,7 +89,9 @@ const {
   attachOrderPayments,
   cancelPayment,
   cashTotals,
+  clearDuplicateInvoice,
   correctMismatch,
+  findDuplicateInvoice,
   historyOf,
   insertPayment,
   invoiceLimit,
@@ -1877,6 +1879,10 @@ async function recordInvoicePayment(invoiceId, body = {}, user) {
   }
   if (body.customerId && String(inv.customer_id || '') !== String(body.customerId)) {
     throw Object.assign(new Error('The invoice does not match the payment customer'), { statusCode: 400 });
+  }
+  const repeat = await findDuplicateInvoice(inv);
+  if (repeat) {
+    throw Object.assign(new Error(`The same order is on ${inv.invoice_no} and ${repeat.invoice_no}, so this payment could be counted twice. An administrator can clear the extra invoice at the top of the Payments page.`), { statusCode: 409 });
   }
   const totalDue = invoiceLimit(inv);
   const paidBefore = num(inv.paid);
@@ -4705,6 +4711,12 @@ async function dispatch(req, res) {
         if (error) throw error;
         if (!invoice) return sendError(res, 'Invoice not found', 404);
         return send(res, mapInvoice(await correctMismatch(invoice, body, user)));
+      }
+      if (invAction === 'clear-duplicate' && method === 'POST') {
+        if (!isAdminRole(user)) return sendError(res, 'Only an administrator can clear a duplicate invoice.', 403);
+        const result = await clearDuplicateInvoice(decodeURIComponent(iid), body.duplicateId, user);
+        await moveInvoiceStock(result.dropped.items, []);
+        return send(res, { invoice: mapInvoice(result.keep), duplicate: mapInvoice(result.dropped), cancelledPayments: result.cancelledPayments });
       }
       if (invAction === 'payment' && method === 'POST') {
         const result = await recordInvoicePayment(decodeURIComponent(iid), body, user);
