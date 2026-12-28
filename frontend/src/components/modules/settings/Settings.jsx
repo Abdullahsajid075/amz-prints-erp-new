@@ -28,6 +28,7 @@ import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import InventoryModeCard from '@/components/modules/inventory/InventoryModeCard';
 import BackupCard from '@/components/modules/settings/BackupCard';
 import OrderEmailCard from '@/components/modules/settings/OrderEmailCard';
+import TaskReminderCard from '@/components/modules/settings/TaskReminderCard';
 
 const defaultSettings = {
   company: { name: 'Amazon Printing Services', tagline: 'Professional Printing & Advertising Services', address: 'King Road, Mandi Bahauddin', phone: '', email: 'amazonprinting@gmail.com', website: 'amzprints.com', taxId: '', authorizedSignatory: 'Authorized Person', logo: '', stamp: '', signature: '', paymentQr: '', paymentQrAccountName: '' },
@@ -924,6 +925,11 @@ const Settings = () => {
 
         <TabsContent value="notifications" className="space-y-4">
           <OrderEmailCard
+            notifications={settings.notifications}
+            onChange={(field, value) => update('notifications', field, value)}
+          />
+
+          <TaskReminderCard
             notifications={settings.notifications}
             onChange={(field, value) => update('notifications', field, value)}
           />

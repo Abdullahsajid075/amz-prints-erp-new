@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
 import AppSurvey from './AppSurvey';
+import LateTaskReminder from '@/components/modules/tasks/LateTaskReminder';
 import AgentDock from '@/components/modules/assistant/AgentDock';
 import PhoneTopBar from './phone/PhoneTopBar';
 import PhoneTabBar from './phone/PhoneTabBar';
@@ -61,7 +62,7 @@ const MainLayout = () => {
   const [posSidebar, setPosSidebar] = useState(false);
   const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const location = useLocation();
-  const { user, canAccessModule } = useAuth();
+  const { user, canAccessModule, hasFullAccess } = useAuth();
 
   const isPos = isPosRoute(location.pathname);
   const phone = useIsPhone();
@@ -130,6 +131,8 @@ const MainLayout = () => {
           </div>
         )}
       </main>
+
+      {hasFullAccess && <LateTaskReminder userId={user?.id} />}
 
       {/* Keep the guided tour out of the till's cart controls. */}
       {!isPos && (

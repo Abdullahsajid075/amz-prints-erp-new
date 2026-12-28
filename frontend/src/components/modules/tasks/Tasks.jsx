@@ -22,10 +22,11 @@ import { Badge } from '@/components/ui/badge';
 import FilterToggle from '@/components/shared/FilterToggle';
 import PageHeader from '@/components/shared/PageHeader';
 import { labAPI, tasksAPI } from '@/services/api';
-import { PRIORITIES, TASK_STATUSES as STATUSES } from '@/utils/lab';
+import { DueBadge } from '@/components/modules/lab/LabBadges';
+import { isLateTask, isOpenTask, PRIORITIES, TASK_STATUSES as STATUSES } from '@/utils/lab';
 import TaskDialog from './TaskDialog';
 import { clearGasCache } from '@/services/gasClient';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import {
   Plus, Search, Edit, Trash2, ListTodo, Clock, PlayCircle, PauseCircle,
@@ -54,9 +55,7 @@ function ymd(value) {
 }
 
 function isOverdue(task) {
-  const d = ymd(task.deadline);
-  if (!d || task.status === 'Completed' || task.status === 'Cancelled') return false;
-  return d < todayKey();
+  return isLateTask(task, todayKey());
 }
 
 function TaskCard({ task, onEdit, onDelete, overlay }) {
@@ -72,15 +71,12 @@ function TaskCard({ task, onEdit, onDelete, overlay }) {
           <h3 className="font-semibold text-ink text-sm leading-snug">{task.title}</h3>
           <div className="flex flex-wrap gap-1 mt-1.5">
             <Badge className={PRIORITY_STYLE[task.priority] || PRIORITY_STYLE.Medium}>{task.priority}</Badge>
-            {isOverdue(task) ? <Badge className="bg-rose-600 text-white">Overdue</Badge> : null}
           </div>
           <p className="text-[11px] text-slate-500 mt-2 flex items-center gap-1">
             <User className="h-3 w-3" />
             {task.assigneeName || 'Unassigned'}
           </p>
-          {task.deadline ? (
-            <p className="text-[11px] text-slate-500 mt-0.5">Due {ymd(task.deadline)}</p>
-          ) : null}
+          {isOpenTask(task) && <p className="mt-1"><DueBadge date={task.deadline} /></p>}
           <p className="text-[10px] uppercase tracking-wide mt-1" style={{ color: style.tint }}>{task.status}</p>
         </div>
         <CardMenu
@@ -155,7 +151,10 @@ const TaskBoard = () => {
   const [search, setSearch] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [employeeFilter, setEmployeeFilter] = useState('all');
-  const [deadlineFilter, setDeadlineFilter] = useState('all');
+  // The reminders link here with the late tasks already picked.
+  const [params, setParams] = useSearchParams();
+  const deadlineFilter = params.get('deadline') || 'all';
+  const setDeadlineFilter = (value) => setParams(value === 'all' ? {} : { deadline: value }, { replace: true });
   const [dialog, setDialog] = useState(null);
   const [activeId, setActiveId] = useState(null);
 
@@ -188,6 +187,7 @@ const TaskBoard = () => {
       if (priorityFilter !== 'all' && t.priority !== priorityFilter) return false;
       if (employeeFilter !== 'all' && t.assigneeId !== employeeFilter) return false;
       if (deadlineFilter === 'overdue' && !isOverdue(t)) return false;
+      if (deadlineFilter === 'none' && (ymd(t.deadline) || !isOpenTask(t))) return false;
       if (deadlineFilter === 'today' && ymd(t.deadline) !== today) return false;
       if (deadlineFilter === 'upcoming' && (!ymd(t.deadline) || ymd(t.deadline) <= today || t.status === 'Completed')) return false;
       if (!q) return true;
@@ -317,6 +317,7 @@ const TaskBoard = () => {
           <option value="today">Due today</option>
           <option value="upcoming">Upcoming</option>
           <option value="overdue">Overdue</option>
+          <option value="none">No deadline</option>
         </select>
       </div>
 

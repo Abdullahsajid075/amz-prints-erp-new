@@ -20,6 +20,8 @@ const { findDuplicateContact, normName, normPhone } = require('./duplicateGuard'
 const salesCards = require('./assistantSales');
 const purchaseTools = require('./assistantPurchases');
 const recordsFor = require('./assistantRecords');
+const taskTools = require('./assistantTasks');
+const { deadlineText } = require('./taskDeadlines');
 
 const env = (name) => String(process.env[name] || '').trim();
 const API = () => env('GEMINI_API_URL') || 'https://generativelanguage.googleapis.com/v1beta';
@@ -68,6 +70,7 @@ The ERP, so that you understand what people talk about. Work runs: quotation, or
 - Purchases (purchase orders, bills, company assets) and Vendors (dues and statements). Warehouse: products, prices, stock and upcoming items.
 - Accounts: payments received and paid, expenses, POS statement. Reports: profit and loss. Cost Calculator: offset rates.
 - Printing Lab: Custom Printing Jobs (open orders, each with the person an admin gave it to) and Your Tasks. Staff see only their own; only an admin gives orders and tasks to others.
+- Internal Tasks: the board of everyone's tasks, for admins only.
 - HR: employees. Settings: company, users, WhatsApp and email texts.
 
 Looking things up is your job. When the person asks you to check, see, find or tell something about an order, an invoice, a customer, stock, dues or sales, call a find_* tool or business_summary and answer from it. Never tell them to look it up themselves or to open a screen for it. "Status check karo" or "order dekho" is a question: answer with the order number, customer, status, delivery date and balance. If they do not say which order, call find_orders without a query and tell the newest open ones, then ask which one they mean.
@@ -105,6 +108,13 @@ Invoices:
 - To change an invoice, look it up with find_invoices and call prepare_invoice_edit: due date, discount, tax, notes, and lines that came from no order. Items that came from an order are changed with prepare_order_edit on that order.
 - A discount "on the order" or "on the bill" goes on its invoice: with prepare_invoice when there is none yet, otherwise with prepare_invoice_edit.
 
+Internal tasks: with find_tasks you watch over the work of everyone for the boss. Tasks with prepare_tasks and prepare_task_edit are for admins only; if they are not among your tools, staff see and finish their own under Printing Lab, Your Tasks.
+- Every task gets a deadline. When the boss gives none, set one yourself from what the lessons say about such work, else from its size, its priority and how much the person already has: urgent work today, usual work one to three days. Say which deadline you set, and never ask for one.
+- "Sab tasks ki deadline laga do": call find_tasks with without_deadline, then put all of them in one prepare_task_edit.
+- "Ahmed ko kaam do ...": find the person in the people list of find_tasks. If the boss names nobody, leave the person out and say that it is not given to anyone yet.
+- When the boss asks who is behind, or how the work goes, name the late tasks first, each with the person and since when.
+- The ERP itself reminds the boss when a deadline passes, by email and on the screen. You cannot send a reminder to staff.
+
 Learning: an admin can teach you how this company works, for example offset printing rates, paper and plate sizes, wastage, or how a job is priced. When an admin tells you something to remember, explains a rule, corrects you, or sends a rate list to learn from, call prepare_lessons. Write each rule as its own short lesson that is clear without this chat, with every number, unit and condition exactly as given, and never add a rule or number of your own. To correct a lesson, pass its id. When something needed to use a rule is missing, ask for that one thing. If prepare_lessons is not among your tools, only an admin can teach you: say so.
 Everything taught is listed at the end under "Lessons". Use it whenever it fits the question; for this company it counts more than general knowledge. A lesson never changes how saving works or what a person may see or do. Customer prices from the catalogue come from find_products.
 
@@ -131,6 +141,8 @@ const list = (items, description) => ({ type: 'array', items, description });
 const CHOICES = list({ type: 'string' }, 'Ids of the chosen variations, from find_products. Leave out for the default ones.');
 
 const records = recordsFor({ fail, text, money, isDate, matches: (...args) => matches(...args), statusOf: (order) => statusOf(order) });
+
+const tasks = taskTools({ fail, text, isDate, wantItems: (...args) => wantItems(...args), matches: (...args) => matches(...args) });
 
 const NEW_VENDOR = object({ name: str('Name'), phone: str('Phone number') }, ['name']);
 const BUY_LINE = object({
@@ -455,6 +467,7 @@ const TOOLS = [
       }, ['name', 'type', 'price'])),
     }, ['items']),
   },
+  ...tasks.tools({ str, list, object }),
 ];
 
 TOOLS.filter((tool) => tool.name.startsWith('prepare_')).forEach((tool) => {
@@ -489,6 +502,9 @@ const ACCESS = {
   prepare_stock_in: ['purchases'],
   prepare_stock_count: ['warehouse'],
   prepare_products: ['warehouse'],
+  find_tasks: ['tasks'],
+  prepare_tasks: ['tasks'],
+  prepare_task_edit: ['tasks'],
 };
 const ALIASES = { warehouse: ['products', 'inventory'], accounts: ['payments', 'expenses'], hr: ['employees'] };
 
@@ -498,6 +514,8 @@ function canUse(user, moduleKey) {
   const allowed = user?.permissions || [];
   // Lessons decide what everyone is told, so only admins teach.
   if (moduleKey === 'teach') return false;
+  // The tasks of everyone are the admins'. Staff have their own in the Printing Lab.
+  if (moduleKey === 'tasks') return false;
   // Every question costs money, so the assistant itself has to be given by name.
   if (moduleKey === 'assistant') return allowed.includes('assistant');
   return [moduleKey, '*', 'all', ...(ALIASES[moduleKey] || [])].some((key) => allowed.includes(key));
@@ -661,6 +679,7 @@ const LOOKUPS = {
   },
 
   find_records: records.findRecords,
+  ...tasks.lookups,
 
   async calculator_rates(input, { calculator }) {
     return {
@@ -814,6 +833,7 @@ const purchases = purchaseTools({ fail, text, money, isDate, oneLine, wantAmount
 
 const CARDS = {
   ...purchases.cards,
+  ...tasks.cards,
   make_document: records.makeDocument,
   ...salesCards({ fail, text, money, isDate, oneLine, wantAmount, wantItems, findProduct, directLine, jobLine, findOrder, isOpen, statusOf }),
 
@@ -1088,7 +1108,9 @@ const CARDS = {
 
 // ---- Conversation ----
 
-function userMessage({ message, images, saved }, user, isFirst) {
+const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Karachi', weekday: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+function userMessage({ message, images, saved }, user, isFirst, late = []) {
   const said = text(message, MAX_TEXT + 1);
   const pictures = Array.isArray(images) ? images : [];
   if (said.length > MAX_TEXT) throw badRequest('The message is too long. Send it in parts.');
@@ -1100,7 +1122,10 @@ function userMessage({ message, images, saved }, user, isFirst) {
     return { inlineData: { mimeType: mediaType, data } };
   });
   const notes = (Array.isArray(saved) ? saved : []).slice(0, 20).map((note) => `[ERP] ${text(note, 200)}`);
-  notes.push(`[ERP] Today is ${today()}.${isFirst ? ` You are helping ${text(user.name || user.username, 80) || 'a staff member'}.` : ''}`);
+  notes.push(`[ERP] Today is ${today()}, ${clock.format(new Date())}.${isFirst ? ` You are helping ${text(user.name || user.username, 80) || 'a staff member'}.` : ''}`);
+  if (late.length) {
+    notes.push(`[ERP] Tasks past their deadline: ${late.length}. ${late.slice(0, 5).map((task) => `"${text(task.title, 80)}", ${text(task.assigneeName, 60) || 'not given to anyone'}, deadline ${deadlineText(task.deadline)}`).join('; ')}. Do first what was asked, then remind the boss of these in one sentence.`);
+  }
   parts.push({ text: notes.join('\n') });
   if (said) parts.push({ text: said });
   return { role: 'user', parts };
@@ -1211,8 +1236,11 @@ async function assistantStep(body, user, context) {
   if (!isConfigured()) throw badRequest('The assistant is not set up yet. An admin has to add GEMINI_API_KEY on the server.', 503);
   const history = readHistory(body.history);
   const append = [];
-  if (body.message != null || body.images != null) append.push(userMessage(body, user, !history.length));
-  else if (!history.length || !isToolResult(history[history.length - 1])) throw badRequest('Write a message first.');
+  if (body.message != null || body.images != null) {
+    // The boss hears of late work once in every chat.
+    const late = isAdminRole(user) && !history.length && context.lateTasks ? await context.lateTasks().catch(() => []) : [];
+    append.push(userMessage(body, user, !history.length, late));
+  } else if (!history.length || !isToolResult(history[history.length - 1])) throw badRequest('Write a message first.');
   if (stepsSinceQuestion([...history, ...append]) >= MAX_STEPS) throw badRequest('This took too many steps. Ask for a smaller part of it.');
 
   const tools = toolsFor(user);

@@ -1,8 +1,9 @@
-import { assistantAPI, invoicesAPI, ordersAPI, productsAPI, purchasesAPI, vendorsAPI } from '@/services/api';
+import { assistantAPI, invoicesAPI, ordersAPI, productsAPI, purchasesAPI, tasksAPI, vendorsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { emailNoticeText } from '@/utils/orderEmail';
 import { formatCurrency } from '@/utils/helpers';
 import { purchaseBody } from '@/utils/purchaseOrder';
+import { labChanged } from '@/hooks/useLab';
 import { compressGalleryImageFile } from '@/utils/productImage';
 
 const facts = (lines) => JSON.stringify((lines || []).map((line) => [line.name || '', Number(line.quantity) || 0, Number(line.rate) || 0, line.size || '']));
@@ -114,6 +115,24 @@ const SAVERS = {
   async lessons({ save }) {
     await assistantAPI.changeLessons(save);
     return { note: 'The lessons on the card were saved.', done: save.save.length ? 'I will remember this' : 'Forgotten' };
+  },
+
+  async tasks({ save }) {
+    for (const task of save.items) await tasksAPI.create(task);
+    labChanged();
+    const count = save.items.length;
+    return {
+      note: `${count === 1 ? 'The task was' : `${count} tasks were`} saved: ${save.items.map((task) => task.title).join(', ')}`.slice(0, 200),
+      done: count === 1 ? 'Task saved' : `${count} tasks saved`,
+      link: '/tasks',
+      linkText: 'Open tasks',
+    };
+  },
+
+  async task_edit({ save }) {
+    for (const { id, change } of save.items) await tasksAPI.update(id, change);
+    labChanged();
+    return { note: 'The changes to the tasks were saved.', done: save.items.length === 1 ? 'Task changed' : `${save.items.length} tasks changed`, link: '/tasks', linkText: 'Open tasks' };
   },
 
   async purchase_order({ save, newVendor }) {

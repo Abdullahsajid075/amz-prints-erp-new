@@ -291,6 +291,43 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   for (const wrong of ['', '2 +', '1 / 0', '(2', '2 3', 'process.exit(1)', 'constructor(1)', '1.2.3']) assert.throws(() => calculate(wrong), undefined, wrong);
   await refused('calculate', { expression: '2 +' }, /could not be worked out/);
 
+  // Tasks of everyone, for admins only. Every new one has a deadline that is still to come.
+  Object.assign(DATA, {
+    '/lab/people': [{ id: 'u1', name: 'Ahmed', role: 'Designer' }, { id: 'u2', name: 'Bilal' }],
+    '/tasks': [
+      { id: 't1', title: 'Logo', assigneeId: 'u1', assigneeName: 'Ahmed', status: 'Pending', priority: 'Medium', deadline: '2026-01-01' },
+      { id: 't2', title: 'Banner', assigneeId: '', assigneeName: '', status: 'Pending', priority: 'Medium', deadline: '' },
+      { id: 't3', title: 'Old', assigneeId: 'u1', assigneeName: 'Ahmed', status: 'Completed', priority: 'Medium', deadline: '2026-01-01' },
+    ],
+  });
+  const tasksOf = async (input) => {
+    answers = [call('find_tasks', input)];
+    return (await assistantStep({ message: 'x' }, admin, context)).append[2].parts[0].functionResponse.response.output;
+  };
+  assert.deepEqual((await tasksOf({ state: 'late' })).tasks.map((t) => t.id), ['t1']);
+  assert.deepEqual((await tasksOf({ state: 'without_deadline' })).tasks.map((t) => t.id), ['t2']);
+  assert.deepEqual((await tasksOf({})).people[0], { id: 'u1', name: 'Ahmed', role: 'Designer', open_tasks: 1, late_tasks: 1 });
+  const given = await card('prepare_tasks', { tasks: [{ title: 'Flex design', person: 'u1', deadline: '2099-01-05', time: '17:00' }, { title: 'Call paper house', deadline: '2099-01-06', priority: 'Urgent' }] });
+  assert.deepEqual(given.card.save.items.map((t) => [t.assigneeName, t.deadline, t.priority]), [['Ahmed', '2099-01-05T17:00', 'Medium'], ['', '2099-01-06', 'Urgent']]);
+  assert.ok(given.card.save.items.every((t) => /^task_\d+_\d+_\d+$/.test(t.id)), 'the server keeps this id');
+  assert.notEqual(given.card.save.items[0].id, given.card.save.items[1].id);
+  const retimed = await card('prepare_task_edit', { changes: [{ task: 't1', deadline: '2099-01-05' }, { task: 't2', person: 'u2', deadline: '2099-01-05', time: '09:30' }] });
+  assert.deepEqual(retimed.card.save.items, [{ id: 't1', change: { deadline: '2099-01-05' } }, { id: 't2', change: { assigneeId: 'u2', assigneeName: 'Bilal', deadline: '2099-01-05T09:30' } }]);
+  await refused('prepare_tasks', { tasks: [{ title: 'x', deadline: '2026-01-01' }] }, /already passed/);
+  await refused('prepare_tasks', { tasks: [{ title: 'x' }] }, /YYYY-MM-DD/);
+  await refused('prepare_tasks', { tasks: [{ title: 'x', deadline: '2099-01-01', time: '5pm' }] }, /HH:MM/);
+  await refused('prepare_tasks', { tasks: [{ title: 'x', person: 'Ahmed', deadline: '2099-01-01' }] }, /no person/);
+  await refused('prepare_task_edit', { changes: [{ task: 't1' }] }, /what changes/);
+  for (const tool of ['find_tasks', 'prepare_tasks', 'prepare_task_edit']) await refused(tool, {}, /no access/, { role: 'Staff', permissions: ['assistant', 'all', 'tasks'] });
+
+  // The boss hears of late work with the first question of a chat, staff never.
+  const lateContext = { ...context, lateTasks: async () => [DATA['/tasks'][0]] };
+  for (const [who, hears] of [[admin, true], [{ role: 'Staff', permissions: ['assistant'] }, false]]) {
+    answers = [say('ok')];
+    await assistantStep({ message: 'x' }, who, lateContext);
+    assert.equal(/past their deadline: 1. .{1,3}Logo/.test(JSON.stringify(asked.at(-1).contents)), hears);
+  }
+
   await refused('prepare_stock_count', { items: [{ product_id: 'p1', new_quantity: 3 }] }, /Inventory Mode/);
   countAllowed = true;
   assert.deepEqual((await card('prepare_stock_count', { items: [{ product_id: 'p1', new_quantity: 0 }] })).card.save, { items: [{ productId: 'p1', stock: 0 }] });
