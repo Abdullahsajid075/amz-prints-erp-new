@@ -695,17 +695,21 @@ const OrdersList = () => {
         groups={[
           {
             items: [
-              !row && !isLockedOrder(order) && { label: 'Edit order', icon: Edit, onSelect: () => navigate(`/orders/${order.id}/edit`), testId: `edit-order-${order.id}` },
-              row && { label: 'Duplicate order', icon: Copy, onSelect: () => handleDuplicate(order.id) },
               !row && !isLockedOrder(order) && {
                 label: 'Mark delivered',
                 icon: Truck,
-                hint: deliverGate.ok ? '' : (deliverGate.message === STOCK_REQUIRED_MESSAGE ? 'Purchase required' : 'Invoice required'),
+                hint: deliverGate.ok ? '' : (deliverGate.message === STOCK_REQUIRED_MESSAGE ? 'Needs stock' : 'Invoice required'),
                 disabled: !!statusBusyId,
                 onSelect: () => confirmManualDeliver(order),
                 testId: `deliver-order-${order.id}`,
               },
               { label: 'Receive payment', icon: Wallet, iconClass: 'text-emerald-700', onSelect: () => openPayment(order), testId: `pay-order-${order.id}` },
+              !row && !isLockedOrder(order) && { label: 'Edit order', icon: Edit, onSelect: () => navigate(`/orders/${order.id}/edit`), testId: `edit-order-${order.id}` },
+              row && { label: 'Duplicate order', icon: Copy, onSelect: () => handleDuplicate(order.id) },
+            ],
+          },
+          {
+            items: [
               order.invoiceId && { label: 'Open invoice', icon: FileText, hint: order.invoiceNumber, onSelect: () => navigate(`/invoices/${order.invoiceId}`), testId: `invoice-order-${order.id}` },
               !order.invoiceId && !cancelled && { label: 'Create invoice', icon: FileText, onSelect: () => handleGenerateInvoice(order), testId: `invoice-order-${order.id}` },
               !order.invoiceId && !cancelled && { label: 'Add to current invoice', icon: Link, onSelect: () => handleAddToCurrentInvoice(order), testId: `add-current-invoice-${order.id}` },
@@ -713,6 +717,7 @@ const OrdersList = () => {
           },
           {
             label: 'Print',
+            icon: Printer,
             items: [
               { label: 'Order sheet', icon: Printer, hint: 'A4 page', onSelect: () => handlePrint(order), testId: `print-order-${order.id}` },
               { label: 'Customer slip', icon: Receipt, hint: 'POS printer', onSelect: () => handlePrintOrderSlip(order), testId: `order-slip-${order.id}` },
@@ -721,6 +726,7 @@ const OrdersList = () => {
           },
           {
             label: 'Message customer',
+            icon: WhatsAppIcon,
             items: [
               { label: 'Order status', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => handleWhatsApp(order), testId: `whatsapp-order-${order.id}` },
               showDesignReminders && { label: 'Ask for approval', icon: Bell, iconClass: 'text-amber-700', hint: 'WhatsApp', onSelect: () => sendOrderReminder(order, 'approval'), testId: `reminder-approval-${order.id}` },

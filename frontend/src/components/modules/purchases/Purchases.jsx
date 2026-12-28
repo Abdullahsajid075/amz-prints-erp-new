@@ -670,6 +670,7 @@ const Purchases = () => {
           },
           upcoming && {
             label: 'Message vendor',
+            icon: WhatsAppIcon,
             items: [
               { label: 'Send purchase order', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => sendVendorWhatsApp(purchase, 'po') },
               { label: 'Delivery reminder', icon: Truck, hint: 'WhatsApp', onSelect: () => sendVendorWhatsApp(purchase, 'delivery') },

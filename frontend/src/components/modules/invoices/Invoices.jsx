@@ -124,6 +124,7 @@ const Invoices = () => {
           },
           {
             label: 'Message customer',
+            icon: WhatsAppIcon,
             items: [
               { label: 'Send invoice', icon: WhatsAppIcon, iconClass: 'text-green-600', hint: 'WhatsApp', onSelect: () => shareOnWhatsApp(invoice), testId: `whatsapp-invoice-${invoice.id}` },
               due && { label: 'Ask for payment', icon: Bell, iconClass: 'text-amber-700', hint: 'WhatsApp', onSelect: () => sendPaymentReminder(invoice), testId: `remind-invoice-${invoice.id}` },

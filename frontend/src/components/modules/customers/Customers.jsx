@@ -533,6 +533,7 @@ const Customers = () => {
                                   },
                                   {
                                     label: 'Customer card',
+                                    icon: IdCard,
                                     items: [
                                       { label: 'View card', icon: IdCard, disabled: !pending, hint: pending ? '' : 'Only with a balance', onSelect: () => setCardCustomer(c) },
                                       { label: 'Print card', icon: Download, disabled: !pending, hint: pending ? 'Or save as PDF' : 'Only with a balance', onSelect: () => printCardFor(c) },
