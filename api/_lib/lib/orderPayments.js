@@ -838,7 +838,9 @@ function listDuplicateInvoices(orders, invoices, payments) {
       }
     }
   });
-  return rows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  // First the customers who are asked for money they do not owe.
+  const wrongDue = (row) => row.choices[0].cancel.due;
+  return rows.sort((a, b) => wrongDue(b) - wrongDue(a) || String(b.date).localeCompare(String(a.date)));
 }
 
 /**
