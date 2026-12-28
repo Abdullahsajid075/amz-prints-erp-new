@@ -1,5 +1,5 @@
 import { dateKey } from './dashboardFromLists.js';
-import { livePurchases, purchaseTotal, withoutBillPayments } from './spending.js';
+import { billDate, purchaseBills, purchaseOutstanding, purchaseTotal, withoutBillPayments } from './spending.js';
 import { todayKey } from './today.js';
 
 export function financeDateRanges(now = new Date()) {
@@ -86,15 +86,11 @@ export function buildFinanceSummary({ orders, invoices, expenses, purchases }, {
     include('expenses', occurrence(expense, cents(expense.amount), expense.category || expense.description || 'Expense',
       '/accounts/expenses', 'accounts'));
   }
-  for (const purchase of livePurchases(purchases)) {
+  for (const purchase of purchaseBills(purchases)) {
     include('expenses', occurrence(purchase, cents(purchaseTotal(purchase)),
-      `Purchase ${purchase.poNumber || purchase.purchaseNo || purchase.id}`, '/purchases', 'purchases', purchase.date || purchase.purchaseDate));
-  }
-  for (const purchase of purchases) {
-    if (cancelled(purchase) || /fully\s*paid|^paid$/i.test(String(purchase.status || ''))) continue;
-    const total = cents(purchase.totalAmount ?? purchase.total);
-    include('payable', occurrence(purchase, outstanding(null, total, purchase.paidAmount ?? purchase.paid),
-      purchase.poNumber || purchase.purchaseNo || purchase.id, '/purchases/vendors', 'vendors', purchase.date || purchase.purchaseDate));
+      `Purchase ${purchase.poNumber || purchase.purchaseNo || purchase.id}`, '/purchases', 'purchases', billDate(purchase)));
+    include('payable', occurrence(purchase, cents(purchaseOutstanding(purchase)),
+      purchase.poNumber || purchase.purchaseNo || purchase.id, '/purchases/vendors', 'vendors', billDate(purchase)));
   }
 
   const totals = Object.fromEntries(Object.entries(entries).map(([key, rows]) => [

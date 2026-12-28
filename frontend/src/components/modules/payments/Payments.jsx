@@ -788,7 +788,7 @@ const Payments = () => {
               />
             ) : (
               <div className="grid grid-cols-2 gap-4">
-                <div><Label>Party / Person *</Label><Input value={formData.party} onChange={(e) => setFormData({ ...formData, party: e.target.value })} required placeholder="Vendor / recipient" /></div>
+                <div><Label>Party / Person *</Label><Input value={formData.party} onChange={(e) => setFormData({ ...formData, party: e.target.value })} required placeholder="Vendor / recipient" />{formData.category === 'Purchase Payment' && <p className="mt-1 text-xs text-amber-800">Paying a vendor&apos;s bill? Use Pay on Purchases or Vendors, so that it comes off the vendor&apos;s statement.</p>}</div>
                 <div><Label>Phone (WhatsApp)</Label><Input value={formData.partyPhone || ''} onChange={(e) => setFormData({ ...formData, partyPhone: e.target.value })} placeholder="03XXXXXXXXX" /></div>
               </div>
             )}

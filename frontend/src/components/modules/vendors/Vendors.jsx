@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { useSearchParams, Navigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import CardMenu from '@/components/shared/CardMenu';
@@ -19,7 +19,7 @@ import PurchaseSectionNav from '@/components/modules/purchases/PurchaseSectionNa
 import VendorPaymentDialog from './VendorPaymentDialog';
 import { useAuth } from '@/context/AuthContext';
 import { aggregateVendorPurchases, canAccessVendors, canManageVendors } from '@/utils/vendorPayables';
-import { Plus, Search, Edit, Trash2, Building2, Phone, Mail, MapPin, TrendingUp, Package, AlertCircle, X, Save, Shield, CreditCard } from 'lucide-react';
+import { Plus, Search, Edit, Trash2, Building2, Phone, Mail, MapPin, TrendingUp, Package, AlertCircle, X, Save, Shield, CreditCard, ReceiptText } from 'lucide-react';
 import { toast } from 'sonner';
 
 const VENDOR_SORT_OPTS = [
@@ -34,6 +34,7 @@ const PAYMENT_TERMS = ['Cash on Delivery', 'Net 7', 'Net 15', 'Net 30', 'Net 60'
 
 const Vendors = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const allowed = canAccessVendors(user);
   const canManage = canManageVendors(user);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -240,7 +241,7 @@ const Vendors = () => {
                     <div className="flex items-start gap-2.5">
                       <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: '#FFF4EB' }}><Building2 className="h-4 w-4" style={{ color: '#c84208' }} /></div>
                       <div className="min-w-0 flex-1">
-                        <h3 className="truncate text-sm font-bold text-ink">{v.name}</h3>
+                        <h3 className="truncate text-sm font-bold text-ink"><Link to={`/purchases/vendors/${encodeURIComponent(v.id)}`} className="hover:underline">{v.name}</Link></h3>
                         <p className="truncate text-xs text-gray-500">{[v.contactPerson, v.category].filter(Boolean).join(' · ')}</p>
                       </div>
                       {canManage && (
@@ -249,7 +250,7 @@ const Vendors = () => {
                           className="-mr-1.5 -mt-1"
                           testId={`vendor-menu-${v.id}`}
                           groups={[
-                            { items: [{ label: 'Edit vendor', icon: Edit, onSelect: () => openEdit(v) }] },
+                            { items: [{ label: 'Statement', icon: ReceiptText, onSelect: () => navigate(`/purchases/vendors/${encodeURIComponent(v.id)}`) }, { label: 'Edit vendor', icon: Edit, onSelect: () => openEdit(v) }] },
                             { items: [{ label: 'Delete vendor', icon: Trash2, danger: true, onSelect: () => handleDelete(v.id) }] },
                           ]}
                         />
@@ -263,6 +264,9 @@ const Vendors = () => {
                     <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-muted px-2.5 py-1.5">
                       <div className="flex-1"><p className="text-[10px] text-gray-500">Purchases</p><p className="text-[13px] font-bold text-ink">{formatCardCurrency(v.totalPurchases || 0)}</p></div>
                       <div className="flex-1"><p className="text-[10px] text-gray-500">Payable</p><p className={`text-[13px] font-bold ${(v.outstandingBalance || 0) > 0 ? 'text-red-600' : 'text-emerald-700'}`}>{formatCardCurrency(v.outstandingBalance || 0)}</p></div>
+                      <Button asChild size="sm" variant="outline" className="shrink-0">
+                        <Link to={`/purchases/vendors/${encodeURIComponent(v.id)}`} data-testid={`statement-${v.id}`} aria-label={`Statement of ${v.name}`}><ReceiptText className="h-3 w-3" />Statement</Link>
+                      </Button>
                       {canManage && v.accountPaymentsEnabled && v.outstandingBalance > 0 && (
                         <Button size="sm" className="shrink-0" onClick={() => setPayVendor(v)}
                           data-testid={`pay-vendor-account-${v.id}`} aria-label={`Pay ${v.name}`}>

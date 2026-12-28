@@ -19,6 +19,7 @@ export default function PurchaseOrderDocument({ id, purchase, company = {}, them
   const notes = purchaseNotes(purchase.notes);
 
   let headline = { label: 'Expected arrival', value: formatDate(purchase.expectedDeliveryDate) || 'To be confirmed', note: purchase.expectedDeliveryDate ? 'Please deliver by this date' : 'Please tell us your delivery date' };
+  if (purchase.isBill) headline = { label: 'Received on', value: formatDate(purchase.billDate || purchase.actualDeliveryDate || purchase.purchaseDate), note: 'Quantities and rates as received' };
   if (cancelled) headline = { label: 'Status', value: 'Cancelled', note: 'Please do not supply this order' };
 
   return (
@@ -26,7 +27,7 @@ export default function PurchaseOrderDocument({ id, purchase, company = {}, them
       <div className="inv-masthead">
         <CompanyHeading company={company} />
         <div className="inv-title">
-          <h1>Purchase order</h1>
+          <h1>{purchase.isBill ? 'Purchase bill' : 'Purchase order'}</h1>
           <p className="inv-number">{purchase.poNumber}</p>
         </div>
       </div>
@@ -48,7 +49,7 @@ export default function PurchaseOrderDocument({ id, purchase, company = {}, them
         </div>
       </section>
 
-      <table className="inv-items" aria-label="Ordered items">
+      <table className="inv-items" aria-label="Items">
         <thead>
           <tr>
             <th scope="col" className="inv-col-no">No.</th>
@@ -71,7 +72,7 @@ export default function PurchaseOrderDocument({ id, purchase, company = {}, them
                     <p className="inv-item">{name}</p>
                   </div>
                 </td>
-                <td className="inv-num inv-quantity">{purchaseQuantity(item)}</td>
+                <td className="inv-num inv-quantity">{purchaseQuantity(item)}{item.orderedQuantity != null && item.orderedQuantity !== item.quantity && <small className="block font-normal">of {item.orderedQuantity} ordered</small>}</td>
                 {priced && <td className="inv-num inv-col-wide">{rate ? moneyPKR(rate) : '—'}</td>}
                 {priced && <td className="inv-num inv-amount">{rate ? moneyPKR(rate * item.quantity) : '—'}</td>}
               </tr>
@@ -83,7 +84,7 @@ export default function PurchaseOrderDocument({ id, purchase, company = {}, them
       <section className="inv-summary" aria-label="Order summary">
         <div className="inv-side">
           {notes && <div className="inv-text"><p className="inv-label">Message</p><p>{notes}</p></div>}
-          {!cancelled && (
+          {!cancelled && !purchase.isBill && (
             <div className="inv-text">
               <p className="inv-label">Please note</p>
               <p>{`Confirm availability and the arrival date.\nWrite ${purchase.poNumber || 'the order number'} on your bill.\nSupply the items exactly as shown.`}</p>
@@ -93,7 +94,7 @@ export default function PurchaseOrderDocument({ id, purchase, company = {}, them
         <div className="inv-money">
           {total > 0 && (
             <div className="inv-totals">
-              <div className="inv-line inv-grand"><span>Order total</span><strong>{formatCurrency(total)}</strong></div>
+              <div className="inv-line inv-grand"><span>{purchase.isBill ? 'Bill total' : 'Order total'}</span><strong>{formatCurrency(total)}</strong></div>
             </div>
           )}
           <DocumentSignature company={company} settings={settings} />

@@ -1,6 +1,8 @@
 import { assistantAPI, invoicesAPI, ordersAPI, productsAPI, purchasesAPI, vendorsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { emailNoticeText } from '@/utils/orderEmail';
+import { formatCurrency } from '@/utils/helpers';
+import { purchaseBody } from '@/utils/purchaseOrder';
 import { compressGalleryImageFile } from '@/utils/productImage';
 
 const facts = (lines) => JSON.stringify((lines || []).map((line) => [line.name || '', Number(line.quantity) || 0, Number(line.rate) || 0, line.size || '']));
@@ -14,6 +16,26 @@ async function fresh(api, id) {
 const invoiceResult = (invoice, note, done) => ({
   note, done, invoice, link: `/invoices/${encodeURIComponent(invoice.id)}`, linkText: 'Open invoice',
 });
+
+const purchaseResult = (purchase, note, done) => ({
+  note, done, link: `/purchases?view=${encodeURIComponent(purchase.id)}`, linkText: purchase.isBill ? 'Open bill' : 'Open purchase order',
+});
+
+async function changePurchase(save) {
+  const now = await fresh(purchasesAPI, save.purchaseId);
+  const lines = facts(now.items);
+  const done = save.change.status && now.isBill === (save.change.status === 'Received') && now.status === save.change.status;
+  if (done) return now;
+  if (lines !== JSON.stringify(save.was) && lines !== JSON.stringify(save.now)) throw new Error('This purchase was changed in the meantime. Ask the AI Agent to prepare the change again.');
+  return (await purchasesAPI.update(save.purchaseId, purchaseBody(now, save.change))).data;
+}
+
+/** The same payment id every time for one bill, in the form the API asks for. */
+async function paymentIdFor(text) {
+  const bytes = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  const hex = Array.from(bytes.slice(0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
 
 /**
  * Saves a card the person approved, through the same requests as the ERP's own forms.
@@ -94,15 +116,33 @@ const SAVERS = {
     return { note: 'The lessons on the card were saved.', done: save.save.length ? 'I will remember this' : 'Forgotten' };
   },
 
-  async stock_in({ save, newVendor }) {
+  async purchase_order({ save, newVendor }) {
     if (newVendor) await vendorsAPI.create(newVendor);
     const { data } = await purchasesAPI.create(save);
-    return {
-      note: `Goods received were saved as purchase ${data.poNumber} and added to stock.`,
-      done: `Saved as ${data.poNumber}, stock updated`,
-      link: '/purchases',
-      linkText: 'Open purchases',
-    };
+    return purchaseResult(data, `Purchase order ${data.poNumber} to ${data.vendorName} was made. Its items are upcoming.`, `Saved as ${data.poNumber}`);
+  },
+
+  async purchase_edit({ save }) {
+    const data = await changePurchase(save);
+    return purchaseResult(data, `${data.poNumber} was changed. Its total is Rs ${data.totalAmount}.`, `${data.poNumber} changed`);
+  },
+
+  async purchase_received({ save }) {
+    const data = await changePurchase(save);
+    return purchaseResult(data, `${data.poNumber} was received. Its bill is Rs ${data.totalAmount} and stock is updated.`, `${data.poNumber} received, bill ${formatCurrency(data.totalAmount)}`);
+  },
+
+  async purchase_cancel({ save }) {
+    const data = await changePurchase(save);
+    return purchaseResult(data, `${data.poNumber} was cancelled.`, `${data.poNumber} cancelled`);
+  },
+
+  async stock_in({ save, newVendor, payment }) {
+    if (newVendor) await vendorsAPI.create(newVendor);
+    const { data } = await purchasesAPI.create(save);
+    // The payment carries the id of the bill, so pressing Save again does not pay twice.
+    if (payment) await purchasesAPI.pay(data.id, { ...payment, notes: `Bill ${data.poNumber}`, requestId: await paymentIdFor(data.id) });
+    return purchaseResult(data, `The bill was saved as ${data.poNumber}${payment ? ` with Rs ${payment.amount} paid` : ''}, and its products were added to stock.`, `Saved as ${data.poNumber}`);
   },
 
   async stock_count({ save }) {

@@ -1,5 +1,6 @@
 const { num } = require('./util');
 const { collectOrderIds } = require('./helpers');
+const { isBill } = require('./spending');
 
 function isQuotation(row) {
   return String(row?.doc_type || row?.docType || '').toLowerCase() === 'quotation';
@@ -242,7 +243,7 @@ function computeCompanyReceivables(orders, invoices, customers, payments) {
 }
 
 function purchaseOutstanding(p) {
-  if (!p || isCancelledStatus(p.status) || /revers/i.test(String(p.status || ''))) return 0;
+  if (!p || !isBill(p)) return 0;
   const status = String(p.status || '').toLowerCase();
   if (status.includes('fully paid') || status === 'paid') return 0;
   const total = num(p.total != null ? p.total : p.total_amount);
@@ -250,17 +251,20 @@ function purchaseOutstanding(p) {
   return Math.max(0, total - paid);
 }
 
-function computeVendorOutstanding(vendor, purchases, vendors = [vendor]) {
+/** Tells whether a purchase belongs to a vendor. Older purchases carry only the vendor's name. */
+function purchasesOfVendor(vendor, purchases, vendors = [vendor]) {
   const name = String(vendor.name || '').trim().toLowerCase();
   const uniqueName = name && !vendors.some((other) =>
     other.id !== vendor.id && String(other.name || '').trim().toLowerCase() === name);
-  return (purchases || []).reduce((sum, p) => {
+  return (purchases || []).filter((p) => {
     const id = String(p.vendor_id || '').trim();
-    const match = id ? id === String(vendor.id)
+    return id ? id === String(vendor.id)
       : uniqueName && String(p.vendor_name || '').trim().toLowerCase() === name;
-    if (!match) return sum;
-    return sum + purchaseOutstanding(p);
-  }, 0);
+  });
+}
+
+function computeVendorOutstanding(vendor, purchases, vendors = [vendor]) {
+  return purchasesOfVendor(vendor, purchases, vendors).reduce((sum, p) => sum + purchaseOutstanding(p), 0);
 }
 
 module.exports = {
@@ -272,5 +276,6 @@ module.exports = {
   computeCustomerLedger,
   computeCompanyReceivables,
   purchaseOutstanding,
+  purchasesOfVendor,
   computeVendorOutstanding,
 };

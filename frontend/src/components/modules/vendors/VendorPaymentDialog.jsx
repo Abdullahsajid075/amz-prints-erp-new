@@ -43,7 +43,7 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
     setLoading(true);
     try {
       const { data } = await vendorsAPI.getPayables(vendor.id);
-      if (!Array.isArray(data?.purchases)) throw new Error('Vendor payable orders are unavailable.');
+      if (!Array.isArray(data?.purchases)) throw new Error('The bills of this vendor are unavailable.');
       setPurchases(data.purchases);
       const balance = data.purchases.reduce((sum, row) => sum + row.dueCents, 0) / 100;
       if (fillAmount) setAmount(balance.toFixed(2));
@@ -130,14 +130,14 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Pay vendor · {vendor.name}</DialogTitle>
-          <DialogDescription>Exact balances are cleared first, then the oldest pending purchase orders.</DialogDescription>
+          <DialogDescription>Exact balances are cleared first, then the oldest bills. Orders still to come are not included.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSave} className="min-w-0 space-y-4">
           {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-800">{error}</p>}
           {receipt && (
             <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800">
               <p role="status">
-                {money(receipt.amount)} recorded. {receipt.cleared} {receipt.cleared === 1 ? 'order cleared' : 'orders cleared'}.
+                {money(receipt.amount)} recorded. {receipt.cleared} {receipt.cleared === 1 ? 'bill cleared' : 'bills cleared'}.
               </p>
               {receipt.whatsapp === 'accepted' && <p className="mt-1 text-xs">Confirmation submitted to WhatsApp.</p>}
               {receipt.whatsapp === 'missing_phone' && <p className="mt-1 text-xs">Add a WhatsApp number to the vendor account.</p>}
@@ -155,7 +155,7 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
             <span className="text-sm">Total pending</span>
             <strong data-testid="vendor-payment-total">{loading ? 'Loading…' : money(totalCents)}</strong>
           </div>
-          {!loading && purchases.length === 0 && !error && <p className="text-sm text-muted-foreground">No pending purchase orders.</p>}
+          {!loading && purchases.length === 0 && !error && <p className="text-sm text-muted-foreground">No unpaid bills.</p>}
           {purchases.length > 0 && (
             <>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -187,7 +187,7 @@ export default function VendorPaymentDialog({ vendor, onClose, onPayment }) {
                 <table className="w-full min-w-[360px] text-left text-sm">
                   <thead className="bg-muted text-xs font-semibold text-muted-foreground">
                     <tr>
-                      <th scope="col" className="px-2.5 py-2">Purchase order</th>
+                      <th scope="col" className="px-2.5 py-2">Bill</th>
                       <th scope="col" className="px-2.5 py-2 text-right">Pending</th>
                       <th scope="col" className="px-2.5 py-2 text-right">Applying</th>
                       <th scope="col" className="px-2.5 py-2 text-right">Remaining</th>

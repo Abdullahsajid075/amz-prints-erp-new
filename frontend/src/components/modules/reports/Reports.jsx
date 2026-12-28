@@ -1,5 +1,5 @@
 import { buildReport } from '@/utils/reportData';
-import { livePurchases, withoutBillPayments } from '@/utils/spending';
+import { billDate, purchaseBills, withoutBillPayments } from '@/utils/spending';
 import { isCancelledOrderStatus } from '@/utils/constants';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -123,7 +123,7 @@ const Reports = () => {
     [lists.expenses, purchaseRows, dateRange.from, dateRange.to]
   );
   const filteredPurchaseDetails = useMemo(
-    () => livePurchases(purchaseRows).filter((p) => inRange(p.purchaseDate || p.date, dateRange.from, dateRange.to)),
+    () => purchaseBills(purchaseRows).filter((p) => inRange(billDate(p), dateRange.from, dateRange.to)),
     [purchaseRows, dateRange.from, dateRange.to]
   );
 
@@ -158,7 +158,7 @@ const Reports = () => {
   const sortedPurchases = useMemo(
     () => sortBy(filteredPurchaseDetails, sort, {
       ...detailGetters,
-      date: (r) => r.purchaseDate || r.date || '',
+      date: billDate,
       name: (r) => r.vendorName || '',
       amount: (r) => Number(r.totalAmount ?? r.total ?? 0),
       orderId: (r) => r.poNumber || r.purchaseNo || r.id || '',
@@ -222,7 +222,7 @@ const Reports = () => {
     } else if (reportType === 'purchases') {
       csv = toCsv(sortedPurchases, [
         { label: 'PO #', get: (r) => r.poNumber || r.purchaseNo || r.id },
-        { label: 'Date', get: (r) => r.purchaseDate || r.date },
+        { label: 'Date', get: billDate },
         { label: 'Vendor', key: 'vendorName' },
         { label: 'Status', key: 'status' },
         { label: 'Total', get: (r) => r.totalAmount ?? r.total },
@@ -447,7 +447,7 @@ const Reports = () => {
                   {sortedPurchases.map((p) => (
                     <tr key={p.id} className="border-b">
                       <td className="p-2 font-medium">{p.poNumber || p.purchaseNo || p.id}</td>
-                      <td className="p-2">{formatDate(p.purchaseDate || p.date)}</td>
+                      <td className="p-2">{formatDate(billDate(p))}</td>
                       <td className="p-2">{p.vendorName || '—'}</td>
                       <td className="p-2"><Badge variant="outline">{p.status || '—'}</Badge></td>
                       <td className="p-2 text-right font-semibold">{formatCurrency(p.totalAmount ?? p.total)}</td>

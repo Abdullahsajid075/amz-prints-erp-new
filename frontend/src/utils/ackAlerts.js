@@ -1,5 +1,6 @@
 import { todayKey as pakistanDay } from '@/utils/today';
 import { isOpenBookingOrder } from '@/utils/purchaseNeeds';
+import { purchaseOutstanding } from '@/utils/spending';
 
 export function dateOnly(value) {
   const s = String(value || '').trim();
@@ -50,14 +51,6 @@ function invoiceOutstanding(inv) {
   const prev = num(inv.previousBalance);
   const paid = num(inv.paidAmount != null ? inv.paidAmount : inv.paid);
   return Math.max(0, total + prev - paid);
-}
-
-function purchaseOutstanding(po) {
-  if (!po) return 0;
-  if (/cancel/i.test(String(po.status || ''))) return 0;
-  const total = num(po.totalAmount != null ? po.totalAmount : po.total);
-  const paid = num(po.paidAmount != null ? po.paidAmount : po.paid);
-  return Math.max(0, total - paid);
 }
 
 function isReceivedPurchase(po) {

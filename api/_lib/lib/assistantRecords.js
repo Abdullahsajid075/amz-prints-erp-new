@@ -7,6 +7,7 @@ const { today, num } = require('./util');
 const { isServiceProduct, productTracksInventory } = require('./helpers');
 
 const MAX_ROWS = 1500;
+const purchaseState = (p) => (/cancel|revers/i.test(p.status) ? 'Cancelled' : p.isBill ? 'Received' : 'Upcoming');
 const isCancelled = (row) => /cancel/i.test(String(row.status || ''));
 const itemsText = (lines) => (Array.isArray(lines) ? lines : []).map((line) => `${num(line.quantity)} x ${line.name || 'Item'}`).join(', ');
 const label = (text, type) => ({ label: text, ...(type ? { type } : {}) });
@@ -67,7 +68,9 @@ const RECORDS = {
     path: '/purchases',
     search: (p) => [p.poNumber, p.vendorName, p.vendorInvoiceNumber],
     columns: [label('Purchase'), label('Date'), label('Vendor'), label('Items'), label('Status'), label('Total', 'money'), label('Paid', 'money'), label('Balance', 'money')],
-    row: (p) => [p.poNumber, p.date, p.vendorName, itemsText(p.items), p.status, p.total, p.paidAmount, isCancelled(p) ? 0 : p.outstanding],
+    row: (p) => [p.poNumber, p.date, p.vendorName, itemsText(p.items), purchaseState(p), p.total, p.paidAmount, p.outstanding],
+    status: purchaseState,
+    note: 'The totals count received purchases only.',
   },
   employees: {
     title: 'Employees',
@@ -125,7 +128,7 @@ const RECORDS = {
 /** Those without a find_* tool of their own. */
 const SEARCHED = ['quotations', 'payments', 'expenses', 'purchases', 'employees', 'tasks'];
 const SINGLE = ['invoice', 'order', 'quotation'];
-const DOCUMENTS = ['business_report', 'customer_statement', ...SINGLE, 'letter', ...Object.keys(RECORDS), 'vendor_dues'];
+const DOCUMENTS = ['business_report', 'customer_statement', 'vendor_statement', ...SINGLE, 'letter', ...Object.keys(RECORDS), 'vendor_dues'];
 
 module.exports = ({ fail, text, money, isDate, matches, statusOf }) => {
   const allow = (can, access) => { if (!access.some(can)) fail('This person has no access to that part of the ERP.'); };
@@ -145,9 +148,9 @@ module.exports = ({ fail, text, money, isDate, matches, statusOf }) => {
         && (!status || text(stateOf(row, { statusOf })).toLowerCase() === text(status).toLowerCase())
         && (record.now || type === 'employees' || ((!from || dateOf(row) >= from) && (!to || dateOf(row) <= to))));
     if (record.sort) rows.sort(record.sort);
-    // A cancelled entry is listed, but its money does not count.
+    // A cancelled entry, or a purchase that has not arrived, is listed, but its money does not count.
     const sums = record.columns.map((column, at) => (column.type === 'money' && !record.unsummed?.includes(column.label)
-      ? { label: column.label, value: money(rows.reduce((sum, row) => sum + (isCancelled(row) ? 0 : num(record.row(row, { statusOf })[at])), 0)), type: 'money' }
+      ? { label: column.label, value: money(rows.reduce((sum, row) => sum + (isCancelled(row) || row.isBill === false ? 0 : num(record.row(row, { statusOf })[at])), 0)), type: 'money' }
       : null)).filter(Boolean);
     return { record, rows, cells: rows.map((row) => record.row(row, { statusOf })), sums };
   }
@@ -258,9 +261,34 @@ module.exports = ({ fail, text, money, isDate, matches, statusOf }) => {
     };
   }
 
+  async function vendorStatement(input, { read, can }) {
+    allow(can, ['vendors', 'purchases', 'accounts']);
+    const subtitle = period(input);
+    const vendor = (await read('/vendors')).find((v) => String(v.id) === String(input.vendor_id)) || fail('Give vendor_id, from find_vendors.');
+    const all = (await read(`/vendors/${encodeURIComponent(vendor.id)}/statement`)).statement;
+    const shown = all.filter((line) => (!input.from || line.date >= input.from) && (!input.to || line.date <= input.to));
+    const opening = input.from ? num(all.filter((line) => line.date < input.from).at(-1)?.balance) : 0;
+    const closing = shown.length ? num(shown.at(-1).balance) : opening;
+    return {
+      title: 'Vendor statement',
+      subtitle,
+      party: [{ label: 'Vendor', value: vendor.name }, { label: 'Phone', value: vendor.phone || '' }],
+      sections: [section([label('Date'), label('Details'), label('Purchase', 'money'), label('Paid', 'money'), label('Balance', 'balance')], [
+        ...(input.from ? [[input.from, 'Balance before', 0, 0, opening]] : []),
+        ...shown.map((line) => [line.date, line.particular, line.billed, line.paid, line.balance]),
+      ])],
+      totals: [
+        { label: 'Purchases', value: money(shown.reduce((sum, line) => sum + line.billed, 0)), type: 'money' },
+        { label: 'Paid', value: money(shown.reduce((sum, line) => sum + line.paid, 0)), type: 'money' },
+        closing < 0 ? { label: 'Advance with vendor', value: money(-closing), type: 'money' } : { label: 'We owe', value: money(closing), type: 'money' },
+      ],
+      note: rest(shown.length),
+    };
+  }
+
   async function vendorDues({ read, can }) {
     allow(can, ['purchases', 'vendors', 'accounts']);
-    const owed = (await read('/purchases')).filter((p) => !isCancelled(p) && p.outstanding > 0.009);
+    const owed = (await read('/purchases')).filter((p) => p.outstanding > 0.009);
     const rows = grouped(owed, (p) => p.vendorName, (p) => p.outstanding);
     return {
       title: 'Vendor dues',
@@ -310,6 +338,7 @@ module.exports = ({ fail, text, money, isDate, matches, statusOf }) => {
       if (!DOCUMENTS.includes(type)) fail(`type must be one of: ${DOCUMENTS.join(', ')}.`);
       const doc = type === 'business_report' ? await businessReport(input, context)
         : type === 'customer_statement' ? await statement(input, context)
+          : type === 'vendor_statement' ? await vendorStatement(input, context)
           : SINGLE.includes(type) ? await single(type, input, context)
             : type === 'vendor_dues' ? await vendorDues(context)
               : type === 'letter' ? letter(input)

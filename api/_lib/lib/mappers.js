@@ -2,6 +2,8 @@ const { num, truthy, dateKey } = require('./util');
 const { asArray, uniqueStrings, parseImages, isBlocked, invoiceStatusFromPaid, customerPhoto, stripPhotoFromNotes, isWebsiteCatalogReady } = require('./helpers');
 const { optionView } = require('./productOptions');
 const { shareCode, withoutPictures } = require('./purchaseOrders');
+const { purchaseOutstanding } = require('./ledger');
+const { isBill } = require('./spending');
 
 function mapCustomer(row) {
   if (!row) return null;
@@ -273,7 +275,8 @@ function mapPurchase(row) {
     paid: paidAmount,
     status: row.status || 'Draft',
     notes: row.notes || '',
-    outstanding: Math.max(0, total - paidAmount),
+    isBill: isBill(row),
+    outstanding: purchaseOutstanding(row),
   };
 }
 

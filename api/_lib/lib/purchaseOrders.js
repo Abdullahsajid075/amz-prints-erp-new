@@ -8,6 +8,7 @@ const { id } = require('./util');
 const { asArray } = require('./helpers');
 const { sealCode } = require('./signedToken');
 const { withoutStockAppliedNote } = require('./inventoryStock');
+const { billDate, isBill } = require('./spending');
 
 const PICTURE = /^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/]+={0,2}$/i;
 const MAX_PICTURE = 400000;
@@ -54,12 +55,15 @@ function vendorCopy(row, vendor, { serviceBill = false } = {}) {
       name: line.name || '',
       variationName: line.variationName || '',
       quantity: line.quantity,
+      orderedQuantity: line.orderedQuantity,
       unit: line.unit || '',
       rate: line.rate,
       image: line.image || '',
     })),
     totalAmount: Number(row.total) || 0,
     status: row.status || '',
+    isBill: isBill(row),
+    billDate: isBill(row) ? billDate(row) : '',
     notes: serviceBill ? '' : withoutStockAppliedNote(row.notes),
     shareToken: shareCode(row.id),
   };
