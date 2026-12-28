@@ -222,7 +222,9 @@ export const GUIDE_SECTIONS = [
       'On a job: Start work, change the stage up to Ready for Delivery, mark the customer approval, then My work is done. The admin sees it under Work done and gives it to the next person, for example from the designer to printing. Delivery and cancelling stay on Orders.',
       'Internal Tasks is the admin board of all tasks. Create a task, assign it to a person, set priority (Low / Medium / High / Urgent) and a deadline.',
       'Statuses: Pending → In Progress → On Hold → Completed, or Cancelled. Staff see their own tasks in Your Tasks and update the status there. Filters cover employee, priority, deadline, and status.',
-      'Overdue tasks (deadline before today, not completed/cancelled) are highlighted. Dashboard shows pending / in progress / overdue counts.',
+      'A deadline can have a time. Without one it is the end of that day. When it passes and the task is not Completed or Cancelled, every admin sees a reminder on the open ERP and one email goes out. The address is in Settings, Notifications.',
+      'Admins can also tell the AI Agent to give a task, set or move deadlines, or say who is late. Staff cannot use it for the tasks of others.',
+      'Overdue tasks are highlighted. Dashboard shows pending / in progress / overdue counts.',
     ],
   },
   {

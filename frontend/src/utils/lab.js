@@ -7,11 +7,20 @@ export const TASK_STATUSES = ['Pending', 'In Progress', 'On Hold', 'Completed', 
 const ymd = (value) => (/^\d{4}-\d{2}-\d{2}/.test(String(value || '')) ? String(value).slice(0, 10) : '');
 const days = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 
-/** How far a date is, in words, and whether it needs attention. */
-export function dueInfo(value, today) {
+/** The time of a deadline such as "2026-12-28T17:00", or '' when it lasts all day. */
+export const timeOf = (value) => String(value || '').match(/^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})$/)?.[1] || '';
+const clock = (time) => `${Number(time.slice(0, 2)) % 12 || 12}:${time.slice(3)} ${time < '12:00' ? 'AM' : 'PM'}`;
+
+/** How far a date is, in words, and whether it needs attention. `now` counts only for a deadline with a time. */
+export function dueInfo(value, today, now = Date.now()) {
   const date = ymd(value);
   if (!date) return { date: '', text: 'No date', tone: 'none' };
   const left = days(today, date);
+  const time = timeOf(value);
+  if (time && left >= 0) {
+    if (left === 0 && Date.parse(`${date}T${time}:00+05:00`) <= now) return { date, text: `Late since ${clock(time)}`, tone: 'late' };
+    if (left < 2) return { date, text: `${left ? 'Tomorrow' : 'Today'}, ${clock(time)}`, tone: left ? 'soon' : 'today' };
+  }
   if (left < 0) return { date, text: left === -1 ? '1 day late' : `${-left} days late`, tone: 'late' };
   if (left === 0) return { date, text: 'Today', tone: 'today' };
   if (left === 1) return { date, text: 'Tomorrow', tone: 'soon' };
@@ -19,6 +28,7 @@ export function dueInfo(value, today) {
 }
 
 export const isOpenTask = (task) => !['Completed', 'Cancelled'].includes(task.status);
+export const isLateTask = (task, today, now) => isOpenTask(task) && dueInfo(task.deadline, today, now).tone === 'late';
 
 /** The highest priority among the people on a job. */
 export const jobPriority = (job) => job.assignees.reduce(
@@ -26,9 +36,10 @@ export const jobPriority = (job) => job.assignees.reduce(
 );
 
 /** Urgent work first, then the nearest date; work without a date comes last. */
+const moment = (value) => (ymd(value) ? `${ymd(value)}T${timeOf(value) || '24:00'}` : '9999');
 function byUrgency(priorityOf, dateOf) {
   const rank = (row) => (priorityOf(row) === 'Urgent' ? 0 : 1);
-  return (a, b) => rank(a) - rank(b) || (ymd(dateOf(a)) || '9999').localeCompare(ymd(dateOf(b)) || '9999');
+  return (a, b) => rank(a) - rank(b) || moment(dateOf(a)).localeCompare(moment(dateOf(b)));
 }
 export const sortJobs = (jobs) => [...jobs].sort(byUrgency(jobPriority, (job) => job.deliveryDate));
 export const sortTasks = (tasks) => [...tasks].sort(byUrgency((task) => task.priority, (task) => task.deadline));

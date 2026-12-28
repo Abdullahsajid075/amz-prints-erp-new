@@ -57,6 +57,12 @@ export const ordersAPI = {
 };
 
 /** Printing Lab: open orders by the person who has them. */
+/** The deadlines of everyone's tasks, for admins. */
+export const taskRemindersAPI = {
+  late: () => gasRequest('GET', '/tasks/late', withToken()),
+  status: () => gasRequest('GET', '/tasks/reminders', withToken()),
+};
+
 export const labAPI = {
   getAll: () => gasRequest('GET', '/lab', withToken()),
   counts: () => gasRequest('GET', '/lab/counts', withToken()),

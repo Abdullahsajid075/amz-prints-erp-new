@@ -23,6 +23,7 @@ const STEPS = {
   find_orders: 'Checking orders',
   find_invoices: 'Checking invoices',
   find_records: 'Checking the records',
+  find_tasks: 'Checking the tasks',
   make_document: 'Making the document',
   calculator_rates: 'Checking the rates',
   calculate: 'Working out the price',

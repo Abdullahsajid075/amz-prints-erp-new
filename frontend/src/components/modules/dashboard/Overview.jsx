@@ -14,6 +14,7 @@ import { tokenStorage } from '@/services/tokenStorage';
 import { financeDateRanges } from '@/utils/financeSummary';
 import { hasFullAccess } from '@/utils/permissions';
 import FinanceSummary from '@/components/shared/FinanceSummary';
+import { isLateTask } from '@/utils/lab';
 import BackupWarning from '@/components/modules/dashboard/BackupWarning';
 import OrderStageBars from '@/components/modules/dashboard/OrderStageBars';
 import InventoryModeTag from '@/components/modules/dashboard/InventoryModeTag';
@@ -223,10 +224,7 @@ const Overview = () => {
         setTaskSummary({
           pending: list.filter((t) => t.status === 'Pending').length,
           progress: list.filter((t) => t.status === 'In Progress').length,
-          overdue: list.filter((t) => {
-            const d = String(t.deadline || '').slice(0, 10);
-            return d && d < today && t.status !== 'Completed' && t.status !== 'Cancelled';
-          }).length,
+          overdue: list.filter((t) => isLateTask(t, today)).length,
         });
       })
       .catch(() => {

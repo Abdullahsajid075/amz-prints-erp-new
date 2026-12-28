@@ -123,6 +123,7 @@ const {
   assignNewOrder, assignOrders, forgetOrder, isLabRow, labCounts, listLab, listTasks, loadPeople, mayUseTask, personFor, publicPerson, selfOf, setWork,
 } = require('../lib/printingLab');
 const { LESSONS_KEY, changeLessons, lessonsOf } = require('../lib/assistantLessons');
+const { REMINDERS_KEY, lateTasks, reminderStatus, tasksChanged } = require('../lib/taskDeadlines');
 
 /** The expense a Money Out entry makes has the payment's id in its own, so both change together. */
 const PAYMENT_EXPENSE = 'exp_for_';
@@ -529,7 +530,7 @@ async function saveProductCost(productId, body) {
 }
 
 /** Kept in the settings table but changed only by their own screens, so a settings page left open cannot put old copies back. */
-const OWN_SCREEN_KEYS = [COSTS_KEY, LESSONS_KEY, RATES_KEY, MATERIALS_KEY, TEMPLATES_KEY, 'posRegister', 'internal_tasks', 'broadcasts', 'broadcast_sends'];
+const OWN_SCREEN_KEYS = [COSTS_KEY, LESSONS_KEY, RATES_KEY, MATERIALS_KEY, TEMPLATES_KEY, REMINDERS_KEY, 'posRegister', 'internal_tasks', 'broadcasts', 'broadcast_sends'];
 
 /** Settings that staff with the module may change. Everything else is for an administrator. */
 const SETTINGS_BY_MODULE = { pos: ['pos'], priceTags: ['pos', 'warehouse'], inventory: ['warehouse'], products: ['warehouse'] };
@@ -2648,6 +2649,7 @@ async function dispatch(req, res) {
         read: (route, query) => readRoute(token, route, query),
         stockCountAllowed: allowManualInventoryStock,
         lessons: async () => lessonsOf(await getSettingsObject()),
+        lateTasks: async () => (await lateTasks()).map(mapTask),
       }));
     }
     if (path === '/assistant/lessons' && ['GET', 'POST'].includes(method)) {
@@ -2832,7 +2834,7 @@ async function dispatch(req, res) {
     // Settings
     if (path === '/settings') {
       if (method === 'GET') {
-        const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, ...settings } = await getSettingsObject();
+        const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, [REMINDERS_KEY]: reminders, ...settings } = await getSettingsObject();
         return send(res, settings);
       }
       if (method === 'PUT' || method === 'POST') {
@@ -2842,7 +2844,7 @@ async function dispatch(req, res) {
         const sent = Object.entries(body).filter(([key]) => !OWN_SCREEN_KEYS.includes(key));
         const rest = Object.fromEntries(sent.filter(([key]) => mayChange(key)));
         if (sent.length && !Object.keys(rest).length) return sendError(res, 'Only an administrator can change these settings.', 403);
-        const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, ...settings } = await saveSettingsObject(rest);
+        const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, [REMINDERS_KEY]: reminders, ...settings } = await saveSettingsObject(rest);
         return send(res, settings);
       }
     }
@@ -4930,6 +4932,16 @@ async function dispatch(req, res) {
         return send(res, (await listTasks(user)).map(mapTask).filter(Boolean));
       }
       const admin = isAdminRole(user);
+      // What the admin's open screens ask every minute, so it is one small read for all of them.
+      if (path === '/tasks/late' && method === 'GET') {
+        if (!admin) return sendError(res, 'Only an admin sees the tasks of everyone.', 403);
+        return send(res, (await lateTasks()).map(mapTask));
+      }
+      if (path === '/tasks/reminders' && method === 'GET') {
+        if (!admin) return sendError(res, 'Only an admin can see the reminders.', 403);
+        return send(res, await reminderStatus());
+      }
+      if (method !== 'GET') res.on?.('finish', tasksChanged);
       const people = await loadPeople();
       const self = selfOf(people, user);
       /** Only an admin gives a task to someone else. */
@@ -4940,7 +4952,11 @@ async function dispatch(req, res) {
       if (path === '/tasks' && method === 'POST') {
         const title = String(body.title || '').trim();
         if (!title) return sendError(res, 'Task title is required', 400);
-        const row = { ...taskFromBody({ ...body, id: '', createdBy: '', ...assignee(body.assigneeId, body.assigneeName) }, '', user), created_at: nowIso() };
+        // The AI Agent's cards bring an id, so saving one again after a lost connection adds no second task.
+        const newId = /^task_\d+_\d+_\d+$/.test(body.id) ? body.id : '';
+        const saved = newId && await getRow(TASK_TABLE, TASK_KEY, newId);
+        if (saved && mayUseTask(saved, user, self)) return send(res, mapTask(saved));
+        const row = { ...taskFromBody({ ...body, id: newId, createdBy: '', ...assignee(body.assigneeId, body.assigneeName) }, '', user), created_at: nowIso() };
         await insertRow(TASK_TABLE, TASK_KEY, row);
         return send(res, mapTask(row));
       }
