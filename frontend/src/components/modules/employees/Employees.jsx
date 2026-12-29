@@ -390,7 +390,7 @@ const Employees = () => {
                             { label: 'Print documents', icon: IdCard, hint: 'Card, badge, letter', onSelect: () => openDocs(emp) },
                             isAdmin && (hasLeft(emp)
                               ? { label: 'Activate employee', icon: UserCheck, onSelect: () => setActive(emp, true) }
-                              : { label: 'Deactivate employee', hint: 'Login too', icon: UserX, onSelect: () => setActive(emp, false) }),
+                              : { label: 'Deactivate employee', icon: UserX, onSelect: () => setActive(emp, false) }),
                           ],
                         },
                         { items: [{ label: 'Delete employee', icon: Trash2, danger: true, onSelect: () => handleDelete(emp.id) }] },

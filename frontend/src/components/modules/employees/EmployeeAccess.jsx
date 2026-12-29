@@ -116,7 +116,7 @@ export default function EmployeeAccess() {
                             isAdmin && login && (state === ACCESS.OFF
                               ? !left && { label: 'Activate user', icon: Power, onSelect: () => turn(login, true) }
                               : { label: 'Deactivate user', hint: 'Login only', icon: PowerOff, onSelect: () => turn(login, false) }),
-                            isAdmin && !left && { label: 'Deactivate employee', hint: 'Login too', icon: UserX, onSelect: () => setWorking(employee, false) },
+                            isAdmin && !left && { label: 'Deactivate employee', icon: UserX, onSelect: () => setWorking(employee, false) },
                           ],
                         },
                         { items: [isAdmin && login && { label: 'Delete login', icon: Trash2, danger: true, onSelect: () => remove(login) }] },
