@@ -59,7 +59,7 @@ const OrderForm = () => {
   const [materialSetup, setMaterialSetup] = useState({});
 
   const [customers, setCustomers] = useState([]);
-  const [people, setPeople] = useState([]);
+  const [designers, setDesigners] = useState(null);
   const [catalog, setCatalog] = useState([]);
   const [loading, setLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -88,7 +88,7 @@ const OrderForm = () => {
 
   // Only an admin chooses who does the work. Others keep the orders they book.
   useEffect(() => {
-    if (hasFullAccess && !isEdit) labAPI.people().then((res) => setPeople(res.data)).catch(() => {});
+    if (hasFullAccess && !isEdit) labAPI.people().then((res) => setDesigners(res.data.filter((person) => person.designer))).catch(() => {});
   }, [hasFullAccess, isEdit]);
 
   const fetchCatalog = useCallback(async () => {
@@ -573,17 +573,22 @@ const OrderForm = () => {
                   </Select>
                 </div>
                 <div>
-                  <Label className="text-xs" htmlFor="order-assignee">Who does the work</Label>
+                  <Label className="text-xs" htmlFor="order-assignee">{isEdit ? 'Who does the work' : 'Designer'}</Label>
                   {hasFullAccess && !isEdit ? (
+                    <>
                     <Select value={formData.assignee || 'none'} onValueChange={(value) => setFormData((prev) => ({ ...prev, assignee: value === 'none' ? '' : value }))}>
                       <SelectTrigger id="order-assignee" data-testid="assignee-select"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="none">Not given yet</SelectItem>
-                        {people.map((person) => (
+                        {(designers || []).map((person) => (
                           <SelectItem key={person.id} value={person.id}>{person.name}{person.role ? ` · ${person.role}` : ''}{person.login ? '' : ' (no login)'}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
+                    {designers?.length === 0 && (
+                      <p className="mt-1 text-xs text-gray-600">No one is in the Designing department yet. <Link className="font-semibold text-[#a73206] underline" to="/hr/employees">Set the department in HR</Link>.</p>
+                    )}
+                    </>
                   ) : (
                     <p className="flex min-h-10 flex-wrap items-center gap-x-2 text-sm font-medium text-ink" data-testid="order-assignee">
                       {isEdit ? formData.assignedDesigner || 'Not given yet' : 'You'}

@@ -5,10 +5,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
-import { settingsAPI, usersAPI, employeesAPI } from '@/services/api';
+import { settingsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { useBrand } from '@/context/BrandContext';
 import {
@@ -16,16 +15,16 @@ import {
   openWhatsAppChat,
   resetWhatsAppChoice,
 } from '@/services/notifications';
-import { Save, Building2, FileText, Palette, Users, ShoppingCart, Package, CreditCard, Bell, Shield, Database, Trash2, Plus, X, Edit, Kanban, KeyRound, BookOpen } from 'lucide-react';
+import { Save, Building2, FileText, Palette, Users, ShoppingCart, Package, CreditCard, Bell, Shield, Database, Trash2, Plus, X, Kanban, BookOpen } from 'lucide-react';
 import { WhatsAppIcon } from '@/components/shared/WhatsAppIcon';
 import { toast } from 'sonner';
 import { DEFAULT_CRM_STAGES } from '@/utils/crmStages';
 import { migrateThemeColors } from '@/utils/brandColors';
-import { getAssignableModules, hasFullAccess, normalizePermissions } from '@/utils/permissions';
 import InvoiceTemplatePicker from '@/components/modules/invoices/InvoiceTemplatePicker';
 import GuideBook from '@/components/modules/settings/GuideBook';
 import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import InventoryModeCard from '@/components/modules/inventory/InventoryModeCard';
+import LoginAccounts from '@/components/modules/settings/LoginAccounts';
 import BackupCard from '@/components/modules/settings/BackupCard';
 import OrderEmailCard from '@/components/modules/settings/OrderEmailCard';
 
@@ -70,9 +69,6 @@ const defaultSettings = {
   system: { currency: 'PKR', dateFormat: 'DD MMM YYYY' },
   guidebook: { openingHours: '', escalation: '', houseRules: '', supportNotes: '' },
 };
-
-const emptyUser = { username: '', password: '', name: '', role: 'Sales', status: 'Active', permissions: [], employeeId: '' };
-const ASSIGNABLE_MODULES = getAssignableModules();
 
 const readFileAsDataURL = (file) =>
   new Promise((resolve, reject) => {
@@ -184,11 +180,6 @@ const Settings = () => {
   const [saving, setSaving] = useState(false);
   const [newMethod, setNewMethod] = useState('');
   const [newRole, setNewRole] = useState('');
-  const [sheetUsers, setSheetUsers] = useState([]);
-  const [hrEmployees, setHrEmployees] = useState([]);
-  const [userForm, setUserForm] = useState(emptyUser);
-  const [editingUserId, setEditingUserId] = useState(null);
-  const [usersLoading, setUsersLoading] = useState(false);
   const [waRemindersOpen, setWaRemindersOpen] = useState(false);
 
   // What the server last gave. Only the sections changed since then are saved.
@@ -206,23 +197,6 @@ const Settings = () => {
     } catch (err) {
       console.error('Failed to load settings', err);
       toast.error(err.response?.data?.message || 'Failed to load settings');
-    }
-  }, []);
-
-  const loadUsers = useCallback(async () => {
-    setUsersLoading(true);
-    try {
-      const [usersRes, empRes] = await Promise.all([
-        usersAPI.getAll(),
-        employeesAPI.getAll().catch(() => ({ data: [] })),
-      ]);
-      setSheetUsers(Array.isArray(usersRes.data) ? usersRes.data : []);
-      setHrEmployees(Array.isArray(empRes.data) ? empRes.data : []);
-    } catch (err) {
-      console.error(err);
-      toast.error(err.response?.data?.message || 'Failed to load users');
-    } finally {
-      setUsersLoading(false);
     }
   }, []);
 
@@ -307,113 +281,6 @@ const Settings = () => {
     }
   };
 
-  const saveUser = async () => {
-    if (!userForm.username.trim()) {
-      toast.error('Username required');
-      return;
-    }
-    try {
-      const payload = {
-        username: userForm.username.trim(),
-        password: userForm.password,
-        name: userForm.name || userForm.username,
-        role: userForm.role,
-        status: userForm.status,
-        permissions: userForm.permissions || [],
-        employeeId: userForm.employeeId || '',
-      };
-      if (editingUserId) {
-        await usersAPI.update(editingUserId, payload);
-        toast.success('User updated');
-      } else {
-        if (!payload.password) {
-          toast.error('Password required for new user');
-          return;
-        }
-        await usersAPI.create(payload);
-        toast.success('User created — this account is used for login');
-      }
-      setUserForm(emptyUser);
-      setEditingUserId(null);
-      loadUsers();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to save user');
-    }
-  };
-
-  const editUser = (u) => {
-    setEditingUserId(u.id || u.username);
-    setUserForm({
-      username: u.username || '',
-      password: '',
-      name: u.name || '',
-      role: u.role || 'Sales',
-      status: u.status || 'Active',
-      permissions: normalizePermissions(u.permissions),
-      employeeId: u.employeeId || '',
-    });
-  };
-
-  const toggleUserModule = (moduleKey) => {
-    const key = String(moduleKey).toLowerCase();
-    setUserForm((prev) => {
-      const current = normalizePermissions(prev.permissions);
-      const next = current.includes(key)
-        ? current.filter((m) => m !== key)
-        : [...current, key];
-      return { ...prev, permissions: next };
-    });
-  };
-
-  const selectAllModules = () => {
-    setUserForm((prev) => ({
-      ...prev,
-      // The AI Agent costs money per question, so it is only ticked by hand.
-      permissions: ASSIGNABLE_MODULES.map((m) => m.key)
-        .filter((key) => key !== 'assistant' || normalizePermissions(prev.permissions).includes(key)),
-    }));
-  };
-
-  const clearAllModules = () => {
-    setUserForm((prev) => ({ ...prev, permissions: [] }));
-  };
-
-  const grantLoginFromEmployee = (emp) => {
-    const linked = sheetUsers.find((u) => String(u.employeeId || '') === String(emp.id));
-    if (linked) {
-      editUser(linked);
-      toast.message(`${emp.name} already has login — edit below`);
-      return;
-    }
-    const uname = String(emp.email || emp.phone || emp.name || '')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9._@-]+/g, '')
-      .slice(0, 32) || `emp_${String(emp.id).slice(-6)}`;
-    setEditingUserId(null);
-    setUserForm({
-      ...emptyUser,
-      username: uname,
-      password: '',
-      name: emp.name || '',
-      role: emp.role || 'Sales',
-      status: 'Active',
-      employeeId: emp.id || '',
-    });
-    toast.message(`Set a password for ${emp.name}, then click Add User`);
-  };
-
-  const deleteUser = async (u) => {
-    if (!window.confirm(`Delete user ${u.username}?`)) return;
-    try {
-      await usersAPI.delete(u.id || u.username);
-      toast.success('User deleted');
-      loadUsers();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to delete');
-    }
-  };
-
   return (
     <div className="erp-form space-y-6" data-testid="settings-page">
       <div className="erp-page-banner flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -426,7 +293,7 @@ const Settings = () => {
         </Button>
       </div>
 
-      <Tabs defaultValue="company" onValueChange={(v) => { if (v === 'users') loadUsers(); }}>
+      <Tabs defaultValue="company">
         <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 h-auto">
           <TabsTrigger value="company"><Building2 className="h-4 w-4 mr-1" />Company</TabsTrigger>
           <TabsTrigger value="invoice"><FileText className="h-4 w-4 mr-1" />Invoice</TabsTrigger>
@@ -705,203 +572,9 @@ const Settings = () => {
 
         <TabsContent value="users">
           <div className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5" />HR Employees → Grant Login</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-gray-600">
-                  Employees from <strong>HR → Employees</strong>. Click <strong>Grant Login</strong> to create a Users account (username + password).
-                  Everyone with a login here can be given orders and tasks in the Printing Lab.
-                </p>
-                {usersLoading ? (
-                  <p className="text-sm text-gray-500">Loading employees…</p>
-                ) : (
-                  <div className="overflow-x-auto border rounded-lg max-h-64 overflow-y-auto">
-                    <table className="w-full text-sm">
-                      <thead className="sticky top-0 bg-gray-50">
-                        <tr className="border-b">
-                          <th className="text-left p-2">Employee</th>
-                          <th className="text-left p-2">Role</th>
-                          <th className="text-left p-2">Login</th>
-                          <th className="text-right p-2">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {hrEmployees.map((emp) => {
-                          const linked = sheetUsers.find((u) => String(u.employeeId || '') === String(emp.id));
-                          return (
-                            <tr key={emp.id} className="border-b">
-                              <td className="p-2">
-                                <div className="flex items-center gap-2">
-                                  {emp.photo || emp.image ? (
-                                    <img src={emp.photo || emp.image} alt="" className="w-7 h-7 rounded object-cover" referrerPolicy="no-referrer" />
-                                  ) : (
-                                    <div className="w-7 h-7 rounded bg-gray-100" />
-                                  )}
-                                  <div>
-                                    <p className="font-medium leading-tight">{emp.name}</p>
-                                    <p className="text-[11px] text-gray-500">{emp.phone || emp.email || '—'}</p>
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="p-2"><Badge variant="outline">{emp.role || 'Staff'}</Badge></td>
-                              <td className="p-2 text-xs text-gray-600">{linked ? linked.username : '—'}</td>
-                              <td className="p-2 text-right">
-                                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => grantLoginFromEmployee(emp)}>
-                                  <KeyRound className="h-3 w-3 mr-1" />
-                                  {linked ? 'Edit Login' : 'Grant Login'}
-                                </Button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                        {!hrEmployees.length && (
-                          <tr>
-                            <td colSpan={4} className="p-4 text-center text-gray-500">
-                              No employees yet — add them under HR → Employees first
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            <LoginAccounts roles={settings.users.roles || []} />
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2"><Shield className="h-5 w-5" />User Access</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="text-sm text-gray-600">
-                  These accounts are used for ERP login. Prefer granting access from the HR employees list above.
-                </p>
-                {userForm.employeeId && (
-                  <p className="text-xs text-orange-700 bg-orange-50 border border-orange-100 rounded px-2 py-1">
-                    Linked employee id: {userForm.employeeId}
-                  </p>
-                )}
-                <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-                  <div><Label>Username</Label><Input value={userForm.username} onChange={(e) => setUserForm({ ...userForm, username: e.target.value })} /></div>
-                  <div><Label>Password{editingUserId ? ' (blank = keep)' : ''}</Label><Input type="password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} /></div>
-                  <div><Label>Name</Label><Input value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} /></div>
-                  <div><Label>Role</Label>
-                    <Select value={userForm.role} onValueChange={(v) => setUserForm({ ...userForm, role: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {(settings.users.roles || []).map((r) => <SelectItem key={r} value={r}>{r}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div><Label>Status</Label>
-                    <Select value={userForm.status} onValueChange={(v) => setUserForm({ ...userForm, status: v })}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Active">Active</SelectItem>
-                        <SelectItem value="Inactive">Inactive</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <Label className="text-sm font-semibold">Allowed modules</Label>
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        Only checked modules appear in the menu. Restricted URLs show &quot;Permission not granted&quot;.
-                        Admin / Super Admin always have full access.
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <Button type="button" variant="outline" size="sm" onClick={selectAllModules}>Select all</Button>
-                      <Button type="button" variant="outline" size="sm" onClick={clearAllModules}>Clear</Button>
-                    </div>
-                  </div>
-                  {hasFullAccess(userForm) ? (
-                    <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-2 py-1.5">
-                      This role has full access to every module (module checkboxes are optional for non-admin roles).
-                    </p>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-                      {ASSIGNABLE_MODULES.map((mod) => {
-                        const checked = normalizePermissions(userForm.permissions).includes(mod.key);
-                        return (
-                          <label
-                            key={mod.key}
-                            className={`flex items-center gap-2 rounded-md border px-2.5 py-2 text-sm cursor-pointer bg-white ${
-                              checked ? 'border-orange-300 ring-1 ring-orange-200' : 'border-gray-200'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              className="rounded border-gray-300"
-                              checked={checked}
-                              onChange={() => toggleUserModule(mod.key)}
-                            />
-                            <span>{mod.label}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <Button onClick={saveUser} className="text-white" style={{ backgroundColor: primary || '#c84208' }}>
-                    <Save className="h-4 w-4 mr-2" />{editingUserId ? 'Update User' : 'Add User'}
-                  </Button>
-                  {editingUserId && (
-                    <Button variant="outline" onClick={() => { setEditingUserId(null); setUserForm(emptyUser); }}>Cancel edit</Button>
-                  )}
-                  <Button variant="outline" onClick={loadUsers}>Refresh</Button>
-                </div>
-                {usersLoading ? (
-                  <p className="text-sm text-gray-500">Loading users…</p>
-                ) : (
-                  <div className="overflow-x-auto border rounded-lg">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="bg-gray-50 border-b">
-                          <th className="text-left p-2">Username</th>
-                          <th className="text-left p-2">Name</th>
-                          <th className="text-left p-2">Role</th>
-                          <th className="text-left p-2">Modules</th>
-                          <th className="text-left p-2">Status</th>
-                          <th className="text-right p-2">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {sheetUsers.map((u) => {
-                          const perms = normalizePermissions(u.permissions);
-                          const modulesLabel = hasFullAccess(u)
-                            ? 'All'
-                            : (perms.length ? `${perms.length} selected` : 'Dashboard only');
-                          return (
-                          <tr key={u.id || u.username} className="border-b">
-                            <td className="p-2 font-medium">{u.username}</td>
-                            <td className="p-2">{u.name}</td>
-                            <td className="p-2"><Badge variant="outline">{u.role}</Badge></td>
-                            <td className="p-2 text-xs text-gray-600">{modulesLabel}</td>
-                            <td className="p-2">{u.status}</td>
-                            <td className="p-2 text-right">
-                              <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => editUser(u)}><Edit className="h-4 w-4" /></Button>
-                              <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => deleteUser(u)}><Trash2 className="h-4 w-4 text-red-600" /></Button>
-                            </td>
-                          </tr>
-                          );
-                        })}
-                        {!sheetUsers.length && (
-                          <tr><td colSpan={6} className="p-4 text-center text-gray-500">No users loaded — press Refresh</td></tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            <Card><CardHeader><CardTitle className="flex items-center gap-2"><Shield className="h-5 w-5" />Roles & Permissions</CardTitle></CardHeader>
+            <Card><CardHeader><CardTitle className="flex items-center gap-2"><Shield className="h-5 w-5" />Roles</CardTitle></CardHeader>
               <CardContent className="space-y-4">
                 <div>
                   <Label>Active Roles</Label>

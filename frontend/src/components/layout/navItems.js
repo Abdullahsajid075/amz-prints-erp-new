@@ -1,5 +1,5 @@
 import {
-  Activity, Quote, ShoppingCart, FileText, Users, Kanban, Store, ClipboardCheck, ShoppingBag, Warehouse, UsersRound, Calculator, ListTodo, CreditCard, BarChart3, Settings, Printer, PackageOpen, Boxes, SlidersHorizontal, Building2, Truck, ReceiptText, Wallet, TrendingDown,
+  Activity, Quote, ShoppingCart, FileText, Users, Kanban, Store, ClipboardCheck, ShoppingBag, Warehouse, UsersRound, KeyRound, Calculator, ListTodo, CreditCard, BarChart3, Settings, Printer, PackageOpen, Boxes, SlidersHorizontal, Building2, Truck, ReceiptText, Wallet, TrendingDown,
 } from 'lucide-react';
 
 /** Every screen in the main menu, shared by the sidebar and the phone menu. */
@@ -79,6 +79,7 @@ export const menuGroups = [
         testId: 'nav-hr',
         children: [
           { icon: UsersRound, label: 'Employees', path: '/hr/employees', module: 'hr' },
+          { icon: KeyRound, label: 'ERP access', path: '/hr/access', module: 'hr' },
         ],
       },
       { icon: Calculator, label: 'Cost Calculator', path: '/calculator', module: 'calculator', testId: 'nav-calculator' },
@@ -186,6 +187,7 @@ const INNER_TITLES = [
   [/^\/purchases\/assets$/, 'Company assets'],
   [/^\/purchases\/orders\/[^/]+$/, 'Purchase order'],
   [/^\/purchases\/vendors\/[^/]+$/, 'Vendor statement'],
+  [/^\/hr\/access/, 'ERP access'],
   [/^\/hr/, 'Employees'],
 ];
 

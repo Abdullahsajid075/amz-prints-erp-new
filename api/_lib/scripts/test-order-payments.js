@@ -31,6 +31,7 @@ function from(name) {
       filters.push((row) => row[key] != null && !String(row[key]).startsWith(start));
       return query;
     },
+    like(key, value) { filters.push((row) => String(row[key] ?? '').startsWith(value.replace(/%$/, ''))); return query; },
     order: () => query,
     limit(count) { window = [0, count - 1]; return query; },
     range(first, last) { window = [first, last]; return query; },
@@ -42,7 +43,7 @@ function from(name) {
     const rows = tables[name] || (tables[name] = []);
     if (action === 'insert') {
       if (failInsert === name) return { data: null, error: { message: 'simulated failure' } };
-      if (rows.some((row) => row.id === values.id)) return { data: null, error: { code: '23505', message: 'duplicate key' } };
+      if (rows.some((row) => (name === 'settings' ? row.key === values.key : row.id === values.id))) return { data: null, error: { code: '23505', message: 'duplicate key' } };
       rows.push({ created_at: new Date().toISOString(), ...structuredClone(values) });
       return { data: [values], error: null };
     }
@@ -86,6 +87,11 @@ const { clearCache } = require('../lib/memoCache');
 const { billDate } = require('../lib/spending');
 
 const { makeToken } = require('../lib/auth');
+// Most tests use staff without an HR record. The rule that stops those has its own test.
+const staffGate = require('../lib/staffGate');
+const { stoppedLogins } = staffGate;
+let onlyEmployees = false;
+staffGate.stoppedLogins = async (users) => (onlyEmployees ? stoppedLogins(users) : new Set());
 const { issueToken } = require('../lib/signedToken');
 
 const tokenFor = (id) => makeToken({ id });
@@ -110,6 +116,7 @@ async function refused(status, ...args) {
 }
 
 function reset() {
+  onlyEmployees = false;
   failInsert = null;
   failEmail = null;
   emails = [];
@@ -162,6 +169,14 @@ const emailOrder = (extra = {}) => newOrder(1000, 0, { status: 'Order Received',
 const setStage = (order, status) => ok('PATCH', `/orders/${order.id}/status`, { status });
 const settle = () => new Promise((resolve) => { setTimeout(resolve, 120); });
 const subjects = () => emails.splice(0).map((mail) => mail.subject.split(' - ')[0]);
+
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+const tokenIn = (mail) => mail.text.match(/#(\S+)/)[1];
+const letter = (token) => call('POST', '/public/agreement', { token }, '');
+const sign = async (token, extra = {}) => call('POST', '/public/agreement/sign', {
+  token, mark: (await letter(token)).mark, accepted: true, signedName: 'Asad Raza', signature: PNG, ...extra,
+}, '');
+const signedAlready = (employeeId) => tables.settings.push({ key: `agreement:${employeeId}`, value: { signedAt: '2026-01-01' } });
 
 function jobShop() {
   tables.products = [{ id: 'paper', name: 'Photo paper 200g', stock: 3, rate: 1200, product_type: 'Product', track_inventory: true, variations: [] }];
@@ -468,7 +483,7 @@ const tests = {
     const again = await login('boss', 'old-pass');
     assert.equal((await call('GET', '/auth/me', {}, '', again.token)).id, 'boss');
     assert.equal((await login('boss', row('users', 'boss').password))._status, 401);
-    const made = await ok('POST', '/users', { username: 'new', password: 'secret1', role: 'Sales' });
+    const made = await ok('POST', '/users', { username: 'new', password: 'secret1', role: 'Admin' });
     assert.equal(made.password, undefined);
     assert.equal((await ok('GET', '/users')).some((item) => 'password' in item), false);
     assert.equal((await login('new', 'secret1')).user.id, made.id);
@@ -479,6 +494,181 @@ const tests = {
     await refused(403, 'PUT', '/users/sales', { role: 'Super Admin' }, 'sales');
     await refused(409, 'DELETE', '/users/boss');
     await refused(409, 'PUT', '/users/boss', { role: 'Sales' });
+  },
+  async 'staff get a login only through HR and only by email'() {
+    tables.employees = [
+      { id: 'e1', name: 'Asad', role: 'Designer', department: 'Design', email: 'asad@example.com', status: 'Active' },
+      { id: 'e2', name: 'Bilal', role: 'Sales', email: '', status: 'Active' },
+      { id: 'e3', name: 'Left', role: 'Sales', email: 'left@example.com', status: 'Inactive' },
+    ];
+    signedAlready('e1');
+    const give = (employeeId, extra = {}) => ['POST', '/users', { employeeId, role: 'Sales', permissions: ['orders'], ...extra }];
+    const login = (username, password) => call('POST', '/auth/login', { username, password }, '');
+    const linkOf = (mail) => mail.text.match(/\/invite#(\S+)/)[1];
+    const open = (token) => call('POST', '/public/staff-link', { token }, '');
+    const accept = (token, password) => call('POST', '/public/staff-link/accept', { token, password }, '');
+
+    await refused(409, ...give('e1'));
+    assert.equal(tables.users.length, 2);
+    mailOn();
+    await refused(400, 'POST', '/users', { username: 'x', password: 'secret1', role: 'Sales' });
+    assert.match((await refused(409, ...give('e2'))).message, /no email/);
+    await refused(409, ...give('e3'));
+    await refused(403, ...give('e1'), 'sales');
+
+    const made = await ok(...give('e1', { password: 'typed-by-admin', username: 'other' }));
+    assert.deepEqual([made.status, made.username, made.emailSent, made.password], ['Invited', 'asad@example.com', true, undefined]);
+    assert.equal(emails[0].to.address, 'asad@example.com');
+    await refused(409, ...give('e1'));
+    assert.equal((await login('asad@example.com', 'typed-by-admin'))._status, 401);
+    assert.equal((await call('GET', '/auth/me', {}, made.id))._status, 401);
+
+    const token = linkOf(emails[0]);
+    assert.equal((await open(`${token}x`))._status, 410);
+    assert.equal((await open(tokenFor(made.id)))._status, 410);
+    assert.deepEqual(await open(token), { _status: 200, name: 'Asad', email: 'asad@example.com', isNew: true });
+    assert.equal((await accept(token, '123'))._status, 400);
+    const entered = await accept(token, 'my-own-1');
+    assert.deepEqual([entered.user.role, entered.user.permissions], ['Sales', ['orders']]);
+    assert.equal((await call('GET', '/auth/me', {}, '', entered.token)).id, made.id);
+    assert.equal((await accept(token, 'again-2'))._status, 410);
+    assert.equal((await login('ASAD@example.com', 'my-own-1')).user.id, made.id);
+
+    // Access can change later, and the password stays theirs.
+    await ok('PUT', `/users/${made.id}`, { permissions: ['orders', 'pos'], role: 'Cashier' });
+    assert.deepEqual((await login('asad@example.com', 'my-own-1')).user.permissions, ['orders', 'pos']);
+    await refused(400, 'PUT', `/users/${made.id}`, { password: 'admin-picks' });
+    await refused(400, 'PUT', `/users/${made.id}`, { employeeId: '' });
+
+    // A new password by email: the old one works until then.
+    assert.equal((await ok('POST', `/users/${made.id}/link`)).emailSent, true);
+    const reset = linkOf(emails.at(-1));
+    assert.equal((await open(reset)).isNew, false);
+    assert.equal((await login('asad@example.com', 'my-own-1')).user.id, made.id);
+
+    // HR changes the email: the login follows, and a link sent to the old address is dead.
+    const asad = { name: 'Asad', department: 'Design', status: 'Active' };
+    await refused(409, 'PUT', '/employees/e1', { ...asad, email: '' });
+    await ok('PUT', '/employees/e1', { ...asad, email: 'new@example.com' });
+    assert.equal((await open(reset))._status, 410);
+    assert.equal((await login('new@example.com', 'my-own-1')).user.id, made.id);
+
+    await ok('PUT', `/users/${made.id}`, { status: 'Inactive' });
+    assert.equal((await login('new@example.com', 'my-own-1'))._status, 401);
+    await refused(409, 'POST', `/users/${made.id}/link`);
+    const count = emails.length;
+    assert.equal((await ok('PUT', `/users/${made.id}`, { status: 'Active' })).status, 'Active');
+    assert.equal(emails.length, count);
+  },
+  async 'a request that was not answered can be sent again or taken back'() {
+    mailOn();
+    failEmail = Object.assign(new Error('refused'), { code: 'EENVELOPE' });
+    tables.employees = [{ id: 'e1', name: 'Asad', email: 'asad@example.com', status: 'Active' }];
+    signedAlready('e1');
+    const made = await ok('POST', '/users', { employeeId: 'e1', role: 'Sales' });
+    assert.deepEqual([made.emailSent, made.emailError], [false, 'This email address was refused.']);
+    failEmail = null;
+    await ok('POST', `/users/${made.id}/link`);
+    const token = emails[0].text.match(/\/invite#(\S+)/)[1];
+    assert.equal((await ok('PUT', `/users/${made.id}`, { status: 'Active' })).status, 'Invited');
+    await ok('PUT', `/users/${made.id}`, { status: 'Inactive' });
+    assert.equal((await call('POST', '/public/staff-link/accept', { token, password: 'my-own-1' }, ''))._status, 410);
+    const on = await ok('PUT', `/users/${made.id}`, { status: 'Active' });
+    assert.deepEqual([on.status, on.emailSent, emails.length], ['Invited', true, 2]);
+  },
+  async 'a new employee signs the agreement first, then gets the access request'() {
+    mailOn();
+    tables.employees = [];
+    const asad = { name: 'Asad Raza', designation: 'Designer', department: 'Design', cnic: '35202', email: 'asad@example.com', status: 'Active' };
+    const added = await ok('POST', '/employees', asad);
+    assert.equal(added.agreement.emailSent, true);
+    assert.match(emails[0].subject, /sign your agreement/);
+    const token = tokenIn(emails[0]);
+    const shown = await letter(token);
+    assert.equal(shown.signed, false);
+    assert.match(shown.text, /Asad Raza, CNIC 35202[^]*Designer in the Designing department/);
+    assert.equal((await letter(`${token}x`))._status, 410);
+
+    // An admin may choose the access already, but it does not start before the letter is signed.
+    const made = await ok('POST', '/users', { employeeId: added.id, role: 'Designer', permissions: ['orders'] });
+    assert.deepEqual([made.status, made.waitsForAgreement, made.emailSent], ['Invited', true, undefined]);
+
+    assert.equal((await sign(token, { signature: '' }))._status, 400);
+    assert.equal((await sign(token, { accepted: false }))._status, 400);
+    assert.equal((await sign(token, { mark: 'older text' }))._status, 409);
+    const signed = await sign(token);
+    assert.deepEqual([signed.signed, signed.accessEmailSent, emails.length], [true, true, 2]);
+    assert.match(emails[1].subject, /given access/);
+    assert.equal((await sign(token))._status, 409);
+    const entered = await call('POST', '/public/staff-link/accept', { token: tokenIn(emails[1]), password: 'my-own-1' }, '');
+    assert.equal(entered.user.id, made.id);
+
+    // The signed copy stays as it was, also when the text changes, and only HR sees it.
+    await ok('PUT', '/agreements/letter', { text: 'New text for {name}' });
+    const copy = await ok('GET', `/agreements/${added.id}`);
+    assert.deepEqual([copy.text, copy.signature], [shown.text, PNG]);
+    await refused(403, 'GET', `/agreements/${added.id}`, {}, 'sales');
+    await refused(403, 'GET', '/agreements', {}, 'sales');
+    assert.doesNotMatch(JSON.stringify([await ok('GET', '/settings'), await ok('GET', '/agreements')]), /iVBOR/);
+    await call('PUT', '/settings', { [`agreement-copy:${added.id}`]: {} });
+    assert.equal((await ok('GET', `/agreements/${added.id}`)).signature, PNG);
+    await refused(409, 'POST', `/agreements/${added.id}/send`);
+
+    // Saving the employee again sends nothing.
+    await ok('PUT', `/employees/${added.id}`, { ...asad, phone: '0300' });
+    assert.equal(emails.length, 2);
+  },
+  async 'access can wait for the admin after the letter is signed'() {
+    mailOn();
+    tables.employees = [];
+    const added = await ok('POST', '/employees', { name: 'Asad Raza', email: '', status: 'Active' });
+    assert.deepEqual([added.agreement, emails.length], [null, 0]);
+    await ok('PUT', `/employees/${added.id}`, { name: 'Asad Raza', email: 'asad@example.com', status: 'Active' });
+    const old = tokenIn(emails[0]);
+    await ok('PUT', `/employees/${added.id}`, { name: 'Asad Raza', email: 'new@example.com', status: 'Active' });
+    assert.deepEqual([emails.length, (await letter(old))._status], [2, 410]);
+    assert.equal((await sign(tokenIn(emails[1]))).accessEmailSent, false);
+    assert.deepEqual([emails[2].to.address, /has signed/.test(emails[2].subject)], ['shop@example.com', true]);
+    const made = await ok('POST', '/users', { employeeId: added.id, role: 'Sales' });
+    assert.deepEqual([made.emailSent, made.waitsForAgreement], [true, undefined]);
+    assert.match(emails[3].subject, /given access/);
+    failEmail = new Error('down');
+    assert.equal((await ok('POST', '/employees', { name: 'Bilal', email: 'b@example.com' })).agreement.emailSent, false);
+  },
+  async 'an old login without an employee is stopped until it is connected'() {
+    mailOn();
+    onlyEmployees = true;
+    tables.employees = [{ id: 'e1', name: 'Sales', email: 's@example.com', status: 'Active' }];
+    row('users', 'sales').password = 'old-pass';
+    const login = (username) => call('POST', '/auth/login', { username, password: 'old-pass' }, '');
+    assert.match((await login('sales')).message, /stopped/);
+    await refused(401, 'GET', '/auth/me', {}, 'sales');
+    assert.equal((await ok('GET', '/auth/me')).id, 'boss');
+    await refused(400, 'PUT', '/users/sales', { permissions: ['orders', 'payments', 'pos'] });
+    await ok('PUT', '/users/sales', { permissions: ['orders'] });
+    const linked = await ok('PUT', '/users/sales', { employeeId: 'e1', permissions: ['orders', 'pos'] });
+    assert.deepEqual([linked.email, linked.status, emails.length], ['s@example.com', 'Active', 0]);
+    assert.equal((await login('sales')).user.id, 'sales');
+    assert.equal((await login('s@example.com')).user.id, 'sales');
+    assert.equal((await ok('GET', '/auth/me', {}, 'sales')).id, 'sales');
+    row('employees', 'e1').email = '';
+    assert.match((await login('sales')).message, /stopped/);
+    row('employees', 'e1').email = 's@example.com';
+    await ok('PUT', '/users/sales', { status: 'Inactive' });
+    assert.equal((await login('sales'))._status, 401);
+    await refused(409, 'PUT', '/users/boss', { status: 'Inactive' });
+  },
+  async 'a new order offers only the Designing department'() {
+    tables.employees = [
+      { id: 'e1', name: 'Asad', role: 'Staff', department: 'Design', status: 'Active' },
+      { id: 'e2', name: 'Bilal', role: 'Designer', department: 'General', status: 'Active' },
+      { id: 'e3', name: 'Old', role: 'Designer', department: 'Design', status: 'Inactive' },
+    ];
+    assert.deepEqual((await ok('GET', '/designers')).map((d) => d.id), ['e1']);
+    assert.deepEqual((await ok('GET', '/lab/people')).filter((p) => p.designer).map((p) => p.id), ['e1']);
+    const body = { ...customer, products: lines(100), totalAmount: 100, status: 'Printing', docType: 'Order' };
+    const order = await ok('POST', '/orders', { ...body, assignees: ['e1', 'e2'] });
+    assert.equal(row('orders', order.id).assigned_designer, 'Asad');
   },
   async 'the first password opens only an empty system'() {
     const login = (password) => call('POST', '/auth/login', { username: 'admin', password }, '');
@@ -1675,6 +1865,7 @@ const tests = {
     assert.equal(tables.internal_tasks.length, 0);
   },
   async 'staff keep the orders they book, and an admin can choose while booking'() {
+    tables.employees = [{ id: 'e1', name: 'Ali', department: 'Design', status: 'Active' }];
     tables.users.push({ id: 'ali', username: 'ali', name: 'Ali', role: 'Designer', status: 'Active', permissions: [] });
     const body = { ...customer, docType: 'Order', products: [{ name: 'Card', quantity: 1, rate: 100 }], totalAmount: 100 };
     const mine = await ok('POST', '/orders', { ...body, assignees: ['ali'] }, 'sales');

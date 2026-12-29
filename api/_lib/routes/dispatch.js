@@ -4,7 +4,14 @@ const {
 const { randomBytes, randomInt } = require('node:crypto');
 const { supabase } = require('../db');
 const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache, isActiveUser } = require('../lib/auth');
-const { checkStaffPassword, hashStaffPassword } = require('../lib/staffPassword');
+const { checkStaffPassword } = require('../lib/staffPassword');
+const {
+  requestAfterSigning, createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, readLink, acceptLink,
+} = require('../lib/staffAccess');
+const {
+  agreementStates, isSigned, letterText, readAgreement, saveLetterText, sendAgreement, sendAgreementTo, signAgreement, signedCopy, tellOffice,
+} = require('../lib/staffAgreement');
+const { isEmail, hasLeft } = require('../lib/staffMail');
 const { readAll, newestFirst } = require('../lib/readAll');
 const { loadOrderSync } = require('../lib/orderSync');
 const { id, today, nowTime, dateKey, num, truthy, send, sendError } = require('../lib/util');
@@ -122,7 +129,7 @@ const { assistantStep, assistantStatus, canUse } = require('../lib/assistant');
 const { RATES_KEY, cleanRates } = require('../lib/offsetCost');
 const { TEMPLATES_KEY, addTemplate, templatesOf } = require('../lib/jobTemplates');
 const {
-  assignNewOrder, assignOrders, forgetOrder, isLabRow, labCounts, listLab, listTasks, loadPeople, mayUseTask, personFor, publicPerson, selfOf, setWork,
+  assignNewOrder, assignOrders, forgetOrder, isDesigner, isLabRow, labCounts, listLab, listTasks, loadPeople, mayUseTask, personFor, publicPerson, selfOf, setWork,
 } = require('../lib/printingLab');
 const { LESSONS_KEY, changeLessons, lessonsOf } = require('../lib/assistantLessons');
 
@@ -497,12 +504,21 @@ async function getDashboardRawData() {
  */
 async function getSettingsObject() {
   return cachedRead('settings:all', async () => {
-    const { data, error } = await supabase.from('settings').select('key,value');
+    const { data, error } = await supabase.from('settings').select('key,value')
+      // Agreement letters hold signatures; only HR reads them, one at a time.
+      .not('key', 'like', 'agreement%');
     if (error) throw error;
     const obj = {};
     (data || []).forEach((r) => { obj[r.key] = r.value; });
     return obj;
   }, 300000);
+}
+
+/** The company details on letters and emails to employees. */
+async function companyDetails() {
+  const settings = await getSettingsObject();
+  const company = settings.company || {};
+  return { ...company, name: String(company.name || '').trim() || 'Amazon Printing Services', logo: settings.companyLogo || company.logo || '' };
 }
 
 /** Emails the customer about the new stage, when Settings asks for it. */
@@ -2151,6 +2167,22 @@ async function dispatch(req, res) {
 
     // Public routes
     if (path.startsWith('/public/')) {
+      // The link an employee gets by email. The token comes in the body, so it stays out of logs.
+      if (method === 'POST' && path === '/public/staff-link') return send(res, await readLink(body.token));
+      if (method === 'POST' && path === '/public/agreement') {
+        const company = await companyDetails();
+        const { name, address, phone, email, website, logo } = company;
+        return send(res, { ...(await readAgreement(body.token, company)), company: { name, address, phone, email, website, logo } });
+      }
+      if (method === 'POST' && path === '/public/agreement/sign') {
+        const company = await companyDetails();
+        const { employee, copy } = await signAgreement(body.token, body, company);
+        // Signed and saved. What follows can be done again by an admin, so it never fails the signing.
+        const request = await requestAfterSigning(employee, company).catch((err) => { console.error('access after signing', err.message); return false; });
+        if (!request) await tellOffice(employee, company);
+        return send(res, { signed: true, ...copy, accessEmailSent: !!request?.emailSent });
+      }
+      if (method === 'POST' && path === '/public/staff-link/accept') return send(res, await acceptLink(body.token, body.password));
       if (method === 'GET' && (path === '/public/catalog.js' || path === '/catalog.js')) {
         if (typeof res.setHeader === 'function') {
           res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -2845,7 +2877,7 @@ async function dispatch(req, res) {
         const staff = sanitizeUser(user);
         const mayChange = (key) => isAdminRole(user) || key === 'posCartLayout'
           || (SETTINGS_BY_MODULE[key] || []).some((module) => canUse(staff, module));
-        const sent = Object.entries(body).filter(([key]) => !OWN_SCREEN_KEYS.includes(key));
+        const sent = Object.entries(body).filter(([key]) => !OWN_SCREEN_KEYS.includes(key) && !key.startsWith('agreement'));
         const rest = Object.fromEntries(sent.filter(([key]) => mayChange(key)));
         if (sent.length && !Object.keys(rest).length) return sendError(res, 'Only an administrator can change these settings.', 403);
         const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, ...settings } = await saveSettingsObject(rest);
@@ -3062,64 +3094,20 @@ async function dispatch(req, res) {
     // Users
     if (path === '/users' || path.startsWith('/users/')) {
       if (!isAdminRole(user)) return sendError(res, 'Only an administrator can manage staff logins.', 403);
-      const saveUser = async (query) => {
-        const { error } = await query;
-        clearSessionUserCache();
-        if (error?.code === '23505') throw Object.assign(new Error('This username is already used.'), { statusCode: 409 });
-        if (error) throw error;
-      };
+      const answer = ({ user: login, ...email }) => send(res, { ...mapUser(login), ...email });
       if (path === '/users' && method === 'GET') {
         return send(res, (await readAll('users')).map(mapUser));
       }
-      if (path === '/users' && method === 'POST') {
-        const username = String(body.username || body.email || '').trim();
-        const password = String(body.password || '').trim();
-        if (!username) return sendError(res, 'Username is required.', 400);
-        if (password.length < 6) return sendError(res, 'The password must have at least 6 characters.', 400);
-        const row = {
-          id: id('user'),
-          username,
-          password: await hashStaffPassword(password),
-          name: body.name || '',
-          role: body.role || 'Sales',
-          status: body.status || 'Active',
-          permissions: body.permissions || [],
-          email: body.email || username,
-          employee_id: body.employeeId || body.employee_id || '',
-        };
-        await saveUser(supabase.from('users').insert(row));
-        return send(res, mapUser(row));
-      }
-      const uid = decodeURIComponent(path.split('/')[2] || '');
-      const self = uid === String(user.id);
-      if (method === 'PUT') {
-        if (self && ((body.role != null && !isAdminRole({ role: body.role }))
-          || (body.status != null && !isActiveUser({ status: body.status })))) {
-          return sendError(res, 'You cannot remove your own administrator access.', 409);
-        }
-        const updates = {
-          username: body.username,
-          name: body.name,
-          role: body.role,
-          status: body.status,
-          permissions: body.permissions,
-          email: body.email,
-          employee_id: body.employeeId != null ? body.employeeId : body.employee_id,
-        };
-        const password = String(body.password || '').trim();
-        if (password) {
-          if (password.length < 6) return sendError(res, 'The password must have at least 6 characters.', 400);
-          updates.password = await hashStaffPassword(password);
-        }
-        Object.keys(updates).forEach((k) => updates[k] === undefined && delete updates[k]);
-        await saveUser(supabase.from('users').update(updates).eq('id', uid));
-        const { data } = await supabase.from('users').select('*').eq('id', uid).maybeSingle();
-        if (!data) return sendError(res, 'User not found', 404);
-        return send(res, mapUser(data));
-      }
+      if (path === '/users' && method === 'POST') return answer(await createLogin(body, await companyDetails()));
+      const [, , rawId, action] = path.split('/');
+      const uid = decodeURIComponent(rawId || '');
+      if (action === 'link' && method === 'POST') return answer(await sendLinkAgain(uid, await companyDetails()));
+      if (method === 'PUT') return answer(await changeLogin(uid, body, user, await companyDetails()));
       if (method === 'DELETE') {
-        if (self) return sendError(res, 'You cannot delete your own login.', 409);
-        await saveUser(supabase.from('users').delete().eq('id', uid));
+        if (uid === String(user.id)) return sendError(res, 'You cannot delete your own login.', 409);
+        const { error } = await supabase.from('users').delete().eq('id', uid);
+        clearSessionUserCache();
+        if (error) throw error;
         return send(res, { success: true });
       }
     }
@@ -3452,6 +3440,24 @@ async function dispatch(req, res) {
       return null;
     }
 
+    if (path === '/agreements' || path.startsWith('/agreements/')) {
+      if (!canUse(sanitizeUser(user), 'hr')) return sendError(res, 'You do not have access to HR.', 403);
+      if (path === '/agreements' && method === 'GET') return send(res, await agreementStates());
+      if (path === '/agreements/letter') {
+        if (method === 'GET') return send(res, await letterText());
+        if (!isAdminRole(user)) return sendError(res, 'Only an admin can change the agreement letter.', 403);
+        if (method === 'PUT') return send(res, await saveLetterText(body.text));
+      }
+      const [, , rawId, action] = path.split('/');
+      const employeeId = decodeURIComponent(rawId || '');
+      if (action === 'send' && method === 'POST') return send(res, await sendAgreementTo(employeeId, await companyDetails()));
+      if (!action && method === 'GET') {
+        const copy = await signedCopy(employeeId);
+        return copy ? send(res, copy) : sendError(res, 'This employee has not signed yet.', 404);
+      }
+      return sendError(res, 'Not found', 404);
+    }
+
     if (path === '/employees' || path.startsWith('/employees/')) {
       if (!canUse(sanitizeUser(user), 'hr')) {
         if (method !== 'GET') return sendError(res, 'You do not have access to HR.', 403);
@@ -3464,15 +3470,10 @@ async function dispatch(req, res) {
       }
       const empId = decodeURIComponent(path.split('/')[2] || '');
       if (empId && ['PUT', 'DELETE'].includes(method)) {
-        const { data: login, error } = await supabase.from('users').select('id,username,status').eq('employee_id', empId);
-        if (error) throw error;
-        const active = (login || []).find(isActiveUser);
-        const leaving = method === 'DELETE' || /inactive|resign|terminat|left/i.test(String(body.status || ''));
-        if (active && leaving) {
-          return sendError(res, `This employee can still sign in as "${active.username}". Turn that login off first in Settings, Users.`, 409);
-        }
+        const updateLogin = await checkEmployeeChange(empId, method, body);
+        if (updateLogin) await updateLogin();
       }
-      const done = await handleCollection('employees', '/employees', mapEmployee, (b, rid) => {
+      const employeeRow = (b, rid) => {
         const packed = withCustomerPhoto({ notes: b.notes || '' }, b.photo != null ? b.photo : (b.image || ''));
         return {
           id: rid || b.id || id('emp'),
@@ -3498,7 +3499,32 @@ async function dispatch(req, res) {
           photo: packed.photo || '',
           image: packed.image || '',
         };
-      });
+      };
+      // A new employee, or one whose email is new, gets the agreement letter at once.
+      if ((path === '/employees' && method === 'POST') || (empId && method === 'PUT')) {
+        const row = employeeRow(body, empId);
+        let before = null;
+        if (empId) {
+          const found = await supabase.from('employees').select('id,email').eq('id', empId).maybeSingle();
+          if (found.error) throw found.error;
+          if (!found.data) return sendError(res, 'Not found', 404);
+          before = found.data;
+          const { id: _id, ...changes } = row;
+          await dbWrite('employees', changes, { mode: 'update', id: empId });
+        } else await dbWrite('employees', row, { mode: 'insert' });
+        const { data: saved, error } = await supabase.from('employees').select('*').eq('id', row.id).maybeSingle();
+        if (error) throw error;
+        const sameEmail = String(before?.email || '').trim().toLowerCase() === String(saved.email || '').trim().toLowerCase();
+        let agreement = null;
+        if (isEmail(saved.email) && !sameEmail && !hasLeft(saved)) {
+          const { data: logins, error: loginError } = await supabase.from('users').select('id,status').eq('employee_id', saved.id);
+          if (loginError) throw loginError;
+          // Whoever signs in already is not asked again because of a new address.
+          if (!(logins || []).some(isActiveUser) && !await isSigned(saved.id)) agreement = await sendAgreement(saved, await companyDetails());
+        }
+        return send(res, { ...mapEmployee(saved), agreement });
+      }
+      const done = await handleCollection('employees', '/employees', mapEmployee, employeeRow);
       if (done !== null) return done;
     }
 
@@ -4824,18 +4850,8 @@ async function dispatch(req, res) {
           photo: emp.photo || '',
         };
       };
-      const isDesignerEmp = (e) => {
-        const status = String(e.status || 'Active').toLowerCase();
-        if (status === 'inactive') return false;
-        const blob = `${e.role || ''} ${e.designation || ''} ${e.department || ''}`.toLowerCase();
-        return /design/.test(blob);
-      };
       if (path === '/designers' && method === 'GET') {
-        const data = await readAll('employees');
-        let designers = (data || []).filter(isDesignerEmp);
-        if (!designers.length) {
-          designers = (data || []).filter((e) => String(e.status || 'Active').toLowerCase() !== 'inactive');
-        }
+        const designers = (await readAll('employees')).filter((e) => isDesigner(e) && String(e.status || 'Active').toLowerCase() !== 'inactive');
         return send(res, designers.map(asDesigner));
       }
       if (path === '/designers' && method === 'POST') {

@@ -20,7 +20,7 @@ export const GUIDE_SECTIONS = [
     title: '2. Access, roles & security',
     audience: 'Admin / all staff',
     body: [
-      'Sign in with the username and password issued by Admin. Sessions expire according to Settings → Users → Session timeout.',
+      'Staff sign in with the email saved for them in HR and the password they chose from the email link. Admins sign in with a username and password. A sign-in lasts 7 days.',
       'Recommended roles: Super Admin / Admin (full control), Manager (operations + reports), Sales (quotations, orders, customers, CRM), Designer (assigned jobs), Production (status updates), Accounts (invoices, payments, purchases, expenses), Cashier (POS, tokens, payments).',
       'Never reuse the admin password. Disable leavers immediately (status Inactive). Customer blocking is available on the customer record; only Admin can unblock.',
       'Public pages (order tracking, employee ID verify) do not require staff login. Do not publish internal URLs on social media.',
@@ -162,7 +162,7 @@ export const GUIDE_SECTIONS = [
     audience: 'Admin / HR',
     body: [
       'HR → Employees is the staff master: code, CNIC, role, salary, photo, validity dates (used on public ID verify).',
-      'Grant ERP login from Settings → Users by linking employee ID. Designers module shows workload from assigned orders.',
+      'HR → ERP access has two steps. A new employee with an email gets the agreement letter by email and signs it online. After that they receive their access by email and choose their own password. An admin chooses what they can open, before or after signing. People in the Designing department are offered as designers on a new order.',
       'Do not store government ID scans in notes fields. Photo should be a small compressed image.',
     ],
   },
@@ -185,7 +185,7 @@ export const GUIDE_SECTIONS = [
       'Invoice: prefix, tax %, terms, template, QR / stamp / signature toggles.',
       'Theme: primary / secondary / accent used across the ERP chrome.',
       'Modules: order prefix, customer codes, credit limit, CRM stages, product categories, payment methods, HR attendance.',
-      'Users: create accounts, assign module permissions, password policy.',
+      'Users: admin logins, and older logins that are not connected to an employee. Employees get their access in HR → ERP access.',
       'Notifications: WhatsApp / email templates and daily reminder hour. Invoice WhatsApp and customer ledger WhatsApp open the official app with a filled message — staff must tap Send. Allow popups if the chat does not open.',
       'System: currency (PKR), date format. Guide Book (this document) plus house rules you type below are stored with settings.',
     ],

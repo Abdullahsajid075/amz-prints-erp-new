@@ -24,6 +24,9 @@ const plain = (value) => String(value || '').trim();
 const nameKey = (value) => plain(value).toLowerCase().replace(/\s+/g, ' ');
 const isLabRow = (row) => String(row?.id || '').startsWith(PREFIX);
 
+/** On an order only the people of the Designing department are offered as its designer. */
+const isDesigner = (employee) => /^design/.test(nameKey(employee?.department));
+
 /** Everyone who can be given work: each active login, and employees without one. */
 function peopleOf(users, employees) {
   const active = users.filter(isActiveUser);
@@ -43,13 +46,14 @@ function peopleOf(users, employees) {
       name,
       role: plain(employee?.designation || employee?.role || user.role),
       login: true,
+      designer: isDesigner(employee),
       keys: [...new Set([user.id, employee?.id].filter(Boolean).map(String))],
       names: [...new Set([name, employee?.name].map(nameKey).filter(Boolean))],
     };
   });
   const known = new Set(staff.flatMap((person) => person.keys));
   const others = working.filter((e) => !known.has(String(e.id)) && plain(e.name)).map((e) => ({
-    id: String(e.id), name: plain(e.name), role: plain(e.designation || e.role), login: false, keys: [String(e.id)], names: [nameKey(e.name)],
+    id: String(e.id), name: plain(e.name), role: plain(e.designation || e.role), login: false, designer: isDesigner(e), keys: [String(e.id)], names: [nameKey(e.name)],
   }));
   return [...staff, ...others];
 }
@@ -57,7 +61,7 @@ function peopleOf(users, employees) {
 const loadPeople = () => cachedRead('lab:people', async () => {
   const [users, employees] = await Promise.all([
     readAll('users'),
-    readAll('employees', 'id,name,role,designation,status'),
+    readAll('employees', 'id,name,role,designation,department,status'),
   ]);
   return peopleOf(users, employees);
 }, 15000);
@@ -70,7 +74,7 @@ function selfOf(people, user) {
     || { id: String(user.id), name: userLabel(user), role: plain(user.role), login: true, keys: [String(user.id)], names: [nameKey(userLabel(user))] };
 }
 
-const publicPerson = ({ id, name, role, login }) => ({ id, name, role, login });
+const publicPerson = ({ id, name, role, login, designer }) => ({ id, name, role, login, designer: !!designer });
 
 const isLabOrder = (order) => !!order && nameKey(order.doc_type || 'Order') !== 'quotation'
   && !isPosOrder(order) && !isDeliveredStatus(order.status) && !isCancelledStatus(order.status);
@@ -285,11 +289,11 @@ async function assignOrders(body, user) {
   return { orders: saved };
 }
 
-/** Staff who book an order keep it. An admin's order waits for an admin unless they chose someone. */
+/** Staff who book an order keep it. An admin's order waits for an admin unless they chose a designer. */
 async function assignNewOrder(order, user, chosenIds = []) {
   const people = await loadPeople();
   const chosen = isAdminRole(user)
-    ? asArray(chosenIds).map((key) => personFor(people, plain(key))).filter(Boolean)
+    ? asArray(chosenIds).map((key) => personFor(people, plain(key))).filter((person) => person?.designer)
     : [selfOf(people, user)];
   return chosen.length ? (await giveOrder(order, [...new Set(chosen)], user)).names : null;
 }
@@ -324,6 +328,7 @@ module.exports = {
   assignOrders,
   forgetOrder,
   isLabRow,
+  isDesigner,
   labCounts,
   listLab,
   listTasks,

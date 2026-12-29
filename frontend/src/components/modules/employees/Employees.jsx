@@ -76,6 +76,8 @@ const DESIGNATIONS = [
   'Other',
 ];
 const DEPARTMENTS = ['General', 'Sales', 'Design', 'Production', 'Accounts', 'HR', 'Warehouse', 'Management', 'Executive'];
+/** Saved as "Design"; the order form offers the people of this department as designers. */
+const departmentName = (department) => (department === 'Design' ? 'Designing' : department);
 
 const normalizeEmployee = (e) => ({
   id: e.id,
@@ -100,6 +102,13 @@ const normalizeEmployee = (e) => ({
   notes: e.notes || '',
   photo: e.photo || e.image || '',
 });
+
+/** Says whether the agreement letter went to a new employee. */
+function tellLetter({ agreement, email }) {
+  if (!agreement) return;
+  if (agreement.emailSent) toast.success(`The agreement letter was emailed to ${email}`);
+  else toast.error(`The agreement letter did not go: ${agreement.emailError} Send it again in HR, ERP access.`);
+}
 
 const Employees = () => {
   const { primary, company } = useBrand();
@@ -156,7 +165,7 @@ const Employees = () => {
   const stats = useMemo(() => ({
     total: employees.length,
     active: employees.filter((e) => String(e.status || 'Active').toLowerCase() === 'active').length,
-    designers: employees.filter((e) => /designer/i.test(e.role || '') || /designer/i.test(e.designation || '')).length,
+    designers: employees.filter((e) => /^\s*design/i.test(e.department || '') && String(e.status || 'Active').toLowerCase() !== 'inactive').length,
   }), [employees]);
 
   const openCreate = () => {
@@ -226,11 +235,13 @@ const Employees = () => {
         validUntil: form.validUntil || '',
       };
       if (editing) {
-        await employeesAPI.update(editing.id, payload);
+        const { data } = await employeesAPI.update(editing.id, payload);
         toast.success('Employee updated');
+        tellLetter(data);
       } else {
-        await employeesAPI.create(payload);
+        const { data } = await employeesAPI.create(payload);
         toast.success('Employee added');
+        tellLetter(data);
       }
       clearGasCache();
       setDialogOpen(false);
@@ -261,7 +272,7 @@ const Employees = () => {
         <div>
           <h1 className="text-2xl font-bold" style={{ color: '#1F2937' }}>HR · Employees</h1>
           <p className="text-sm text-gray-600 mt-0.5">
-            Staff directory · ID card / badge / experience letter · Designers appear in order assignment
+            Staff directory · ID card / badge / experience letter · The Designing department appears as designers on orders
           </p>
         </div>
         <Button onClick={openCreate} className="text-white h-9" style={{ backgroundColor: accent }} data-testid="add-employee-button">
@@ -327,7 +338,7 @@ const Employees = () => {
       ) : sorted.length === 0 ? (
         <Card>
           <CardContent className="py-10 text-center text-gray-500 text-sm">
-            No employees yet. Add staff here — set role <strong>Designer</strong> for order assignment.
+            No employees yet. Add staff here. People in the <strong>Designing</strong> department can be chosen as designer on an order.
           </CardContent>
         </Card>
       ) : (
@@ -372,7 +383,7 @@ const Employees = () => {
                   </div>
                   <p className="text-[11px] text-gray-500 line-clamp-1">
                     {emp.designation || emp.role || 'Staff'}
-                    {emp.department ? ` · ${emp.department}` : ''}
+                    {emp.department ? ` · ${departmentName(emp.department)}` : ''}
                   </p>
                   {emp.validUntil && (
                     <p className="text-[10px] text-amber-700">Valid till {emp.validUntil}</p>
@@ -468,7 +479,12 @@ const Employees = () => {
                 <select
                   className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
                   value={form.role}
-                  onChange={(e) => setForm({ ...form, role: e.target.value })}
+                  onChange={(e) => setForm({
+                    ...form,
+                    role: e.target.value,
+                    // A designer belongs in the Designing department, or orders do not offer them.
+                    ...(e.target.value === 'Designer' && form.department === 'General' ? { department: 'Design' } : {}),
+                  })}
                 >
                   {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
@@ -503,7 +519,8 @@ const Employees = () => {
                   value={form.department}
                   onChange={(e) => setForm({ ...form, department: e.target.value })}
                 >
-                  {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+                  {form.department && !DEPARTMENTS.includes(form.department) && <option value={form.department}>{form.department}</option>}
+                  {DEPARTMENTS.map((d) => <option key={d} value={d}>{departmentName(d)}</option>)}
                 </select>
               </div>
               <div>
@@ -535,6 +552,7 @@ const Employees = () => {
               <div>
                 <Label>Email</Label>
                 <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                <p className="mt-1 text-xs text-gray-600">The agreement letter and the ERP access go to this email.</p>
               </div>
               <div>
                 <Label>City</Label>

@@ -328,3 +328,38 @@ ${autoPrint ? printOnLoadScript(700) : ''}
 
   return openPrintWindow(html, { width: 900, height: 1000 });
 }
+
+/** The signed agreement letter, exactly as it was signed, on the company's letterhead. */
+export function printAgreement(letter, company = {}, { autoPrint = true } = {}) {
+  const c = companyBits(company);
+  const signedAt = new Date(letter.signedAt).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short' });
+  const lines = String(letter.text || '').split(/\n+/).filter((line) => line.trim())
+    .map((line) => (/^\d+\.\s[^.]{1,60}$/.test(line.trim()) ? `<h2>${esc(line)}</h2>` : `<p>${esc(line)}</p>`)).join('');
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/>
+<title>Agreement letter — ${esc(letter.name)}</title>
+<style>
+  @page { size: A4; margin: 16mm; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: #1a1a1a; }
+  .page { max-width: 178mm; margin: 0 auto; padding: 6mm; }
+  header { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-bottom: 2.5px solid #c84208; padding-bottom: 10px; }
+  .meta { text-align: right; font-size: 11px; line-height: 1.5; }
+  h1 { font-size: 20px; margin: 16px 0 10px; }
+  h2 { font-size: 13.5px; margin: 12px 0 3px; break-after: avoid; }
+  p { font-size: 12.5px; line-height: 1.55; margin: 0 0 7px; }
+  .sign { margin-top: 18px; break-inside: avoid; }
+  .sign img { height: 70px; max-width: 260px; object-fit: contain; display: block; }
+  .sign div { border-top: 1px solid #333; display: inline-block; min-width: 220px; padding-top: 5px; font-size: 12px; line-height: 1.5; }
+</style></head><body><div class="page">
+  <header>
+    <div>${c.logo ? `<img src="${esc(c.logo)}" alt="" style="max-height:60px;max-width:170px;object-fit:contain" />` : `<strong style="font-size:20px;color:#c84208">${esc(c.name)}</strong>`}</div>
+    <div class="meta">${[c.name, c.address, c.phone, c.email].filter(Boolean).map(esc).join('<br/>')}</div>
+  </header>
+  <h1>Agreement letter</h1>
+  ${lines}
+  <div class="sign">
+    <img src="${esc(letter.signature)}" alt="Signature" />
+    <div><strong>${esc(letter.signedName)}</strong><br/>Signed online on ${esc(signedAt)}<br/>${esc(letter.email)}</div>
+  </div>
+</div>${autoPrint ? printOnLoadScript(500) : ''}</body></html>`;
+  return openPrintWindow(html, { width: 900, height: 1000 });
+}
