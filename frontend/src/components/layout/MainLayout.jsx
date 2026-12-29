@@ -2,7 +2,6 @@ import React, { Component, useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
-import AppSurvey from './AppSurvey';
 import AgentDock from '@/components/modules/assistant/AgentDock';
 import PhoneTopBar from './phone/PhoneTopBar';
 import PhoneTabBar from './phone/PhoneTabBar';
@@ -12,7 +11,6 @@ import { useNewVersion } from '@/hooks/useNewVersion';
 import ModuleGuard from '@/components/ModuleGuard';
 import { isPosRoute } from '@/utils/posWindow';
 import { useAuth } from '@/context/AuthContext';
-import { moduleForPath } from '@/utils/permissions';
 
 class PageErrorBoundary extends Component {
   constructor(props) {
@@ -61,12 +59,11 @@ const MainLayout = () => {
   const [posSidebar, setPosSidebar] = useState(false);
   const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches);
   const location = useLocation();
-  const { user, canAccessModule } = useAuth();
+  const { canAccessModule } = useAuth();
 
   const isPos = isPosRoute(location.pathname);
   const phone = useIsPhone();
   const newVersion = useNewVersion();
-  const [tourSignal, setTourSignal] = useState(0);
   const tabs = useMemo(() => phoneTabs(canAccessModule), [canAccessModule]);
   const isTab = ['/overview', ...tabs.map((tab) => tab.path)].includes(location.pathname);
   // Forms have their own save bar, and the till has its own header and cart bar.
@@ -99,7 +96,6 @@ const MainLayout = () => {
   }, [mobileMenu]);
 
   const sidebarOpen = desktop ? (isPos ? posSidebar : !desktopCollapsed) : mobileMenu;
-  const originModule = useMemo(() => moduleForPath(location.pathname), [location.pathname]);
 
   return (
     <div className="erp-shell min-h-screen" data-docked={desktop && sidebarOpen} data-pos={isPos || undefined}>
@@ -131,17 +127,8 @@ const MainLayout = () => {
         )}
       </main>
 
-      {/* Keep the guided tour out of the till's cart controls. */}
-      {!isPos && (
-        <AppSurvey
-          user={user}
-          canAccessModule={canAccessModule}
-          originModule={originModule}
-          startSignal={tourSignal}
-        />
-      )}
       {!isPos && !(phone && isPhoneFormPath(location.pathname)) && canAccessModule('assistant') && <AgentDock />}
-      {showTabs && <PhoneTabBar tabs={tabs} reload={newVersion} onTour={() => setTourSignal((n) => n + 1)} />}
+      {showTabs && <PhoneTabBar tabs={tabs} reload={newVersion} />}
     </div>
   );
 };
