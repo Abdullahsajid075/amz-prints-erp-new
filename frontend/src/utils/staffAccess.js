@@ -14,11 +14,11 @@ const hasEmail = (employee) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(plain(employee.
 const hasLeft = (employee) => /inactive|resign|terminat|left/i.test(plain(employee.status));
 
 /** Sorts logins into those of employees, those of admins, and old ones that belong to no usable employee. */
-export function accessLists(users, employees) {
+export function accessLists(users, employees, agreements = {}) {
   const rows = users.map((login) => ({ login, state: accessState(login), isAdmin: hasFullAccess(login) }));
   const byEmployee = new Map(rows.filter((row) => plain(row.login.employeeId)).map((row) => [plain(row.login.employeeId), row]));
   const staff = employees
-    .map((employee) => ({ employee, hasEmail: hasEmail(employee), ...(byEmployee.get(plain(employee.id)) || { login: null, state: null, isAdmin: false }) }))
+    .map((employee) => ({ employee, agreement: agreements[employee.id] || {}, hasEmail: hasEmail(employee), ...(byEmployee.get(plain(employee.id)) || { login: null, state: null, isAdmin: false }) }))
     .filter((row) => row.login || !hasLeft(row.employee))
     .sort((a, b) => plain(a.employee.name).localeCompare(plain(b.employee.name)));
   const shown = new Set(staff.filter((row) => row.login).map((row) => row.login.id));

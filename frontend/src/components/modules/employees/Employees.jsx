@@ -103,6 +103,13 @@ const normalizeEmployee = (e) => ({
   photo: e.photo || e.image || '',
 });
 
+/** Says whether the agreement letter went to a new employee. */
+function tellLetter({ agreement, email }) {
+  if (!agreement) return;
+  if (agreement.emailSent) toast.success(`The agreement letter was emailed to ${email}`);
+  else toast.error(`The agreement letter did not go: ${agreement.emailError} Send it again in HR, ERP access.`);
+}
+
 const Employees = () => {
   const { primary, company } = useBrand();
   const accent = primary || '#c84208';
@@ -228,11 +235,13 @@ const Employees = () => {
         validUntil: form.validUntil || '',
       };
       if (editing) {
-        await employeesAPI.update(editing.id, payload);
+        const { data } = await employeesAPI.update(editing.id, payload);
         toast.success('Employee updated');
+        tellLetter(data);
       } else {
-        await employeesAPI.create(payload);
+        const { data } = await employeesAPI.create(payload);
         toast.success('Employee added');
+        tellLetter(data);
       }
       clearGasCache();
       setDialogOpen(false);
@@ -543,7 +552,7 @@ const Employees = () => {
               <div>
                 <Label>Email</Label>
                 <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-                <p className="mt-1 text-xs text-gray-600">Needed for ERP access.</p>
+                <p className="mt-1 text-xs text-gray-600">The agreement letter and the ERP access go to this email.</p>
               </div>
               <div>
                 <Label>City</Label>

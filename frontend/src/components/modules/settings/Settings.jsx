@@ -24,7 +24,7 @@ import InvoiceTemplatePicker from '@/components/modules/invoices/InvoiceTemplate
 import GuideBook from '@/components/modules/settings/GuideBook';
 import ReceivablesDialog from '@/components/shared/ReceivablesDialog';
 import InventoryModeCard from '@/components/modules/inventory/InventoryModeCard';
-import StaffAccess from '@/components/modules/settings/StaffAccess';
+import LoginAccounts from '@/components/modules/settings/LoginAccounts';
 import BackupCard from '@/components/modules/settings/BackupCard';
 import OrderEmailCard from '@/components/modules/settings/OrderEmailCard';
 
@@ -572,7 +572,7 @@ const Settings = () => {
 
         <TabsContent value="users">
           <div className="space-y-4">
-            <StaffAccess roles={settings.users.roles || []} />
+            <LoginAccounts roles={settings.users.roles || []} />
 
             <Card><CardHeader><CardTitle className="flex items-center gap-2"><Shield className="h-5 w-5" />Roles</CardTitle></CardHeader>
               <CardContent className="space-y-4">

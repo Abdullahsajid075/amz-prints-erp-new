@@ -12,6 +12,8 @@ import CancelOrderDialog from '@/components/shared/CancelOrderDialog';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import Login from '@/components/modules/auth/Login';
 import AcceptAccess from '@/components/modules/auth/AcceptAccess';
+import PublicAgreement from '@/components/modules/employees/PublicAgreement';
+import EmployeeAccess from '@/components/modules/employees/EmployeeAccess';
 import MainLayout from '@/components/layout/MainLayout';
 import Overview from '@/components/modules/dashboard/Overview';
 import OrdersList from '@/components/modules/orders/OrdersList';
@@ -94,6 +96,7 @@ function AppRoutes() {
         {/* Public — no Auth / no Vercel login */}
         <Route path="/login" element={<Login />} />
         <Route path="/invite" element={<AcceptAccess />} />
+        <Route path="/agreement" element={<PublicAgreement />} />
         <Route
           path="/invoice/:shareToken"
           element={(
@@ -209,6 +212,7 @@ function AppRoutes() {
           <Route path="designers" element={<Navigate to="/hr/employees" replace />} />
           <Route path="hr" element={<Navigate to="/hr/employees" replace />} />
           <Route path="hr/employees" element={<Employees />} />
+          <Route path="hr/access" element={<EmployeeAccess />} />
           <Route path="employees" element={<Navigate to="/hr/employees" replace />} />
           <Route path="lab" element={<Navigate to="/lab/jobs" replace />} />
           <Route path="lab/jobs" element={<PrintingJobs />} />

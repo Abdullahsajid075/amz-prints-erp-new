@@ -162,7 +162,7 @@ export const GUIDE_SECTIONS = [
     audience: 'Admin / HR',
     body: [
       'HR → Employees is the staff master: code, CNIC, role, salary, photo, validity dates (used on public ID verify).',
-      'Give ERP access from Settings → Users. Only an active employee with an email in HR can get it: they receive a request by email and choose their own password. People in the Designing department are offered as designers on a new order.',
+      'HR → ERP access has two steps. A new employee with an email gets the agreement letter by email and signs it online. After that they receive their access by email and choose their own password. An admin chooses what they can open, before or after signing. People in the Designing department are offered as designers on a new order.',
       'Do not store government ID scans in notes fields. Photo should be a small compressed image.',
     ],
   },
@@ -185,7 +185,7 @@ export const GUIDE_SECTIONS = [
       'Invoice: prefix, tax %, terms, template, QR / stamp / signature toggles.',
       'Theme: primary / secondary / accent used across the ERP chrome.',
       'Modules: order prefix, customer codes, credit limit, CRM stages, product categories, payment methods, HR attendance.',
-      'Users: give employees access by email, change or turn off what they can open, email a new password link, and manage admin logins.',
+      'Users: admin logins, and older logins that are not connected to an employee. Employees get their access in HR → ERP access.',
       'Notifications: WhatsApp / email templates and daily reminder hour. Invoice WhatsApp and customer ledger WhatsApp open the official app with a filled message — staff must tap Send. Allow popups if the chat does not open.',
       'System: currency (PKR), date format. Guide Book (this document) plus house rules you type below are stored with settings.',
     ],

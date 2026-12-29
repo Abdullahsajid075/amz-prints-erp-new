@@ -6,8 +6,12 @@ const { supabase } = require('../db');
 const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache, isActiveUser } = require('../lib/auth');
 const { checkStaffPassword } = require('../lib/staffPassword');
 const {
-  createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, readLink, acceptLink,
+  requestAfterSigning, createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, readLink, acceptLink,
 } = require('../lib/staffAccess');
+const {
+  agreementStates, isSigned, letterText, readAgreement, saveLetterText, sendAgreement, sendAgreementTo, signAgreement, signedCopy, tellOffice,
+} = require('../lib/staffAgreement');
+const { isEmail, hasLeft } = require('../lib/staffMail');
 const { readAll, newestFirst } = require('../lib/readAll');
 const { loadOrderSync } = require('../lib/orderSync');
 const { id, today, nowTime, dateKey, num, truthy, send, sendError } = require('../lib/util');
@@ -500,12 +504,21 @@ async function getDashboardRawData() {
  */
 async function getSettingsObject() {
   return cachedRead('settings:all', async () => {
-    const { data, error } = await supabase.from('settings').select('key,value');
+    const { data, error } = await supabase.from('settings').select('key,value')
+      // Agreement letters hold signatures; only HR reads them, one at a time.
+      .not('key', 'like', 'agreement%');
     if (error) throw error;
     const obj = {};
     (data || []).forEach((r) => { obj[r.key] = r.value; });
     return obj;
   }, 300000);
+}
+
+/** The company details on letters and emails to employees. */
+async function companyDetails() {
+  const settings = await getSettingsObject();
+  const company = settings.company || {};
+  return { ...company, name: String(company.name || '').trim() || 'Amazon Printing Services', logo: settings.companyLogo || company.logo || '' };
 }
 
 /** Emails the customer about the new stage, when Settings asks for it. */
@@ -2156,6 +2169,19 @@ async function dispatch(req, res) {
     if (path.startsWith('/public/')) {
       // The link an employee gets by email. The token comes in the body, so it stays out of logs.
       if (method === 'POST' && path === '/public/staff-link') return send(res, await readLink(body.token));
+      if (method === 'POST' && path === '/public/agreement') {
+        const company = await companyDetails();
+        const { name, address, phone, email, website, logo } = company;
+        return send(res, { ...(await readAgreement(body.token, company)), company: { name, address, phone, email, website, logo } });
+      }
+      if (method === 'POST' && path === '/public/agreement/sign') {
+        const company = await companyDetails();
+        const { employee, copy } = await signAgreement(body.token, body, company);
+        // Signed and saved. What follows can be done again by an admin, so it never fails the signing.
+        const request = await requestAfterSigning(employee, company).catch((err) => { console.error('access after signing', err.message); return false; });
+        if (!request) await tellOffice(employee, company);
+        return send(res, { signed: true, ...copy, accessEmailSent: !!request?.emailSent });
+      }
       if (method === 'POST' && path === '/public/staff-link/accept') return send(res, await acceptLink(body.token, body.password));
       if (method === 'GET' && (path === '/public/catalog.js' || path === '/catalog.js')) {
         if (typeof res.setHeader === 'function') {
@@ -2851,7 +2877,7 @@ async function dispatch(req, res) {
         const staff = sanitizeUser(user);
         const mayChange = (key) => isAdminRole(user) || key === 'posCartLayout'
           || (SETTINGS_BY_MODULE[key] || []).some((module) => canUse(staff, module));
-        const sent = Object.entries(body).filter(([key]) => !OWN_SCREEN_KEYS.includes(key));
+        const sent = Object.entries(body).filter(([key]) => !OWN_SCREEN_KEYS.includes(key) && !key.startsWith('agreement'));
         const rest = Object.fromEntries(sent.filter(([key]) => mayChange(key)));
         if (sent.length && !Object.keys(rest).length) return sendError(res, 'Only an administrator can change these settings.', 403);
         const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, ...settings } = await saveSettingsObject(rest);
@@ -3069,15 +3095,14 @@ async function dispatch(req, res) {
     if (path === '/users' || path.startsWith('/users/')) {
       if (!isAdminRole(user)) return sendError(res, 'Only an administrator can manage staff logins.', 403);
       const answer = ({ user: login, ...email }) => send(res, { ...mapUser(login), ...email });
-      const companyName = async () => String((await getSettingsObject()).company?.name || '').trim() || 'Amazon Printing Services';
       if (path === '/users' && method === 'GET') {
         return send(res, (await readAll('users')).map(mapUser));
       }
-      if (path === '/users' && method === 'POST') return answer(await createLogin(body, await companyName()));
+      if (path === '/users' && method === 'POST') return answer(await createLogin(body, await companyDetails()));
       const [, , rawId, action] = path.split('/');
       const uid = decodeURIComponent(rawId || '');
-      if (action === 'link' && method === 'POST') return answer(await sendLinkAgain(uid, await companyName()));
-      if (method === 'PUT') return answer(await changeLogin(uid, body, user, await companyName()));
+      if (action === 'link' && method === 'POST') return answer(await sendLinkAgain(uid, await companyDetails()));
+      if (method === 'PUT') return answer(await changeLogin(uid, body, user, await companyDetails()));
       if (method === 'DELETE') {
         if (uid === String(user.id)) return sendError(res, 'You cannot delete your own login.', 409);
         const { error } = await supabase.from('users').delete().eq('id', uid);
@@ -3415,6 +3440,24 @@ async function dispatch(req, res) {
       return null;
     }
 
+    if (path === '/agreements' || path.startsWith('/agreements/')) {
+      if (!canUse(sanitizeUser(user), 'hr')) return sendError(res, 'You do not have access to HR.', 403);
+      if (path === '/agreements' && method === 'GET') return send(res, await agreementStates());
+      if (path === '/agreements/letter') {
+        if (method === 'GET') return send(res, await letterText());
+        if (!isAdminRole(user)) return sendError(res, 'Only an admin can change the agreement letter.', 403);
+        if (method === 'PUT') return send(res, await saveLetterText(body.text));
+      }
+      const [, , rawId, action] = path.split('/');
+      const employeeId = decodeURIComponent(rawId || '');
+      if (action === 'send' && method === 'POST') return send(res, await sendAgreementTo(employeeId, await companyDetails()));
+      if (!action && method === 'GET') {
+        const copy = await signedCopy(employeeId);
+        return copy ? send(res, copy) : sendError(res, 'This employee has not signed yet.', 404);
+      }
+      return sendError(res, 'Not found', 404);
+    }
+
     if (path === '/employees' || path.startsWith('/employees/')) {
       if (!canUse(sanitizeUser(user), 'hr')) {
         if (method !== 'GET') return sendError(res, 'You do not have access to HR.', 403);
@@ -3430,7 +3473,7 @@ async function dispatch(req, res) {
         const updateLogin = await checkEmployeeChange(empId, method, body);
         if (updateLogin) await updateLogin();
       }
-      const done = await handleCollection('employees', '/employees', mapEmployee, (b, rid) => {
+      const employeeRow = (b, rid) => {
         const packed = withCustomerPhoto({ notes: b.notes || '' }, b.photo != null ? b.photo : (b.image || ''));
         return {
           id: rid || b.id || id('emp'),
@@ -3456,7 +3499,32 @@ async function dispatch(req, res) {
           photo: packed.photo || '',
           image: packed.image || '',
         };
-      });
+      };
+      // A new employee, or one whose email is new, gets the agreement letter at once.
+      if ((path === '/employees' && method === 'POST') || (empId && method === 'PUT')) {
+        const row = employeeRow(body, empId);
+        let before = null;
+        if (empId) {
+          const found = await supabase.from('employees').select('id,email').eq('id', empId).maybeSingle();
+          if (found.error) throw found.error;
+          if (!found.data) return sendError(res, 'Not found', 404);
+          before = found.data;
+          const { id: _id, ...changes } = row;
+          await dbWrite('employees', changes, { mode: 'update', id: empId });
+        } else await dbWrite('employees', row, { mode: 'insert' });
+        const { data: saved, error } = await supabase.from('employees').select('*').eq('id', row.id).maybeSingle();
+        if (error) throw error;
+        const sameEmail = String(before?.email || '').trim().toLowerCase() === String(saved.email || '').trim().toLowerCase();
+        let agreement = null;
+        if (isEmail(saved.email) && !sameEmail && !hasLeft(saved)) {
+          const { data: logins, error: loginError } = await supabase.from('users').select('id,status').eq('employee_id', saved.id);
+          if (loginError) throw loginError;
+          // Whoever signs in already is not asked again because of a new address.
+          if (!(logins || []).some(isActiveUser) && !await isSigned(saved.id)) agreement = await sendAgreement(saved, await companyDetails());
+        }
+        return send(res, { ...mapEmployee(saved), agreement });
+      }
+      const done = await handleCollection('employees', '/employees', mapEmployee, employeeRow);
       if (done !== null) return done;
     }
 

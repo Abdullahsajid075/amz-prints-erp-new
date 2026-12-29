@@ -19,6 +19,17 @@ export const authAPI = {
   acceptStaffLink: (token, password) => gasRequest('POST', '/public/staff-link/accept', { data: { token, password } }),
 };
 
+/** The agreement letter employees sign before their access starts. */
+export const agreementsAPI = {
+  getAll: () => gasRequest('GET', '/agreements', withToken()),
+  signed: (employeeId) => gasRequest('GET', `/agreements/${employeeId}`, withToken()),
+  send: (employeeId) => gasRequest('POST', `/agreements/${employeeId}/send`, withToken()),
+  letter: () => gasRequest('GET', '/agreements/letter', withToken()),
+  saveLetter: (text) => gasRequest('PUT', '/agreements/letter', withToken({ data: { text } })),
+  open: (token) => gasRequest('POST', '/public/agreement', { data: { token } }),
+  sign: (data) => gasRequest('POST', '/public/agreement/sign', { data }),
+};
+
 export const assistantAPI = {
   status: () => gasRequest('GET', '/assistant/status', withToken()),
   chat: (data) => gasRequest('POST', '/assistant/chat', withToken({ data })),

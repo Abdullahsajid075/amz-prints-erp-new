@@ -3,6 +3,9 @@
  * employee in HR and uses the email saved there: the employee gets a request by email,
  * chooses a password on that page, and has the modules the admin ticked.
  *
+ * The employee signs the agreement letter first (staffAgreement.js). An admin may choose the
+ * access before that: the request then goes out by itself as soon as the letter is signed.
+ *
  * A login whose request is not answered yet has the status "Invited" and no password.
  */
 const { supabase } = require('../db');
@@ -11,22 +14,21 @@ const { hashStaffPassword } = require('./staffPassword');
 const { issueToken, readToken, sealCode } = require('./signedToken');
 const { isAdminRole, asArray } = require('./helpers');
 const { sendMail, mailConfigured, mailErrorText } = require('./mailer');
+const { ERP_URL, isEmail, hasLeft, letterEmail } = require('./staffMail');
+const { agreementState, isSigned, sendAgreement } = require('./staffAgreement');
 const { clearCache } = require('./memoCache');
 const { id } = require('./util');
 
 const INVITED = 'Invited';
 const LINK_DAYS = 7;
 const MIN_PASSWORD = 6;
-const ERP_URL = String(process.env.ERP_URL || 'https://erp.amzprints.com').replace(/\/+$/, '');
 
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
 const plain = (value) => String(value ?? '').trim();
 const key = (value) => plain(value).toLowerCase();
-const isEmail = (value) => /^[^\s@<>,;:"()]+@[^\s@<>,;:"()]+\.[^\s@<>,;:"()]+$/.test(plain(value));
 const isInvited = (user) => key(user.status) === key(INVITED);
 /** Can sign in now, or can as soon as they answer the request. */
 const isOn = (user) => isActiveUser(user) || isInvited(user);
-const hasLeft = (employee) => /inactive|resign|terminat|left/i.test(plain(employee.status));
 
 async function findOne(table, rowId) {
   if (!plain(rowId)) return null;
@@ -76,32 +78,19 @@ const linkFor = (user) => `${ERP_URL}/invite#${issueToken('staff-link', {
   id: String(user.id), state: linkState(user), exp: Date.now() + LINK_DAYS * 24 * 60 * 60 * 1000,
 })}`;
 
-const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-
 function composeLinkEmail(user, companyName) {
   const invited = isInvited(user);
-  const link = linkFor(user);
-  const title = invited ? 'You have been given access to the ERP' : 'Choose a new ERP password';
-  const button = invited ? 'Accept and choose a password' : 'Choose a new password';
-  const message = invited
-    ? `${companyName} has given you access to its ERP. Open the link below, choose a password, and your access is ready.`
-    : 'An admin sent you this link so that you can choose a new password for the ERP.';
-  const after = `You sign in with this email address: ${user.email}. The link works once and for ${LINK_DAYS} days. If you did not expect this email, you can ignore it.`;
-  return {
-    subject: `${title} | ${companyName}`.replace(/\s+/g, ' '),
-    text: [`Dear ${user.name},`, '', message, '', `${button}: ${link}`, '', after, '', companyName].join('\n'),
-    html: `<!doctype html><html><body style="margin:0;background:#f6f3f0;font-family:Arial,Helvetica,sans-serif;color:#24211e">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f3f0;padding:24px 12px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden">
-<tr><td style="background:#c84208;color:#ffffff;padding:18px 24px;font-size:18px;font-weight:bold">${escapeHtml(companyName)}</td></tr>
-<tr><td style="padding:24px">
-<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3">${escapeHtml(title)}</h1>
-<p style="margin:0 0 12px;font-size:15px;line-height:1.6">Dear ${escapeHtml(user.name)},</p>
-<p style="margin:0 0 24px;font-size:15px;line-height:1.6">${escapeHtml(message)}</p>
-<p style="margin:0 0 24px"><a href="${escapeHtml(link)}" style="display:inline-block;background:#c84208;color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;padding:12px 22px;border-radius:8px">${escapeHtml(button)}</a></p>
-<p style="margin:0;font-size:13px;line-height:1.6;color:#6b635c">${escapeHtml(after)}</p>
-</td></tr></table></td></tr></table></body></html>`,
-  };
+  return letterEmail({
+    name: user.name,
+    companyName,
+    title: invited ? 'You have been given access to the ERP' : 'Choose a new ERP password',
+    message: invited
+      ? `${companyName} has given you access to its ERP. Open the link below, choose a password, and your access is ready.`
+      : 'An admin sent you this link so that you can choose a new password for the ERP.',
+    button: invited ? 'Accept and choose a password' : 'Choose a new password',
+    link: linkFor(user),
+    after: `You sign in with this email address: ${user.email}. The link works once and for ${LINK_DAYS} days. If you did not expect this email, you can ignore it.`,
+  });
 }
 
 const needMail = () => {
@@ -109,9 +98,9 @@ const needMail = () => {
 };
 
 /** The login is saved already, so a failed email is reported and can be sent again. */
-async function sendLink(user, companyName) {
+async function sendLink(user, company) {
   try {
-    await sendMail({ to: user.email, fromName: companyName, ...composeLinkEmail(user, companyName) });
+    await sendMail({ to: user.email, fromName: company.name, ...composeLinkEmail(user, company.name) });
     return { emailSent: true };
   } catch (error) {
     console.error('staff access email', error.code || '', error.message);
@@ -119,9 +108,26 @@ async function sendLink(user, companyName) {
   }
 }
 
+/** The next email this person needs: the agreement letter until it is signed, then the request. */
+async function sendNextStep(user, employee, company) {
+  if (!isInvited(user) || await isSigned(employee.id)) return sendLink(user, company);
+  // Adding the employee sent the letter already, so it does not go twice.
+  const { sentAt, email } = await agreementState(employee.id);
+  if (sentAt && key(email) === key(employee.email)) return { waitsForAgreement: true };
+  return { ...(await sendAgreement(employee, company)), waitsForAgreement: true };
+}
+
+/** Called when the letter is signed. False when no admin has prepared the access yet. */
+async function requestAfterSigning(employee, company) {
+  const { data, error } = await supabase.from('users').select('*').eq('employee_id', String(employee.id));
+  if (error) throw error;
+  const user = (data || []).find((row) => !isAdminRole(row) && isInvited(row));
+  return user ? sendLink(user, company) : false;
+}
+
 /* ---------- what an admin does ---------- */
 
-async function createLogin(body, companyName) {
+async function createLogin(body, company) {
   const role = plain(body.role) || 'Sales';
   if (isAdminRole({ role })) {
     const username = plain(body.username || body.email);
@@ -143,10 +149,10 @@ async function createLogin(body, companyName) {
     status: INVITED, permissions: asArray(body.permissions), email, employee_id: String(employee.id),
   };
   await save(supabase.from('users').insert(row));
-  return { user: row, ...(await sendLink(row, companyName)) };
+  return { user: row, ...(await sendNextStep(row, employee, company)) };
 }
 
-async function changeLogin(uid, body, admin, companyName) {
+async function changeLogin(uid, body, admin, company) {
   const before = await findOne('users', uid);
   if (!before) fail('User not found', 404);
   const updates = {
@@ -159,7 +165,7 @@ async function changeLogin(uid, body, admin, companyName) {
     fail('You cannot remove your own administrator access.', 409);
   }
   const password = plain(body.password);
-  let invite = false;
+  let invited = null;
 
   if (isAdminRole(next)) {
     if (!isAdminRole(before) && isInvited(before)) fail('This person has not answered the request yet.', 409);
@@ -178,18 +184,18 @@ async function changeLogin(uid, body, admin, companyName) {
       const employee = await employeeForLogin(next.employee_id, uid);
       updates.email = plain(employee.email);
       if (!before.password) updates.username = updates.email;
-      if (!before.password && !isInvited(before)) { needMail(); invite = true; }
+      if (!before.password && !isInvited(before)) { needMail(); invited = employee; }
     }
     if (isOn(next)) updates.status = before.password ? 'Active' : INVITED;
     else if (updates.status !== undefined) updates.status = 'Inactive';
   }
   if (Object.keys(updates).length) await save(supabase.from('users').update(updates).eq('id', uid));
   const user = { ...before, ...updates };
-  return { user, ...(invite ? await sendLink(user, companyName) : {}) };
+  return { user, ...(invited ? await sendNextStep(user, invited, company) : {}) };
 }
 
 /** The request once more, or a link for a new password when they already have one. */
-async function sendLinkAgain(uid, companyName) {
+async function sendLinkAgain(uid, company) {
   const user = await findOne('users', uid);
   if (!user) fail('User not found', 404);
   if (isAdminRole(user)) fail('Change the password of an admin login here instead.', 409);
@@ -202,7 +208,7 @@ async function sendLinkAgain(uid, companyName) {
     await save(supabase.from('users').update(updates).eq('id', uid));
     Object.assign(user, updates);
   }
-  return { user, ...(await sendLink(user, companyName)) };
+  return { user, ...(await sendNextStep(user, employee, company)) };
 }
 
 /* ---------- what HR does ---------- */
@@ -214,13 +220,13 @@ async function checkEmployeeChange(employeeId, method, body) {
   const login = (data || []).find(isOn);
   if (!login) return null;
   if (method === 'DELETE' || hasLeft(body)) {
-    fail(`This employee still has the login "${login.username}". Turn that login off first in Settings, Users.`, 409);
+    fail(`This employee still has the login "${login.username}". Turn that login off first in HR, ERP access.`, 409);
   }
   if (isAdminRole(login)) return null;
   const email = plain(body.email);
   const employee = await findOne('employees', employeeId);
   if (!isEmail(email)) {
-    if (isEmail(employee?.email)) fail(`${employee.name} signs in with this email. Turn the login off in Settings, Users before you remove it.`, 409);
+    if (isEmail(employee?.email)) fail(`${employee.name} signs in with this email. Turn the login off in HR, ERP access before you remove it.`, 409);
     return null;
   }
   if (key(email) === key(login.email)) return null;
@@ -240,6 +246,7 @@ async function openLink(token) {
     || !employee || hasLeft(employee) || key(employee.email) !== key(user.email)) {
     fail('This link does not work any more. Ask your admin to send a new one.', 410);
   }
+  if (isInvited(user) && !await isSigned(employee.id)) fail('Please sign your agreement letter first. The link is in the other email.', 409);
   return user;
 }
 
@@ -262,4 +269,4 @@ async function acceptLink(token, typed) {
   return { success: true, token: makeToken(now), user: sanitizeUser(now) };
 }
 
-module.exports = { createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, readLink, acceptLink };
+module.exports = { requestAfterSigning, createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, readLink, acceptLink };

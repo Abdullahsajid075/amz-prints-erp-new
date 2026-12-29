@@ -31,6 +31,7 @@ function from(name) {
       filters.push((row) => row[key] != null && !String(row[key]).startsWith(start));
       return query;
     },
+    like(key, value) { filters.push((row) => String(row[key] ?? '').startsWith(value.replace(/%$/, ''))); return query; },
     order: () => query,
     limit(count) { window = [0, count - 1]; return query; },
     range(first, last) { window = [first, last]; return query; },
@@ -42,7 +43,7 @@ function from(name) {
     const rows = tables[name] || (tables[name] = []);
     if (action === 'insert') {
       if (failInsert === name) return { data: null, error: { message: 'simulated failure' } };
-      if (rows.some((row) => row.id === values.id)) return { data: null, error: { code: '23505', message: 'duplicate key' } };
+      if (rows.some((row) => (name === 'settings' ? row.key === values.key : row.id === values.id))) return { data: null, error: { code: '23505', message: 'duplicate key' } };
       rows.push({ created_at: new Date().toISOString(), ...structuredClone(values) });
       return { data: [values], error: null };
     }
@@ -162,6 +163,14 @@ const emailOrder = (extra = {}) => newOrder(1000, 0, { status: 'Order Received',
 const setStage = (order, status) => ok('PATCH', `/orders/${order.id}/status`, { status });
 const settle = () => new Promise((resolve) => { setTimeout(resolve, 120); });
 const subjects = () => emails.splice(0).map((mail) => mail.subject.split(' - ')[0]);
+
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+const tokenIn = (mail) => mail.text.match(/#(\S+)/)[1];
+const letter = (token) => call('POST', '/public/agreement', { token }, '');
+const sign = async (token, extra = {}) => call('POST', '/public/agreement/sign', {
+  token, mark: (await letter(token)).mark, accepted: true, signedName: 'Asad Raza', signature: PNG, ...extra,
+}, '');
+const signedAlready = (employeeId) => tables.settings.push({ key: `agreement:${employeeId}`, value: { signedAt: '2026-01-01' } });
 
 function jobShop() {
   tables.products = [{ id: 'paper', name: 'Photo paper 200g', stock: 3, rate: 1200, product_type: 'Product', track_inventory: true, variations: [] }];
@@ -486,6 +495,7 @@ const tests = {
       { id: 'e2', name: 'Bilal', role: 'Sales', email: '', status: 'Active' },
       { id: 'e3', name: 'Left', role: 'Sales', email: 'left@example.com', status: 'Inactive' },
     ];
+    signedAlready('e1');
     const give = (employeeId, extra = {}) => ['POST', '/users', { employeeId, role: 'Sales', permissions: ['orders'], ...extra }];
     const login = (username, password) => call('POST', '/auth/login', { username, password }, '');
     const linkOf = (mail) => mail.text.match(/\/invite#(\S+)/)[1];
@@ -548,6 +558,7 @@ const tests = {
     mailOn();
     failEmail = Object.assign(new Error('refused'), { code: 'EENVELOPE' });
     tables.employees = [{ id: 'e1', name: 'Asad', email: 'asad@example.com', status: 'Active' }];
+    signedAlready('e1');
     const made = await ok('POST', '/users', { employeeId: 'e1', role: 'Sales' });
     assert.deepEqual([made.emailSent, made.emailError], [false, 'This email address was refused.']);
     failEmail = null;
@@ -558,6 +569,65 @@ const tests = {
     assert.equal((await call('POST', '/public/staff-link/accept', { token, password: 'my-own-1' }, ''))._status, 410);
     const on = await ok('PUT', `/users/${made.id}`, { status: 'Active' });
     assert.deepEqual([on.status, on.emailSent, emails.length], ['Invited', true, 2]);
+  },
+  async 'a new employee signs the agreement first, then gets the access request'() {
+    mailOn();
+    tables.employees = [];
+    const asad = { name: 'Asad Raza', designation: 'Designer', department: 'Design', cnic: '35202', email: 'asad@example.com', status: 'Active' };
+    const added = await ok('POST', '/employees', asad);
+    assert.equal(added.agreement.emailSent, true);
+    assert.match(emails[0].subject, /sign your agreement/);
+    const token = tokenIn(emails[0]);
+    const shown = await letter(token);
+    assert.equal(shown.signed, false);
+    assert.match(shown.text, /Asad Raza, CNIC 35202[^]*Designer in the Designing department/);
+    assert.equal((await letter(`${token}x`))._status, 410);
+
+    // An admin may choose the access already, but it does not start before the letter is signed.
+    const made = await ok('POST', '/users', { employeeId: added.id, role: 'Designer', permissions: ['orders'] });
+    assert.deepEqual([made.status, made.waitsForAgreement, made.emailSent], ['Invited', true, undefined]);
+
+    assert.equal((await sign(token, { signature: '' }))._status, 400);
+    assert.equal((await sign(token, { accepted: false }))._status, 400);
+    assert.equal((await sign(token, { mark: 'older text' }))._status, 409);
+    const signed = await sign(token);
+    assert.deepEqual([signed.signed, signed.accessEmailSent, emails.length], [true, true, 2]);
+    assert.match(emails[1].subject, /given access/);
+    assert.equal((await sign(token))._status, 409);
+    const entered = await call('POST', '/public/staff-link/accept', { token: tokenIn(emails[1]), password: 'my-own-1' }, '');
+    assert.equal(entered.user.id, made.id);
+
+    // The signed copy stays as it was, also when the text changes, and only HR sees it.
+    await ok('PUT', '/agreements/letter', { text: 'New text for {name}' });
+    const copy = await ok('GET', `/agreements/${added.id}`);
+    assert.deepEqual([copy.text, copy.signature], [shown.text, PNG]);
+    await refused(403, 'GET', `/agreements/${added.id}`, {}, 'sales');
+    await refused(403, 'GET', '/agreements', {}, 'sales');
+    assert.doesNotMatch(JSON.stringify([await ok('GET', '/settings'), await ok('GET', '/agreements')]), /iVBOR/);
+    await call('PUT', '/settings', { [`agreement-copy:${added.id}`]: {} });
+    assert.equal((await ok('GET', `/agreements/${added.id}`)).signature, PNG);
+    await refused(409, 'POST', `/agreements/${added.id}/send`);
+
+    // Saving the employee again sends nothing.
+    await ok('PUT', `/employees/${added.id}`, { ...asad, phone: '0300' });
+    assert.equal(emails.length, 2);
+  },
+  async 'access can wait for the admin after the letter is signed'() {
+    mailOn();
+    tables.employees = [];
+    const added = await ok('POST', '/employees', { name: 'Asad Raza', email: '', status: 'Active' });
+    assert.deepEqual([added.agreement, emails.length], [null, 0]);
+    await ok('PUT', `/employees/${added.id}`, { name: 'Asad Raza', email: 'asad@example.com', status: 'Active' });
+    const old = tokenIn(emails[0]);
+    await ok('PUT', `/employees/${added.id}`, { name: 'Asad Raza', email: 'new@example.com', status: 'Active' });
+    assert.deepEqual([emails.length, (await letter(old))._status], [2, 410]);
+    assert.equal((await sign(tokenIn(emails[1]))).accessEmailSent, false);
+    assert.deepEqual([emails[2].to.address, /has signed/.test(emails[2].subject)], ['shop@example.com', true]);
+    const made = await ok('POST', '/users', { employeeId: added.id, role: 'Sales' });
+    assert.deepEqual([made.emailSent, made.waitsForAgreement], [true, undefined]);
+    assert.match(emails[3].subject, /given access/);
+    failEmail = new Error('down');
+    assert.equal((await ok('POST', '/employees', { name: 'Bilal', email: 'b@example.com' })).agreement.emailSent, false);
   },
   async 'an old login without an employee keeps working but gets nothing new'() {
     mailOn();

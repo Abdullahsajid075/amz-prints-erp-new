@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -6,20 +6,28 @@ import {
 } from '@/components/ui/dialog';
 import { FormSection } from '@/components/ui/form-section';
 import { Label } from '@/components/ui/label';
-import { usersAPI } from '@/services/api';
-import { getAssignableModules, normalizePermissions } from '@/utils/permissions';
+import { settingsAPI, usersAPI } from '@/services/api';
+import { getAssignableModules, hasFullAccess, normalizePermissions } from '@/utils/permissions';
 
 const MODULES = getAssignableModules();
+const STANDARD_ROLES = ['Manager', 'Sales', 'Designer', 'Production', 'Accounts', 'Cashier'];
 const SELECT = 'h-10 w-full rounded-md border border-input bg-background px-3 text-sm';
 
 /** What an employee may open. A new one gets the request by email; an old login gets its employee here. */
-export default function AccessDialog({ employee, login, choices, roles, onClose, onSaved }) {
+export default function AccessDialog({ employee, login, signed = true, choices = [], onClose, onSaved }) {
   const sameName = choices.filter((row) => row.name.trim().toLowerCase() === String(login?.name || '').trim().toLowerCase());
   const [employeeId, setEmployeeId] = useState(employee?.id || (sameName.length === 1 ? sameName[0].id : ''));
-  const startRole = login?.role || (roles.includes(employee?.role) ? employee.role : '');
-  const [role, setRole] = useState(startRole);
+  const [roles, setRoles] = useState(STANDARD_ROLES);
+  const [role, setRole] = useState(login?.role || (STANDARD_ROLES.includes(employee?.role) ? employee.role : ''));
   const [modules, setModules] = useState(() => normalizePermissions(login?.permissions));
   const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    // The roles an admin added in Settings. The standard ones stay when they cannot be read.
+    settingsAPI.get().then(({ data }) => {
+      const saved = (data.users?.roles || []).filter((name) => !hasFullAccess({ role: name }));
+      if (saved.length) setRoles(saved);
+    }).catch(() => {});
+  }, []);
   const person = employee || choices.find((row) => row.id === employeeId);
   const isNew = !login;
 
@@ -53,7 +61,9 @@ export default function AccessDialog({ employee, login, choices, roles, onClose,
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
             {isNew
-              ? `A request goes to ${person.email}. The access starts when they accept it and choose a password.`
+              ? signed
+                ? `A request goes to ${person.email}. The access starts when they accept it and choose a password.`
+                : `The agreement letter goes to ${person.email} first. The access request follows by itself once it is signed.`
               : employee ? `Signs in with ${login.username}. Changes work the next time they open or reload the ERP.` : 'The password stays the same. After this they can also sign in with their email.'}
           </DialogDescription>
         </DialogHeader>
@@ -98,7 +108,7 @@ export default function AccessDialog({ employee, login, choices, roles, onClose,
           <DialogFooter>
             <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
             <Button type="submit" disabled={saving} data-testid="access-save">
-              {saving ? 'Saving…' : isNew ? 'Send request by email' : 'Save'}
+              {saving ? 'Saving…' : isNew ? signed ? 'Send request by email' : 'Save and send the letter' : 'Save'}
             </Button>
           </DialogFooter>
         </form>
