@@ -27,7 +27,7 @@ function Tab({ item, current, reload, badge }) {
 }
 
 /** Bottom tabs of the phone layout. `reload` loads the page fresh, to move to a new release. */
-export default function PhoneTabBar({ tabs, reload, onTour }) {
+export default function PhoneTabBar({ tabs, reload }) {
   const { pathname } = useLocation();
   const { orders } = useLiveOrderData();
   const lab = useLabCounts();
@@ -53,7 +53,7 @@ export default function PhoneTabBar({ tabs, reload, onTour }) {
         </button>
       </nav>
       <PhoneCreate open={sheet === 'create'} onClose={close} />
-      <PhoneMenu open={sheet === 'menu'} onClose={close} reload={reload} onTour={onTour} />
+      <PhoneMenu open={sheet === 'menu'} onClose={close} reload={reload} />
     </>
   );
 }

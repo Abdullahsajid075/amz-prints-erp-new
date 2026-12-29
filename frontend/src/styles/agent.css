@@ -45,8 +45,6 @@
   background: #15803d;
 }
 .erp-agent-news[data-busy] { background: #ff6d00; animation: erp-agent-pulse 1.2s ease-in-out infinite; }
-/* The guided tour's button makes room. */
-.erp-shell:has(> .erp-agent-button) .erp-survey-launch { right: 11.25rem; bottom: 1.85rem; }
 
 .erp-agent-window {
   position: fixed;
