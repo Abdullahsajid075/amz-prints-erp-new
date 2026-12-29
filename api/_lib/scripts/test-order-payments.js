@@ -87,6 +87,11 @@ const { clearCache } = require('../lib/memoCache');
 const { billDate } = require('../lib/spending');
 
 const { makeToken } = require('../lib/auth');
+// Most tests use staff without an HR record. The rule that stops those has its own test.
+const staffGate = require('../lib/staffGate');
+const { stoppedLogins } = staffGate;
+let onlyEmployees = false;
+staffGate.stoppedLogins = async (users) => (onlyEmployees ? stoppedLogins(users) : new Set());
 const { issueToken } = require('../lib/signedToken');
 
 const tokenFor = (id) => makeToken({ id });
@@ -111,6 +116,7 @@ async function refused(status, ...args) {
 }
 
 function reset() {
+  onlyEmployees = false;
   failInsert = null;
   failEmail = null;
   emails = [];
@@ -629,18 +635,25 @@ const tests = {
     failEmail = new Error('down');
     assert.equal((await ok('POST', '/employees', { name: 'Bilal', email: 'b@example.com' })).agreement.emailSent, false);
   },
-  async 'an old login without an employee keeps working but gets nothing new'() {
+  async 'an old login without an employee is stopped until it is connected'() {
     mailOn();
+    onlyEmployees = true;
     tables.employees = [{ id: 'e1', name: 'Sales', email: 's@example.com', status: 'Active' }];
     row('users', 'sales').password = 'old-pass';
     const login = (username) => call('POST', '/auth/login', { username, password: 'old-pass' }, '');
-    assert.equal((await login('sales')).user.id, 'sales');
+    assert.match((await login('sales')).message, /stopped/);
+    await refused(401, 'GET', '/auth/me', {}, 'sales');
+    assert.equal((await ok('GET', '/auth/me')).id, 'boss');
     await refused(400, 'PUT', '/users/sales', { permissions: ['orders', 'payments', 'pos'] });
     await ok('PUT', '/users/sales', { permissions: ['orders'] });
     const linked = await ok('PUT', '/users/sales', { employeeId: 'e1', permissions: ['orders', 'pos'] });
     assert.deepEqual([linked.email, linked.status, emails.length], ['s@example.com', 'Active', 0]);
     assert.equal((await login('sales')).user.id, 'sales');
     assert.equal((await login('s@example.com')).user.id, 'sales');
+    assert.equal((await ok('GET', '/auth/me', {}, 'sales')).id, 'sales');
+    row('employees', 'e1').email = '';
+    assert.match((await login('sales')).message, /stopped/);
+    row('employees', 'e1').email = 's@example.com';
     await ok('PUT', '/users/sales', { status: 'Inactive' });
     assert.equal((await login('sales'))._status, 401);
     await refused(409, 'PUT', '/users/boss', { status: 'Inactive' });

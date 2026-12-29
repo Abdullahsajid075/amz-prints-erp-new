@@ -82,7 +82,7 @@ export default function EmployeeAccess() {
                 )}
               >
                 {ofAdmin && <StateBadge tone="gray">Admin</StateBadge>}
-                {!hasEmail && !login && <Button asChild size="sm" variant="outline"><Link to="/hr/employees">Add the email</Link></Button>}
+                {!hasEmail && !ofAdmin && <Button asChild size="sm" variant="outline"><Link to="/hr/employees">Add the email</Link></Button>}
                 {!ofAdmin && (hasEmail || login) && (
                   <>
                     <AgreementBadge agreement={agreement} />

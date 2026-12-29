@@ -14,6 +14,6 @@ const { staff, unlinked, admins } = accessLists([
 assert.deepEqual(staff.map((row) => [row.employee.id, row.login?.id, row.state, row.hasEmail]), [
   ['e1', 'u2', ACCESS.WAITING, true], ['e2', undefined, null, false],
 ]);
-assert.deepEqual(unlinked.map((row) => [row.login.id, row.state]), [['u3', ACCESS.ON], ['u4', ACCESS.OFF]]);
+assert.deepEqual(unlinked.map((row) => [row.login.id, row.state]), [['u3', ACCESS.STOPPED], ['u4', ACCESS.OFF]]);
 assert.deepEqual(admins.map((row) => row.login.id), ['u1']);
 console.log('staffAccess ok');

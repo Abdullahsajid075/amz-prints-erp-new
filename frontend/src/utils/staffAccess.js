@@ -1,9 +1,10 @@
 import { hasFullAccess } from './permissions.js';
 
-export const ACCESS = { ON: 'on', WAITING: 'waiting', OFF: 'off' };
+export const ACCESS = { ON: 'on', WAITING: 'waiting', OFF: 'off', STOPPED: 'stopped' };
 
 const plain = (value) => String(value ?? '').trim();
 
+/** STOPPED: turned on, but the server lets staff in only with an active employee and an email. */
 export function accessState(login) {
   const status = plain(login.status || 'Active').toLowerCase();
   if (status === 'invited') return ACCESS.WAITING;
@@ -20,11 +21,13 @@ export function accessLists(users, employees, agreements = {}) {
   const staff = employees
     .map((employee) => ({ employee, agreement: agreements[employee.id] || {}, hasEmail: hasEmail(employee), ...(byEmployee.get(plain(employee.id)) || { login: null, state: null, isAdmin: false }) }))
     .filter((row) => row.login || !hasLeft(row.employee))
+    .map((row) => (row.state === ACCESS.ON && !row.isAdmin && (!row.hasEmail || hasLeft(row.employee)) ? { ...row, state: ACCESS.STOPPED } : row))
     .sort((a, b) => plain(a.employee.name).localeCompare(plain(b.employee.name)));
   const shown = new Set(staff.filter((row) => row.login).map((row) => row.login.id));
   return {
     staff,
-    unlinked: rows.filter((row) => !row.isAdmin && !shown.has(row.login.id)),
+    unlinked: rows.filter((row) => !row.isAdmin && !shown.has(row.login.id))
+      .map((row) => (row.state === ACCESS.ON ? { ...row, state: ACCESS.STOPPED } : row)),
     admins: rows.filter((row) => row.isAdmin),
   };
 }

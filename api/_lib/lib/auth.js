@@ -1,6 +1,7 @@
 const { supabase } = require('../db');
 const { cachedRead, clearCache } = require('./memoCache');
 const { issueToken, readToken } = require('./signedToken');
+const staffGate = require('./staffGate');
 const { checkStaffPassword, hashStaffPassword, isHashed } = require('./staffPassword');
 
 function normalizePermissions(raw) {
@@ -46,10 +47,13 @@ function makeToken(user) {
 }
 
 async function loadSessionUsers() {
-  const { data, error } = await supabase.from('users')
-    .select('id,username,email,name,role,status,permissions');
+  const columns = 'id,username,email,name,role,status,permissions';
+  let { data, error } = await supabase.from('users').select(`${columns},employee_id`);
+  // A database without this column must still let the admins in.
+  if (error?.code === '42703') ({ data, error } = await supabase.from('users').select(columns));
   if (error) throw error;
-  return data || [];
+  const stopped = await staffGate.stoppedLogins(data || []);
+  return (data || []).filter((user) => !stopped.has(String(user.id)));
 }
 
 function clearSessionUserCache() {
@@ -127,6 +131,9 @@ async function handleLogin(body = {}) {
       user = candidate;
       break;
     }
+  }
+  if (user && (await staffGate.stoppedLogins([user])).has(String(user.id))) {
+    return { error: 'This login is stopped. Ask your admin to connect it to your employee record in HR, with your email.' };
   }
   if (user && !isHashed(user.password)) {
     // Login still works if this write fails; the next login tries again.

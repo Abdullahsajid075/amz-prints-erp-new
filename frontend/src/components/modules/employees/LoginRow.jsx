@@ -11,7 +11,7 @@ const TONES = {
 
 export const StateBadge = ({ tone, children }) => <Badge variant="outline" className={`shrink-0 ${TONES[tone]}`}>{children}</Badge>;
 
-const ACCESS_BADGES = { [ACCESS.ON]: ['green', 'Access on'], [ACCESS.WAITING]: ['amber', 'Request sent'], [ACCESS.OFF]: ['gray', 'Access off'] };
+const ACCESS_BADGES = { [ACCESS.ON]: ['green', 'Access on'], [ACCESS.WAITING]: ['amber', 'Request sent'], [ACCESS.OFF]: ['gray', 'Access off'], [ACCESS.STOPPED]: ['amber', 'Stopped'] };
 
 export function AccessBadge({ state }) {
   const [tone, label] = ACCESS_BADGES[state];

@@ -39,7 +39,7 @@ export default function LoginAccounts({ roles }) {
         <Card className="border-amber-300" data-testid="unlinked-logins">
           <CardHeader><CardTitle className="flex items-center gap-2"><UserX className="h-5 w-5" />Logins without an employee ({unlinked.length})</CardTitle></CardHeader>
           <CardContent className="space-y-3">
-            <p className="text-sm text-gray-600">These older logins are not connected to an employee in HR. Those marked on still work. Connect each one to its employee, or turn it off.</p>
+            <p className="text-sm text-gray-600">These older logins are stopped, because they are not connected to an employee in HR. Connect one to its employee, who needs an email in HR, and it works again with the same password.</p>
             <ul className={LIST}>
               {unlinked.map(({ login, state }) => (
                 <LoginRow key={login.id} name={login.name || login.username} line={<><p>Username: {login.username}</p><p>{login.role}: {modulesText(login)}</p></>}>
