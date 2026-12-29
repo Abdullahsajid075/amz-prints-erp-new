@@ -658,6 +658,71 @@ const tests = {
     assert.equal((await login('sales'))._status, 401);
     await refused(409, 'PUT', '/users/boss', { status: 'Inactive' });
   },
+  async 'an admin deactivates and activates an employee, and their login follows'() {
+    mailOn();
+    onlyEmployees = true;
+    tables.employees = [{ id: 'e1', name: 'Sales', email: 's@example.com', phone: '0300', status: 'Active' }, { id: 'e2', name: 'New', email: 'n@example.com', status: 'Active' }];
+    Object.assign(row('users', 'sales'), { password: 'old-pass', employee_id: 'e1', email: 's@example.com', permissions: ['orders', 'hr'] });
+    const login = () => call('POST', '/auth/login', { username: 'sales', password: 'old-pass' }, '');
+    const active = (value, who) => ['PUT', '/employees/e1/active', { active: value }, who];
+
+    await refused(403, ...active(false, 'sales'));
+    await refused(403, 'PUT', '/employees/e1', { name: 'Sales', email: 's@example.com', status: 'Inactive' }, 'sales');
+    assert.equal((await ok(...active(false))).status, 'Inactive');
+    assert.deepEqual([row('employees', 'e1').phone, row('users', 'sales').status || 'Active'], ['0300', 'Active']);
+    assert.match((await login()).message, /stopped/);
+    await refused(401, 'GET', '/auth/me', {}, 'sales');
+    await ok(...active(true));
+    assert.deepEqual((await login()).user.permissions, ['orders', 'hr']);
+
+    // A user the admin turned off stays off when the employee is activated.
+    await ok('PUT', '/users/sales', { status: 'Inactive' });
+    await ok(...active(false));
+    await ok(...active(true));
+    assert.equal((await login())._status, 401);
+
+    // A request nobody accepted never becomes an active user, also not when an admin turns it on.
+    const made = await ok('POST', '/users', { employeeId: 'e2', role: 'Sales', permissions: ['orders'] });
+    await ok('PUT', `/users/${made.id}`, { status: 'Inactive' });
+    assert.equal((await ok('PUT', `/users/${made.id}`, { status: 'Active' })).status, 'Invited');
+
+    row('users', 'boss').employee_id = 'e2';
+    tables.users = tables.users.filter((user) => user.id !== made.id);
+    await refused(409, 'PUT', '/employees/e2/active', { active: false });
+  },
+  async 'staff who forgot the password get a link by email, and nobody learns who has a login'() {
+    const forgot = (email) => call('POST', '/public/forgot-password', { email }, '');
+    const sent = () => new Promise((resolve) => { setTimeout(resolve, 20); });
+    tables.employees = [
+      { id: 'e1', name: 'Sales', email: 's@example.com', status: 'Active' },
+      { id: 'e2', name: 'Gone', email: 'gone@example.com', status: 'Inactive' },
+      { id: 'e3', name: 'New', email: 'n@example.com', status: 'Active' },
+    ];
+    Object.assign(row('users', 'sales'), { password: 'old-pass', employee_id: 'e1', email: 'before@example.com' });
+    row('users', 'boss').email = 'boss@example.com';
+    tables.users.push({ id: 'gone', username: 'gone', email: 'gone@example.com', role: 'Sales', status: 'Active', password: 'x', employee_id: 'e2' });
+    tables.users.push({ id: 'new', username: 'n@example.com', email: 'n@example.com', role: 'Sales', status: 'Invited', password: '', employee_id: 'e3' });
+    assert.equal((await forgot('s@example.com'))._status, 409);
+    mailOn();
+    assert.equal((await forgot(' '))._status, 400);
+
+    const same = { _status: 200, success: true };
+    for (const email of ['nobody@example.com', 'boss@example.com', 'gone@example.com', 'n@example.com']) assert.deepEqual(await forgot(email), same);
+    await sent();
+    assert.equal(emails.length, 0);
+
+    assert.deepEqual(await forgot('S@Example.com'), same);
+    await sent();
+    assert.deepEqual(await forgot('s@example.com'), same);
+    await sent();
+    assert.deepEqual(emails.map((mail) => mail.to.address), ['s@example.com']);
+    assert.match(emails[0].text, /60 minutes/);
+    const token = emails[0].text.match(/\/invite#(\S+)/)[1];
+    await ok('POST', '/public/staff-link/accept', { token, password: 'new-pass' });
+    assert.equal((await call('POST', '/public/staff-link/accept', { token, password: 'again-1' }, ''))._status, 410);
+    assert.equal((await call('POST', '/auth/login', { username: 'sales', password: 'old-pass' }, ''))._status, 401);
+    assert.equal((await call('POST', '/auth/login', { username: 'sales', password: 'new-pass' }, '')).user.id, 'sales');
+  },
   async 'a new order offers only the Designing department'() {
     tables.employees = [
       { id: 'e1', name: 'Asad', role: 'Staff', department: 'Design', status: 'Active' },
@@ -1969,7 +2034,6 @@ const tests = {
     tables.employees = [{ id: 'e1', name: 'Asad', role: 'Designer', status: 'Active' }];
     tables.users.push({ id: 'u2', username: 'asad', role: 'Designer', status: 'Active', employee_id: 'e1' });
     assert.match((await refused(409, 'DELETE', '/employees/e1')).message, /asad/);
-    await refused(409, 'PUT', '/employees/e1', { name: 'Asad', status: 'Inactive' });
     await ok('PUT', '/employees/e1', { name: 'Asad', status: 'On Leave' });
     row('users', 'u2').status = 'Inactive';
     await ok('DELETE', '/employees/e1');

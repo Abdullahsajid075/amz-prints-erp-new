@@ -48,7 +48,7 @@ export default function LoginAccounts({ roles }) {
                   <CardMenu
                     name={login.name || login.username}
                     groups={[
-                      { items: [state !== ACCESS.OFF && { label: 'Turn access off', icon: PowerOff, onSelect: () => turn(login, false) }] },
+                      { items: [state !== ACCESS.OFF && { label: 'Deactivate user', icon: PowerOff, onSelect: () => turn(login, false) }] },
                       { items: [{ label: 'Delete login', icon: Trash2, danger: true, onSelect: () => remove(login) }] },
                     ]}
                   />

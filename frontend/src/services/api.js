@@ -16,6 +16,7 @@ export const authAPI = {
   logout: () => gasRequest('POST', '/auth/logout', withToken()),
   getCurrentUser: () => gasRequest('GET', '/auth/me', withToken()),
   readStaffLink: (token) => gasRequest('POST', '/public/staff-link', { data: { token } }),
+  forgotPassword: (email) => gasRequest('POST', '/public/forgot-password', { data: { email } }),
   acceptStaffLink: (token, password) => gasRequest('POST', '/public/staff-link/accept', { data: { token, password } }),
 };
 
@@ -103,6 +104,7 @@ export const employeesAPI = {
   getById: (id) => gasRequest('GET', `/employees/${id}`, withToken()),
   create: (data) => gasRequest('POST', '/employees', withToken({ data })),
   update: (id, data) => gasRequest('PUT', `/employees/${id}`, withToken({ data })),
+  setActive: (id, active) => gasRequest('PUT', `/employees/${id}/active`, withToken({ data: { active } })),
   delete: (id) => gasRequest('DELETE', `/employees/${id}`, withToken()),
 };
 

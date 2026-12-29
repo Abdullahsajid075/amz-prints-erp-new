@@ -12,6 +12,7 @@ import CancelOrderDialog from '@/components/shared/CancelOrderDialog';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import Login from '@/components/modules/auth/Login';
 import AcceptAccess from '@/components/modules/auth/AcceptAccess';
+import ForgotPassword from '@/components/modules/auth/ForgotPassword';
 import PublicAgreement from '@/components/modules/employees/PublicAgreement';
 import EmployeeAccess from '@/components/modules/employees/EmployeeAccess';
 import MainLayout from '@/components/layout/MainLayout';
@@ -96,6 +97,7 @@ function AppRoutes() {
         {/* Public — no Auth / no Vercel login */}
         <Route path="/login" element={<Login />} />
         <Route path="/invite" element={<AcceptAccess />} />
+        <Route path="/forgot" element={<ForgotPassword />} />
         <Route path="/agreement" element={<PublicAgreement />} />
         <Route
           path="/invoice/:shareToken"

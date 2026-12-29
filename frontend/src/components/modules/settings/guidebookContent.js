@@ -162,7 +162,7 @@ export const GUIDE_SECTIONS = [
     audience: 'Admin / HR',
     body: [
       'HR → Employees is the staff master: code, CNIC, role, salary, photo, validity dates (used on public ID verify).',
-      'HR → ERP access has two steps. A new employee with an email gets the agreement letter by email and signs it online. After that they receive their access by email and choose their own password. An admin chooses what they can open, before or after signing. People in the Designing department are offered as designers on a new order.',
+      'HR → ERP access has two steps. A new employee with an email gets the agreement letter by email and signs it online. After that they receive their access by email and choose their own password. A user stays inactive until they accept that email. An admin chooses what they can open, before or after signing, and can deactivate or activate the user or the employee at any time; an inactive employee cannot sign in. Whoever forgets the password uses Forgot password on the sign-in page. People in the Designing department are offered as designers on a new order.',
       'Do not store government ID scans in notes fields. Photo should be a small compressed image.',
     ],
   },
