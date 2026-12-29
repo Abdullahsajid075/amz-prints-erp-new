@@ -17,6 +17,8 @@ import {
   printEmployeeBadge,
   printExperienceLetter,
 } from '@/utils/employeeDocuments';
+import { useAuth } from '@/context/AuthContext';
+import { hasLeft } from '@/utils/staffAccess';
 import { useBrand } from '@/context/BrandContext';
 import { formatCurrency } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
@@ -24,7 +26,7 @@ import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import {
   Plus, Search, Edit, Trash2, UsersRound, Phone, Briefcase, Building2, ImagePlus,
-  IdCard, BadgeCheck, FileText, Download,
+  UserCheck, UserX, IdCard, BadgeCheck, FileText, Download,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -111,6 +113,7 @@ function tellLetter({ agreement, email }) {
 }
 
 const Employees = () => {
+  const { hasFullAccess: isAdmin } = useAuth();
   const { primary, company } = useBrand();
   const accent = primary || '#c84208';
   const [employees, setEmployees] = useState([]);
@@ -254,6 +257,16 @@ const Employees = () => {
     }
   };
 
+  const setActive = async (emp, active) => {
+    try {
+      await employeesAPI.setActive(emp.id, active);
+      toast.success(active ? `${emp.name} is active again.` : `${emp.name} is inactive. If they have an ERP login, it is stopped.`);
+      load();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'This did not work');
+    }
+  };
+
   const handleDelete = async (id) => {
     if (!window.confirm('Delete this employee?')) return;
     try {
@@ -375,6 +388,9 @@ const Employees = () => {
                           items: [
                             { label: 'Edit employee', icon: Edit, onSelect: () => openEdit(emp) },
                             { label: 'Print documents', icon: IdCard, hint: 'Card, badge, letter', onSelect: () => openDocs(emp) },
+                            isAdmin && (hasLeft(emp)
+                              ? { label: 'Activate employee', icon: UserCheck, onSelect: () => setActive(emp, true) }
+                              : { label: 'Deactivate employee', hint: 'Login too', icon: UserX, onSelect: () => setActive(emp, false) }),
                           ],
                         },
                         { items: [{ label: 'Delete employee', icon: Trash2, danger: true, onSelect: () => handleDelete(emp.id) }] },

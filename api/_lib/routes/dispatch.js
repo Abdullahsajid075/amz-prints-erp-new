@@ -6,7 +6,7 @@ const { supabase } = require('../db');
 const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache, isActiveUser } = require('../lib/auth');
 const { checkStaffPassword } = require('../lib/staffPassword');
 const {
-  requestAfterSigning, createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, readLink, acceptLink,
+  requestAfterSigning, createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, readLink, acceptLink, setEmployeeActive, forgotPassword,
 } = require('../lib/staffAccess');
 const {
   agreementStates, isSigned, letterText, readAgreement, saveLetterText, sendAgreement, sendAgreementTo, signAgreement, signedCopy, tellOffice,
@@ -2183,6 +2183,7 @@ async function dispatch(req, res) {
         return send(res, { signed: true, ...copy, accessEmailSent: !!request?.emailSent });
       }
       if (method === 'POST' && path === '/public/staff-link/accept') return send(res, await acceptLink(body.token, body.password));
+      if (method === 'POST' && path === '/public/forgot-password') return send(res, forgotPassword(body.email, await companyDetails()));
       if (method === 'GET' && (path === '/public/catalog.js' || path === '/catalog.js')) {
         if (typeof res.setHeader === 'function') {
           res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -3469,8 +3470,11 @@ async function dispatch(req, res) {
         return one ? send(res, one) : sendError(res, 'Not found', 404);
       }
       const empId = decodeURIComponent(path.split('/')[2] || '');
+      if (method === 'PUT' && path.split('/')[3] === 'active') {
+        return send(res, mapEmployee(await setEmployeeActive(empId, body.active === true, user)));
+      }
       if (empId && ['PUT', 'DELETE'].includes(method)) {
-        const updateLogin = await checkEmployeeChange(empId, method, body);
+        const updateLogin = await checkEmployeeChange(empId, method, body, user);
         if (updateLogin) await updateLogin();
       }
       const employeeRow = (b, rid) => {
@@ -3511,6 +3515,9 @@ async function dispatch(req, res) {
           before = found.data;
           const { id: _id, ...changes } = row;
           await dbWrite('employees', changes, { mode: 'update', id: empId });
+          // Their status decides whether their login works.
+          clearSessionUserCache();
+          clearCache('lab:people');
         } else await dbWrite('employees', row, { mode: 'insert' });
         const { data: saved, error } = await supabase.from('employees').select('*').eq('id', row.id).maybeSingle();
         if (error) throw error;

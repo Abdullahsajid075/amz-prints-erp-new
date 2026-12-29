@@ -133,7 +133,7 @@ async function handleLogin(body = {}) {
     }
   }
   if (user && (await staffGate.stoppedLogins([user])).has(String(user.id))) {
-    return { error: 'This login is stopped. Ask your admin to connect it to your employee record in HR, with your email.' };
+    return { error: 'This login is stopped. Ask your admin: you need to be an active employee in HR, with your email and this login connected.' };
   }
   if (user && !isHashed(user.password)) {
     // Login still works if this write fails; the next login tries again.

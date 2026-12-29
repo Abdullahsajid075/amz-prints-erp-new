@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Edit, FileSignature, FileText, KeyRound, MailCheck, Power, PowerOff, RefreshCw, Send, Trash2 } from 'lucide-react';
+import { Edit, FileSignature, FileText, KeyRound, MailCheck, Power, PowerOff, RefreshCw, Send, Trash2, UserCheck, UserX } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import CardMenu from '@/components/shared/CardMenu';
@@ -13,7 +13,7 @@ import { useStaffLogins } from '@/hooks/useStaffLogins';
 import { agreementsAPI, usersAPI } from '@/services/api';
 import { printAgreement } from '@/utils/employeeDocuments';
 import { modulesText } from '@/utils/permissions';
-import { ACCESS } from '@/utils/staffAccess';
+import { ACCESS, hasLeft } from '@/utils/staffAccess';
 
 const day = (value) => new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -27,7 +27,7 @@ function AgreementBadge({ agreement }) {
 export default function EmployeeAccess() {
   const { hasFullAccess: isAdmin } = useAuth();
   const { company } = useBrand();
-  const { staff, loading, problem, busy, load, tell, run, turn, remove } = useStaffLogins(isAdmin);
+  const { staff, loading, problem, busy, load, tell, run, turn, setWorking, remove } = useStaffLogins(isAdmin);
   const [access, setAccess] = useState(null);
   const [letterOpen, setLetterOpen] = useState(false);
 
@@ -68,6 +68,7 @@ export default function EmployeeAccess() {
         <ul className="divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white">
           {staff.map(({ employee, login, state, hasEmail, isAdmin: ofAdmin, agreement }) => {
             const signed = !!agreement.signedAt;
+            const left = hasLeft(employee);
             return (
               <LoginRow
                 key={employee.id}
@@ -81,6 +82,8 @@ export default function EmployeeAccess() {
                   </>
                 )}
               >
+                {left && <StateBadge tone="gray">Employee inactive</StateBadge>}
+                {left && !ofAdmin && isAdmin && <Button type="button" size="sm" disabled={busy === employee.id} onClick={() => setWorking(employee, true)} data-testid={`activate-${employee.id}`}><UserCheck className="mr-1 h-4 w-4" />Activate employee</Button>}
                 {ofAdmin && <StateBadge tone="gray">Admin</StateBadge>}
                 {!hasEmail && !ofAdmin && <Button asChild size="sm" variant="outline"><Link to="/hr/employees">Add the email</Link></Button>}
                 {!ofAdmin && (hasEmail || login) && (
@@ -97,7 +100,7 @@ export default function EmployeeAccess() {
                     {isAdmin && !login && (
                       <Button type="button" size="sm" onClick={() => setAccess({ employee, signed })} data-testid={`give-access-${employee.id}`}><KeyRound className="mr-1 h-4 w-4" />Give access</Button>
                     )}
-                    {isAdmin && login && (
+                    {isAdmin && login && !left && (
                       <Button type="button" size="sm" variant="outline" disabled={busy === login.id} onClick={() => setAccess({ employee, login, signed })} data-testid={`change-access-${employee.id}`}><Edit className="mr-1 h-4 w-4" />Change</Button>
                     )}
                     <CardMenu
@@ -107,12 +110,13 @@ export default function EmployeeAccess() {
                         {
                           items: [
                             signed && { label: 'Signed letter', icon: FileSignature, onSelect: () => showLetter(employee) },
-                            !signed && hasEmail && { label: agreement.sentAt ? 'Send letter again' : 'Send agreement letter', icon: Send, onSelect: () => sendLetter(employee) },
-                            isAdmin && signed && state === ACCESS.WAITING && { label: 'Send access request again', icon: Send, onSelect: () => run(login.id, () => usersAPI.sendLink(login.id), 'Request sent again.') },
+                            !signed && hasEmail && !left && { label: agreement.sentAt ? 'Send letter again' : 'Send agreement letter', icon: Send, onSelect: () => sendLetter(employee) },
+                            isAdmin && signed && !left && state === ACCESS.WAITING && { label: 'Send access request again', icon: Send, onSelect: () => run(login.id, () => usersAPI.sendLink(login.id), 'Request sent again.') },
                             isAdmin && state === ACCESS.ON && { label: 'Email a new password link', icon: MailCheck, onSelect: () => run(login.id, () => usersAPI.sendLink(login.id), 'Password link sent.') },
                             isAdmin && login && (state === ACCESS.OFF
-                              ? { label: 'Turn access on', icon: Power, onSelect: () => turn(login, true) }
-                              : { label: 'Turn access off', icon: PowerOff, onSelect: () => turn(login, false) }),
+                              ? !left && { label: 'Activate user', icon: Power, onSelect: () => turn(login, true) }
+                              : { label: 'Deactivate user', hint: 'Login only', icon: PowerOff, onSelect: () => turn(login, false) }),
+                            isAdmin && !left && { label: 'Deactivate employee', hint: 'Login too', icon: UserX, onSelect: () => setWorking(employee, false) },
                           ],
                         },
                         { items: [isAdmin && login && { label: 'Delete login', icon: Trash2, danger: true, onSelect: () => remove(login) }] },

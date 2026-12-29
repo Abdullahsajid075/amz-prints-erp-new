@@ -21,6 +21,8 @@ const { id } = require('./util');
 
 const INVITED = 'Invited';
 const LINK_DAYS = 7;
+const FORGOT_MINUTES = 60;
+const FORGOT_WAIT = 2 * 60 * 1000;
 const MIN_PASSWORD = 6;
 
 const fail = (message, statusCode = 400) => { throw Object.assign(new Error(message), { statusCode }); };
@@ -74,22 +76,24 @@ async function employeeForLogin(employeeId, userId = '') {
 // Changes with the password and the email, so a link works once and only for the address it went to.
 const linkState = (user) => sealCode('staff-link', `${user.id}|${key(user.email)}|${user.password || ''}`, 24);
 
-const linkFor = (user) => `${ERP_URL}/invite#${issueToken('staff-link', {
-  id: String(user.id), state: linkState(user), exp: Date.now() + LINK_DAYS * 24 * 60 * 60 * 1000,
+const linkFor = (user, minutes) => `${ERP_URL}/invite#${issueToken('staff-link', {
+  id: String(user.id), state: linkState(user), exp: Date.now() + minutes * 60 * 1000,
 })}`;
 
-function composeLinkEmail(user, companyName) {
+function composeLinkEmail(user, companyName, forgot) {
   const invited = isInvited(user);
+  const short = forgot && !invited;
   return letterEmail({
     name: user.name,
     companyName,
     title: invited ? 'You have been given access to the ERP' : 'Choose a new ERP password',
     message: invited
       ? `${companyName} has given you access to its ERP. Open the link below, choose a password, and your access is ready.`
-      : 'An admin sent you this link so that you can choose a new password for the ERP.',
+      : short ? 'Someone asked for a new ERP password for you on the sign-in page. If it was you, open the link below and choose one. If not, ignore this email: your password stays the same.'
+        : 'An admin sent you this link so that you can choose a new password for the ERP.',
     button: invited ? 'Accept and choose a password' : 'Choose a new password',
-    link: linkFor(user),
-    after: `You sign in with this email address: ${user.email}. The link works once and for ${LINK_DAYS} days. If you did not expect this email, you can ignore it.`,
+    link: linkFor(user, short ? FORGOT_MINUTES : LINK_DAYS * 24 * 60),
+    after: `You sign in with this email address: ${user.email}. The link works once and for ${short ? `${FORGOT_MINUTES} minutes` : `${LINK_DAYS} days`}.${short ? '' : ' If you did not expect this email, you can ignore it.'}`,
   });
 }
 
@@ -98,9 +102,9 @@ const needMail = () => {
 };
 
 /** The login is saved already, so a failed email is reported and can be sent again. */
-async function sendLink(user, company) {
+async function sendLink(user, company, forgot = false) {
   try {
-    await sendMail({ to: user.email, fromName: company.name, ...composeLinkEmail(user, company.name) });
+    await sendMail({ to: user.email, fromName: company.name, ...composeLinkEmail(user, company.name, forgot) });
     return { emailSent: true };
   } catch (error) {
     console.error('staff access email', error.code || '', error.message);
@@ -194,6 +198,15 @@ async function changeLogin(uid, body, admin, company) {
   return { user, ...(invited ? await sendNextStep(user, invited, company) : {}) };
 }
 
+/** A login keeps the email HR has now. */
+async function useCurrentEmail(user, employee) {
+  const email = plain(employee.email);
+  if (user.email === email) return;
+  const updates = { email, ...(user.password ? {} : { username: email }) };
+  await save(supabase.from('users').update(updates).eq('id', user.id));
+  Object.assign(user, updates);
+}
+
 /** The request once more, or a link for a new password when they already have one. */
 async function sendLinkAgain(uid, company) {
   const user = await findOne('users', uid);
@@ -202,31 +215,33 @@ async function sendLinkAgain(uid, company) {
   if (!isOn(user)) fail('This login is off. Turn it on first.', 409);
   const employee = await employeeForLogin(user.employee_id, uid);
   needMail();
-  const email = plain(employee.email);
-  if (user.email !== email) {
-    const updates = { email, ...(user.password ? {} : { username: email }) };
-    await save(supabase.from('users').update(updates).eq('id', uid));
-    Object.assign(user, updates);
-  }
+  await useCurrentEmail(user, employee);
   return { user, ...(await sendNextStep(user, employee, company)) };
 }
 
 /* ---------- what HR does ---------- */
 
 /** Called before an employee is changed or removed: a login must keep a working employee and email. */
-async function checkEmployeeChange(employeeId, method, body) {
+async function checkEmployeeChange(employeeId, method, body, by) {
   const { data, error } = await supabase.from('users').select('id,username,email,role,status,password,employee_id').eq('employee_id', employeeId);
   if (error) throw error;
   const login = (data || []).find(isOn);
   if (!login) return null;
-  if (method === 'DELETE' || hasLeft(body)) {
-    fail(`This employee still has the login "${login.username}". Turn that login off first in HR, ERP access.`, 409);
+  if (method === 'DELETE') {
+    fail(`This employee still has the login "${login.username}". Deactivate that user first in HR, ERP access.`, 409);
   }
-  if (isAdminRole(login)) return null;
+  if (isAdminRole(login)) {
+    if (hasLeft(body)) fail(`This employee has the admin login "${login.username}". Turn that login off first in Settings, Users.`, 409);
+    return null;
+  }
   const email = plain(body.email);
   const employee = await findOne('employees', employeeId);
+  // This also stops the login or lets it in again (staffGate.js), which is for admins to decide.
+  if (employee && hasLeft(employee) !== hasLeft(body) && !isAdminRole(by)) {
+    fail(`Only an admin can activate or deactivate ${employee.name}, because they have an ERP login.`, 403);
+  }
   if (!isEmail(email)) {
-    if (isEmail(employee?.email)) fail(`${employee.name} signs in with this email. Turn the login off in HR, ERP access before you remove it.`, 409);
+    if (isEmail(employee?.email)) fail(`${employee.name} signs in with this email. Deactivate the user in HR, ERP access before you remove it.`, 409);
     return null;
   }
   if (key(email) === key(login.email)) return null;
@@ -236,7 +251,50 @@ async function checkEmployeeChange(employeeId, method, body) {
   return () => save(supabase.from('users').update({ email, ...(follows ? { username: email } : {}) }).eq('id', login.id));
 }
 
+/** Turns an employee on or off. The login is not changed: staffGate.js stops it while they are inactive. */
+async function setEmployeeActive(employeeId, active, by) {
+  if (!isAdminRole(by)) fail('Only an admin can activate or deactivate an employee.', 403);
+  const employee = await findOne('employees', employeeId);
+  if (!employee) fail('Not found', 404);
+  const status = active ? 'Active' : 'Inactive';
+  await checkEmployeeChange(String(employee.id), 'PUT', { email: employee.email, status }, by);
+  await save(supabase.from('employees').update({ status }).eq('id', employee.id));
+  return { ...employee, status };
+}
+
 /* ---------- what the employee does ---------- */
+
+const lastForgot = new Map();
+
+async function sendForgotLink(name, company) {
+  const { data, error } = await supabase.from('users').select('*');
+  if (error) throw error;
+  const staff = data.filter((user) => !isAdminRole(user) && isOn(user));
+  let user = staff.find((row) => [row.email, row.username].some((value) => key(value) === name));
+  if (!user) {
+    // An older login may still have another address than HR.
+    const { data: employees, error: failed } = await supabase.from('employees').select('id,email');
+    if (failed) throw failed;
+    const ids = employees.filter((row) => key(row.email) === name).map((row) => String(row.id));
+    user = staff.find((row) => ids.includes(plain(row.employee_id)));
+  }
+  if (!user || Date.now() - (lastForgot.get(user.id) || 0) < FORGOT_WAIT) return;
+  const employee = await employeeForLogin(user.employee_id, user.id);
+  if (isInvited(user) && !await isSigned(employee.id)) return;
+  lastForgot.set(user.id, Date.now());
+  await useCurrentEmail(user, employee);
+  const { emailSent } = await sendLink(user, company, true);
+  if (!emailSent) lastForgot.delete(user.id);
+}
+
+/** Answers the same for every address and does not wait, so nobody can find out who has a login. */
+function forgotPassword(typed, company) {
+  const name = key(typed);
+  if (!name || name.length > 254) fail('Write the email you sign in with.');
+  if (!mailConfigured()) fail('Email is not set up on the server. Ask your admin for help.', 409);
+  sendForgotLink(name, company).catch((error) => console.error('forgot password', error.message));
+  return { success: true };
+}
 
 async function openLink(token) {
   const payload = readToken('staff-link', token);
@@ -244,7 +302,7 @@ async function openLink(token) {
   const employee = user && await findOne('employees', user.employee_id);
   if (!user || isAdminRole(user) || !isOn(user) || payload.state !== linkState(user)
     || !employee || hasLeft(employee) || key(employee.email) !== key(user.email)) {
-    fail('This link does not work any more. Ask your admin to send a new one.', 410);
+    fail('This link does not work any more. Use "Forgot password" on the sign-in page, or ask your admin for a new one.', 410);
   }
   if (isInvited(user) && !await isSigned(employee.id)) fail('Please sign your agreement letter first. The link is in the other email.', 409);
   return user;
@@ -264,9 +322,9 @@ async function acceptLink(token, typed) {
   // Only while nothing changed since the link was checked, so the link cannot be used twice.
   const saved = await save(supabase.from('users').update(updates)
     .eq('id', user.id).eq('password', user.password || '').select('id'));
-  if (!saved?.length) fail('This link does not work any more. Ask your admin to send a new one.', 410);
+  if (!saved?.length) fail('This link does not work any more. Use "Forgot password" on the sign-in page, or ask your admin for a new one.', 410);
   const now = { ...user, ...updates };
   return { success: true, token: makeToken(now), user: sanitizeUser(now) };
 }
 
-module.exports = { requestAfterSigning, createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, readLink, acceptLink };
+module.exports = { requestAfterSigning, createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, setEmployeeActive, forgotPassword, readLink, acceptLink };

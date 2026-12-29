@@ -53,7 +53,8 @@ export function useStaffLogins(isAdmin) {
   const lists = useMemo(() => accessLists(data.users, data.employees, data.agreements), [data]);
   return {
     ...lists, loading, problem, busy, load, tell, run,
-    turn: (login, on) => run(login.id, () => usersAPI.update(login.id, { status: on ? 'Active' : 'Inactive' }), on ? 'Access is on.' : 'Access is off. They cannot sign in now.'),
+    turn: (login, on) => run(login.id, () => usersAPI.update(login.id, { status: on ? 'Active' : 'Inactive' }), on ? 'User activated.' : 'User deactivated. They cannot sign in now.'),
+    setWorking: (employee, on) => run(employee.id, () => employeesAPI.setActive(employee.id, on), on ? `${employee.name} is active again.` : `${employee.name} is inactive and cannot sign in now.`),
     remove: (login) => {
       if (window.confirm(`Delete the login of ${login.name || login.username}? Their orders and tasks stay.`)) {
         run(login.id, () => usersAPI.delete(login.id), 'Login deleted.');

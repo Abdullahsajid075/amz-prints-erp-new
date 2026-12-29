@@ -12,7 +12,7 @@ export function accessState(login) {
 }
 
 const hasEmail = (employee) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(plain(employee.email));
-const hasLeft = (employee) => /inactive|resign|terminat|left/i.test(plain(employee.status));
+export const hasLeft = (employee) => /inactive|resign|terminat|left/i.test(plain(employee.status));
 
 /** Sorts logins into those of employees, those of admins, and old ones that belong to no usable employee. */
 export function accessLists(users, employees, agreements = {}) {

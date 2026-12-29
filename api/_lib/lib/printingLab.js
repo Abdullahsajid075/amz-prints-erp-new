@@ -10,6 +10,7 @@ const { readAll } = require('./readAll');
 const { cachedRead } = require('./memoCache');
 const { isActiveUser } = require('./auth');
 const { isAdminRole, userLabel, asArray } = require('./helpers');
+const { hasLeft } = require('./staffMail');
 const { isDeliveredStatus, isCancelledStatus, isPosOrder } = require('./deliveryWorkflow');
 const { isJobLine } = require('./jobCosting');
 const { insertRow, updateRow, deleteRow, rowsWhere, nowIso } = require('./opsStore');
@@ -29,7 +30,9 @@ const isDesigner = (employee) => /^design/.test(nameKey(employee?.department));
 
 /** Everyone who can be given work: each active login, and employees without one. */
 function peopleOf(users, employees) {
-  const active = users.filter(isActiveUser);
+  // A login stops while its employee is inactive.
+  const left = new Set(employees.filter(hasLeft).map((e) => String(e.id)));
+  const active = users.filter((user) => isActiveUser(user) && (isAdminRole(user) || !left.has(plain(user.employee_id))));
   const working = employees.filter((e) => nameKey(e.status || 'Active') !== 'inactive');
   const linked = new Set(users.map((u) => plain(u.employee_id)).filter(Boolean));
   const same = (list, name) => list.filter((row) => nameKey(row.name) === nameKey(name));
