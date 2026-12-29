@@ -251,7 +251,8 @@ const InvoiceView = ({ isPublic = false }) => {
       <InvoiceDocument
         id="printable-invoice"
         invoice={invoice}
-        company={company}
+        // The customer's copy brings its own stamp and signature: the public company details have none.
+        company={isPublic ? { ...company, stamp: invoice.companyStamp, signature: invoice.companySignature } : company}
         theme={brand?.theme}
         settings={brand?.invoice}
         balance={balance}

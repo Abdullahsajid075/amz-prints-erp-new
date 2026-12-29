@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { gasRequest } from '@/services/gasClient';
+import { gasRequest, withToken } from '@/services/gasClient';
 import { BRAND_BLACK, BRAND_ORANGE, migrateThemeColors } from '@/utils/brandColors';
 
-const BRAND_CACHE_KEY = 'amz_erp_brand_v2';
+const STAFF_CACHE_KEY = 'amz_erp_brand_v2';
+// Public pages get no stamp or signature, so they must not replace the copy that staff print from.
+const PUBLIC_CACHE_KEY = 'amz_erp_brand_public_v1';
 
 const defaultBrand = {
   company: {
@@ -38,9 +40,9 @@ const defaultBrand = {
   },
 };
 
-function readCachedBrand() {
+function readCachedBrand(cacheKey) {
   try {
-    const raw = localStorage.getItem(BRAND_CACHE_KEY);
+    const raw = localStorage.getItem(cacheKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed?.company) return null;
@@ -54,9 +56,9 @@ function readCachedBrand() {
   }
 }
 
-function writeCachedBrand(brand) {
+function writeCachedBrand(cacheKey, brand) {
   try {
-    localStorage.setItem(BRAND_CACHE_KEY, JSON.stringify({
+    localStorage.setItem(cacheKey, JSON.stringify({
       company: brand.company,
       theme: brand.theme,
       invoice: brand.invoice,
@@ -115,9 +117,10 @@ export const useBrand = () => {
   return ctx;
 };
 
-/** Only mounts inside authenticated app shell — never on /login. */
-export const BrandProvider = ({ children }) => {
-  const initial = useRef(readCachedBrand());
+/** `staff` is for the signed-in app. Pages that customers open leave it out. Never mounts on /login. */
+export const BrandProvider = ({ staff = false, children }) => {
+  const cacheKey = staff ? STAFF_CACHE_KEY : PUBLIC_CACHE_KEY;
+  const initial = useRef(readCachedBrand(cacheKey));
   const [brand, setBrand] = useState(initial.current || defaultBrand);
   const [loading, setLoading] = useState(!initial.current);
   const booted = useRef(false);
@@ -139,20 +142,23 @@ export const BrandProvider = ({ children }) => {
     sigRef.current = sig;
     setBrand(next);
     applyTheme(next.theme);
-    writeCachedBrand(next);
-  }, [applyTheme]);
+    writeCachedBrand(cacheKey, next);
+  }, [applyTheme, cacheKey]);
 
   const refreshBrand = useCallback(async () => {
     try {
-      const pub = await gasRequest('GET', '/public/branding');
-      const next = normalizeBrandPayload(pub.data);
+      const options = staff ? withToken() : {};
+      // Signed out: the app shell is about to open the login page.
+      if (staff && !options.token) return;
+      const res = await gasRequest('GET', staff ? '/branding' : '/public/branding', options);
+      const next = normalizeBrandPayload(res.data);
       if (next) applyBrand(next);
     } catch {
       /* keep cache */
     } finally {
       setLoading(false);
     }
-  }, [applyBrand]);
+  }, [applyBrand, staff]);
 
   useEffect(() => {
     if (booted.current) return;

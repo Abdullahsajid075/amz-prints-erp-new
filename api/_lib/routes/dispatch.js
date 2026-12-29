@@ -4,6 +4,7 @@ const {
 const { randomBytes, randomInt } = require('node:crypto');
 const { supabase } = require('../db');
 const { handleLogin, validateToken, sanitizeUser, clearSessionUserCache, isActiveUser } = require('../lib/auth');
+const { addressOf } = require('../lib/loginGuard');
 const { checkStaffPassword } = require('../lib/staffPassword');
 const {
   requestAfterSigning, createLogin, changeLogin, sendLinkAgain, checkEmployeeChange, readLink, acceptLink, setEmployeeActive, forgotPassword,
@@ -34,7 +35,7 @@ const { runBackup, backupStatus, backupFile } = require('../lib/onlineBackup');
 const { sendMail, mailConfigured, mailFrom, mailErrorText } = require('../lib/mailer');
 const {
   isAdminRole, userLabel, collectOrderIds, invoiceStatusFromPaid, asArray, uniqueStrings,
-  makePortalPassword, checkPortalPassword, portalPasswordFromRow, issueCustomerToken, parseCustomerToken,
+  makePortalPassword, checkPortalPassword, portalPasswordFromRow, issueCustomerToken, issueOrderOnlyToken, parseCustomerToken,
   sanitizePortalCustomer, isBlocked, productFromBody,
   withCustomerPhoto, customerPhoto, isWebsiteCatalogReady, isListedOnWebsite,
   isServiceProduct, productTracksInventory, posReceiptRef,
@@ -519,6 +520,35 @@ async function companyDetails() {
   const settings = await getSettingsObject();
   const company = settings.company || {};
   return { ...company, name: String(company.name || '').trim() || 'Amazon Printing Services', logo: settings.companyLogo || company.logo || '' };
+}
+
+const imagesOf = (settings) => ({
+  stamp: settings.companyStamp || settings.company?.stamp || '',
+  signature: settings.companySignature || settings.company?.signature || '',
+});
+
+/** What every page may show. The stamp and signature are never part of it. */
+function publicBrand(settings) {
+  const { stamp, signature, ...company } = settings.company || {};
+  company.logo = settings.companyLogo || company.logo || '';
+  company.paymentQr = settings.companyPaymentQr || company.paymentQr || '';
+  return {
+    company,
+    theme: settings.theme || {},
+    invoice: settings.invoice || {},
+    companyLogo: company.logo,
+    companyPaymentQr: company.paymentQr,
+  };
+}
+
+/** The stamp and signature for one document, which only the holder of its private link can open. */
+async function documentImages() {
+  const settings = await getSettingsObject();
+  const { stamp, signature } = imagesOf(settings);
+  return {
+    companyStamp: settings.invoice?.showStamp === false ? '' : stamp,
+    companySignature: settings.invoice?.showSignature === false ? '' : signature,
+  };
 }
 
 /** Emails the customer about the new stage, when Settings asks for it. */
@@ -2160,8 +2190,8 @@ async function dispatch(req, res) {
 
     // Auth login (public)
     if (method === 'POST' && path === '/auth/login') {
-      const result = await handleLogin(body);
-      if (result.error) return sendError(res, result.error, 401);
+      const result = await handleLogin(body, addressOf(req));
+      if (result.error) return sendError(res, result.error, result.status || 401);
       return send(res, result);
     }
 
@@ -2198,23 +2228,10 @@ async function dispatch(req, res) {
       }
       if (method === 'GET' && path === '/public/branding') {
         const settings = await getSettingsObject();
-        const company = settings.company || {};
-        if (settings.companyLogo) company.logo = settings.companyLogo;
-        if (settings.companyStamp) company.stamp = settings.companyStamp;
-        if (settings.companySignature) company.signature = settings.companySignature;
-        if (settings.companyPaymentQr) company.paymentQr = settings.companyPaymentQr;
         if (typeof res.setHeader === 'function') {
           res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=60');
         }
-        return send(res, {
-          company,
-          theme: settings.theme || {},
-          invoice: settings.invoice || {},
-          companyLogo: settings.companyLogo || company.logo || '',
-          companyStamp: settings.companyStamp || company.stamp || '',
-          companySignature: settings.companySignature || company.signature || '',
-          companyPaymentQr: settings.companyPaymentQr || company.paymentQr || '',
-        });
+        return send(res, publicBrand(settings));
       }
       if (method === 'GET' && path.startsWith('/public/invoice/')) {
         const share = decodeURIComponent(path.replace('/public/invoice/', ''));
@@ -2233,7 +2250,7 @@ async function dispatch(req, res) {
             kind: /^pos$/i.test(row.doc_type || '') ? 'pos' : 'order',
           }));
         }
-        return send(res, { ...invoice, linkedOrderProgress });
+        return send(res, { ...invoice, linkedOrderProgress, ...(await documentImages()) });
       }
       if (method === 'GET' && path.startsWith('/public/purchase/')) {
         const purchaseId = purchaseIdFromCode(decodeURIComponent(path.replace('/public/purchase/', '')));
@@ -2241,7 +2258,7 @@ async function dispatch(req, res) {
         const { data, error } = await supabase.from('purchases').select('*').eq('id', purchaseId).maybeSingle();
         if (error) throw error;
         if (!data) return sendError(res, 'Purchase order not found', 404);
-        return send(res, vendorCopy(data, await vendorOf(data), { serviceBill: isJobBill(purchaseId) }));
+        return send(res, { ...vendorCopy(data, await vendorOf(data), { serviceBill: isJobBill(purchaseId) }), ...(await documentImages()) });
       }
       if (method === 'POST' && /^\/public\/track\/.+\/deliver$/.test(path)) {
         const staffTok = token || String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
@@ -2462,10 +2479,13 @@ async function dispatch(req, res) {
         }
         let customer = customerWithPhone(allCust, regPhone);
         if (customer) {
-          if (portalPasswordFromRow(customer)) return sendError(res, taken, 400);
-          // A phone number is no proof of identity: records with business in them are opened by staff.
-          if (customer.address || await customerHasHistory(customer)) {
-            return sendError(res, 'This phone number is already our customer. Please contact us and we will turn on your website login.', 409);
+          // A phone number is no proof of identity, so records with business in them are opened by staff only.
+          // The person may still order: the order reaches the ERP and nothing of the customer's is shown.
+          if (portalPasswordFromRow(customer) || customer.address || await customerHasHistory(customer)) {
+            const typed = {
+              name: regName.slice(0, 150), phone: regPhone.slice(0, 40), email: regEmail.slice(0, 150), address: String(body.address || '').trim().slice(0, 500),
+            };
+            return send(res, { ok: true, orderOnly: true, token: issueOrderOnlyToken(customer, typed), customer: typed });
           }
         } else {
           customer = {
@@ -2506,7 +2526,7 @@ async function dispatch(req, res) {
         const headerTok = String(req.headers?.authorization || '').replace(/^Bearer\s+/i, '').trim();
         const meTok = String(body.token || body.customerToken || req.query.token || headerTok || '').trim();
         const payload = parseCustomerToken(meTok);
-        if (!payload) return sendError(res, 'Login required', 401);
+        if (!payload || payload.orderOnly) return sendError(res, 'Login required', 401);
         const me = await loadCustomer(payload.id);
         if (!me) return sendError(res, 'Unauthorized', 401);
         const wantCid = String(req.query.c || req.query.cid || body.customerId || '').trim();
@@ -2560,7 +2580,11 @@ async function dispatch(req, res) {
         if (!payload) return sendError(res, 'Login required to place an order', 401);
         const orderCust = await loadCustomer(payload.id);
         if (!orderCust) return sendError(res, 'Login required to place an order', 401);
+        // Without a login, the order carries what the person typed and never the saved details.
+        const typed = payload.orderOnly ? payload.typed || {} : null;
+        if (typed && isBlocked(orderCust)) return sendError(res, 'We cannot take this order online. Please contact us.', 403);
         assertCustomerNotBlocked(orderCust);
+        const buyer = typed || orderCust;
         if (!body.acceptPolicy && body.policyAccepted !== true) {
           return sendError(res, 'Please accept the Order Processing Policy before placing the order', 400);
         }
@@ -2592,14 +2616,14 @@ async function dispatch(req, res) {
         }
         const paymentMethodRaw = String(body.paymentMethod || body.payment_method || 'Cash on Delivery').trim();
         const isCod = /cod|cash\s*on\s*delivery/i.test(paymentMethodRaw);
-        const webNotes = [body.notes, body.remarks].map((s) => String(s || '').trim()).filter(Boolean).join(' · ');
+        const webNotes = [typed && 'Ordered without login, call this phone to confirm', body.notes, body.remarks].map((s) => String(s || '').trim()).filter(Boolean).join(' · ');
         const row = orderFromBody({
           customerId: orderCust.id,
-          customerName: orderCust.name,
-          customerPhone: orderCust.phone,
-          customerEmail: orderCust.email,
-          customerAddress: body.deliveryAddress || body.customerAddress || orderCust.address,
-          deliveryAddress: body.deliveryAddress || body.customerAddress || orderCust.address,
+          customerName: buyer.name,
+          customerPhone: buyer.phone,
+          customerEmail: buyer.email,
+          customerAddress: body.deliveryAddress || body.customerAddress || buyer.address,
+          deliveryAddress: body.deliveryAddress || body.customerAddress || buyer.address,
           products,
           totalAmount: subtotal,
           advancePayment: 0,
@@ -2618,7 +2642,9 @@ async function dispatch(req, res) {
           throw webOrdErr;
         }
         const { data: savedWeb } = await supabase.from('orders').select('*').eq('id', row.id).maybeSingle();
-        return send(res, { ok: true, order: mapOrder(savedWeb || row) });
+        const order = mapOrder(savedWeb || row);
+        if (typed) order.customerId = '';
+        return send(res, { ok: true, order });
       }
       if (method === 'GET' && path.startsWith('/public/employee/')) {
         const code = decodeURIComponent(path.replace('/public/employee/', '')).trim().toLowerCase();
@@ -2661,6 +2687,14 @@ async function dispatch(req, res) {
     const orderSyncRead = method === 'GET' && (path === '/orders/sync' || path === '/orders/revision');
     const user = await validateToken(token);
     if (!user) return sendError(res, 'Unauthorized', 401);
+
+    // The same as /public/branding, with the stamp and signature that staff print on documents.
+    if (method === 'GET' && path === '/branding') {
+      const settings = await getSettingsObject();
+      const { stamp, signature } = imagesOf(settings);
+      if (typeof res.setHeader === 'function') res.setHeader('Cache-Control', 'private, no-store');
+      return send(res, { ...publicBrand(settings), companyStamp: stamp, companySignature: signature });
+    }
 
     if (method === 'GET' && path === '/auth/me') return send(res, sanitizeUser(user));
     if (method === 'POST' && path === '/auth/logout') return send(res, { success: true });

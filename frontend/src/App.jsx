@@ -66,7 +66,7 @@ function AuthenticatedApp() {
   const { pathname } = useLocation();
   const isPos = isPosRoute(pathname);
   return (
-    <BrandProvider>
+    <BrandProvider staff>
       <AuthProvider>
         <NotificationProvider>
           <ProtectedRoute>

@@ -167,6 +167,20 @@ function issueCustomerToken(customer) {
   });
 }
 
+/**
+ * For someone who typed a phone number that is already a customer's. It can place orders for that
+ * customer for a day and opens nothing of theirs. `typed` is what the person entered.
+ */
+function issueOrderOnlyToken(customer, typed) {
+  return issueToken('customer', {
+    typ: 'customer',
+    id: String(customer.id || ''),
+    orderOnly: true,
+    typed,
+    exp: Date.now() + 24 * 60 * 60 * 1000,
+  });
+}
+
 function parseCustomerToken(token) {
   return readToken('customer', token);
 }
@@ -289,6 +303,7 @@ module.exports = {
   checkPortalPassword,
   portalPasswordFromRow,
   issueCustomerToken,
+  issueOrderOnlyToken,
   parseCustomerToken,
   sanitizePortalCustomer,
   isBlocked,
