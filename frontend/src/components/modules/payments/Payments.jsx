@@ -583,8 +583,8 @@ const Payments = () => {
       <CustomerCredits customers={customers} isAdmin={isAdmin} onDone={refreshAll} />
 
       {unallocated.length > 0 && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2" data-testid="unallocated-payments">
-          <h2 className="font-semibold text-amber-900">Unallocated customer payments</h2>
+        <details className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 space-y-2" data-testid="unallocated-payments">
+          <summary className="font-semibold text-amber-900 cursor-pointer">Unallocated customer payments ({unallocated.length})</summary>
           <p className="text-xs text-amber-800">These amounts are on the customer ledger but not yet applied to an invoice.</p>
           {unallocated.map((p) => (
             <div key={p.id} className="flex flex-wrap items-center gap-2 bg-white rounded-xl border px-3 py-2 text-sm">
@@ -594,7 +594,7 @@ const Payments = () => {
               <Button size="sm" onClick={() => openAllocate(p)}>Allocate</Button>
             </div>
           ))}
-        </div>
+        </details>
       )}
 
       <div className="erp-stats grid grid-cols-2 md:grid-cols-4 gap-3">

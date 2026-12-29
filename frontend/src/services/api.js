@@ -161,6 +161,7 @@ export const invoicesAPI = {
   update: (id, data) => gasRequest('PUT', `/invoices/${id}`, withToken({ data })),
   pay: (id, data) => gasRequest('POST', `/invoices/${id}/payment`, withToken({ data })),
   correctPaid: (id, data) => syncing('orders')(gasRequest('POST', `/invoices/${id}/correct-paid`, withToken({ data }))),
+  clearDuplicate: (id, duplicateId) => syncing('orders')(gasRequest('POST', `/invoices/${id}/clear-duplicate`, withToken({ data: { duplicateId } }))),
   cancel: (id) => syncing('orders')(gasRequest('POST', `/invoices/${id}/cancel`, withToken())),
   deleteChecked: (id, adminPassword) => syncing('orders')(gasRequest('POST', `/invoices/${id}/delete-checked`, withToken({ data: { adminPassword } }))),
   addOrder: async (id, data = {}) => {

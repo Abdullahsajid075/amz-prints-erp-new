@@ -1826,6 +1826,62 @@ const tests = {
     await refused(404, 'DELETE', `/tasks/${labRow.id}`);
   },
 
+  async 'an order billed on two invoices is cleared to one, with the payments entered twice'() {
+    const entry = (id, amount, extra = {}) => ({ id, date: '2026-12-17', amount, applied: amount, extra: 0, method: 'Cash', notes: '', ...extra });
+    const pay = (id, amount, invoice, notes = '') => ({ id, date: '2026-12-17', type: 'inflow', category: 'Invoice Payment', ref_id: invoice, customer_id: 'c1', amount, method: 'Cash', notes });
+    const invoice = (id, total, paid, history) => ({
+      id, invoice_no: id.toUpperCase(), date: '2026-12-10', customer_id: 'c1', customer_name: 'Test', order_id: 'ORD-1', order_ids: ['ORD-1'],
+      items: [], total, subtotal: total, previous_balance: 0, paid, status: paid >= total ? 'Paid' : paid ? 'Partial' : 'Unpaid', payment_history: history,
+    });
+    const set = (total, invoices, payments, creditBalance = 0) => {
+      reset();
+      clearCache();
+      tables.customers[0].credit_balance = creditBalance;
+      tables.orders = [{ id: 'o1', order_id: 'ORD-1', doc_type: 'Order', status: 'Delivered', customer_id: 'c1', total_amount: total, advance_payment: total, balance_amount: 0, products: [] }];
+      Object.assign(tables, { invoices, payments });
+    };
+    const row = async () => { const list = await ok('GET', '/payments/mismatches'); return (list.data || list).find((item) => item.kind === 'duplicate'); };
+    const clear = async () => {
+      const { choices: [first] } = await row();
+      assert.equal(first.problem, '');
+      await ok('POST', `/invoices/${first.keep.id}/clear-duplicate`, { duplicateId: first.cancel.id });
+      return first.keep.id;
+    };
+    const account = async () => {
+      const answer = await ok('GET', '/customers/c1/ledger');
+      return [answer.outstanding, answer.totalBilled, answer.totalPaid, answer.statement.length, answer.statement[answer.statement.length - 1].balance];
+    };
+
+    // Paid in full on one, part of it entered again on the other.
+    set(17400, [invoice('a', 17400, 17400, [entry('p3', 17400)]), invoice('b', 17400, 10000, [entry('p1', 100), entry('p2', 9900)])],
+      [pay('p1', 100, 'B'), pay('p2', 9900, 'B'), pay('p3', 17400, 'A')]);
+    assert.equal((await account())[0], 7400);
+    await refused(409, 'POST', '/invoices/b/payment', { amount: 7400 });
+    await refused(403, 'POST', '/invoices/a/clear-duplicate', { duplicateId: 'b' }, 'sales');
+    await refused(409, 'POST', '/invoices/b/clear-duplicate', { duplicateId: 'a' });
+    assert.equal(await clear(), 'a');
+    assert.deepEqual(await account(), [0, 17400, 17400, 2, 0]);
+    assert.deepEqual([tables.invoices.map((i) => [i.status, i.paid]), tables.orders[0].advance_payment, credit(), await row()],
+      [[['Paid', 17400], ['Cancelled', 0]], 17400, 0, undefined]);
+    await refused(409, 'POST', '/invoices/a/clear-duplicate', { duplicateId: 'b' });
+
+    // An unpaid older invoice with an old price.
+    set(2000, [invoice('a', 1200, 0, []), invoice('b', 2000, 2000, [entry('p1', 2000)])], [pay('p1', 2000, 'B')]);
+    assert.equal(await clear(), 'b');
+    assert.deepEqual(await account(), [0, 2000, 2000, 2, 0]);
+
+    // One advance saved three times, once without any invoice.
+    set(1700, [invoice('a', 1700, 1700, [entry('p2', 1000, { notes: 'Advance' }), entry('p4', 700)]), invoice('b', 1700, 1000, [entry('p3', 1000)])],
+      [pay('p1', 1000, 'A', 'Advance'), pay('p2', 1000, 'A', 'Advance'), pay('p3', 1000, 'B'), pay('p4', 700, 'A')]);
+    assert.equal(await clear(), 'a');
+    assert.deepEqual(await account(), [0, 1700, 1700, 3, 0]);
+
+    // Credit spent on the extra invoice goes back; a paid amount without any receipt is not money.
+    set(500, [invoice('a', 500, 500, [entry('p1', 500)]), invoice('b', 500, 500, [entry('x', 200, { method: 'Advance' })])], [pay('p1', 500, 'A')], 30);
+    assert.equal(await clear(), 'a');
+    assert.deepEqual([credit(), tables.invoices[1].paid], [230, 0]);
+  },
+
   async 'an employee who can still sign in is not removed'() {
     tables.employees = [{ id: 'e1', name: 'Asad', role: 'Designer', status: 'Active' }];
     tables.users.push({ id: 'u2', username: 'asad', role: 'Designer', status: 'Active', employee_id: 'e1' });

@@ -177,7 +177,11 @@ function computeCustomerLedger(customer, orders, invoices, payments, opts = {}) 
       notes: '',
     });
   });
+  // A payment that was cancelled never came in: it and its reversal are left out together.
+  const payIds = new Set(pays.map((p) => String(p.id)));
+  const undone = (p) => payIds.has(`cancel_${p.id}`) || (String(p.id).startsWith('cancel_') && payIds.has(String(p.id).slice(7)));
   pays.forEach((p) => {
+    if (undone(p)) return;
     const amt = num(p.amount);
     if (!(amt > 0)) return;
     const t = String(p.type || 'inflow').toLowerCase();

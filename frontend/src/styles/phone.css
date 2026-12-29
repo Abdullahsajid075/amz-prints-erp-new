@@ -328,10 +328,6 @@
   .erp-phone-rows svg { width: 20px; height: 20px; }
 
   .erp-phone-bar [data-testid="notification-unread-count"] { top: 3px; right: 3px; }
-
-  .erp-survey-launch, .erp-survey-card.is-dim { display: none; }
-  .erp-survey-card.is-active { inset: auto !important; transform: none; }
-  .erp-survey-dock { bottom: calc(var(--erp-phone-tabs) + var(--erp-safe-bottom) + .75rem); }
 }
 
 /* The keyboard is open: give its space to the form */

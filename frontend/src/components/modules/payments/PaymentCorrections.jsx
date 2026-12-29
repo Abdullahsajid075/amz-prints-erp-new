@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { customersAPI, invoicesAPI, paymentsAPI } from '@/services/api';
-import { formatCurrency, formatDate } from '@/utils/helpers';
+import { formatCardCurrency, formatCurrency, formatDate } from '@/utils/helpers';
 
 const messageOf = (error, fallback) => error?.response?.data?.message || error?.message || fallback;
 
@@ -76,6 +76,7 @@ export function CancelPaymentDialog({ payment, onClose, onDone }) {
 export function PaymentMismatches({ onDone }) {
   const [rows, setRows] = useState([]);
   const [doubled, setDoubled] = useState([]);
+  const [repeated, setRepeated] = useState([]);
   const [current, setCurrent] = useState(null);
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -85,7 +86,8 @@ export function PaymentMismatches({ onDone }) {
     try {
       const { data } = await paymentsAPI.getMismatches();
       const list = Array.isArray(data) ? data : [];
-      setRows(list.filter((row) => row.kind !== 'previous'));
+      setRows(list.filter((row) => !row.kind));
+      setRepeated(list.filter((row) => row.kind === 'duplicate'));
       setDoubled(list.filter((row) => row.kind === 'previous'));
     } catch (error) {
       console.error('payment differences', error);
@@ -111,13 +113,19 @@ export function PaymentMismatches({ onDone }) {
     }
   };
 
-  const doubleList = doubled.length > 0 && <DoubleBalances rows={doubled} onDone={() => { load(); onDone(); }} />;
+  const reload = async () => { await load(); onDone(); };
+  const doubleList = (repeated.length > 0 || doubled.length > 0) && (
+    <>
+      {repeated.length > 0 && <DuplicateInvoices rows={repeated} onDone={reload} />}
+      {doubled.length > 0 && <DoubleBalances rows={doubled} onDone={reload} />}
+    </>
+  );
   if (!rows.length) return doubleList || null;
   return (
     <>
     {doubleList}
-    <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 space-y-2" data-testid="payment-mismatches">
-      <h2 className="font-semibold text-rose-900">Order and invoice payments that differ ({rows.length})</h2>
+    <details className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 space-y-2" data-testid="payment-mismatches">
+      <summary className="font-semibold text-rose-900 cursor-pointer">Order and invoice payments that differ ({rows.length})</summary>
       <p className="text-xs text-rose-800">Check your receipts and enter the correct paid amount. Nothing changes by itself.</p>
       <div className="space-y-2 max-h-80 overflow-y-auto">
         {rows.map((row) => (
@@ -161,8 +169,88 @@ export function PaymentMismatches({ onDone }) {
           <Input id="correct-amount" type="number" min="0" max={current?.invoiceTotal} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
         </div>
       </CorrectionDialog>
-    </div>
+    </details>
     </>
+  );
+}
+
+/** One order on two invoices: the customer was billed twice. Shows one customer at a time, with one button. */
+function DuplicateInvoices({ rows, onDone }) {
+  const [params, setParams] = useSearchParams();
+  const [step, setStep] = useState(() => (params.get('fix') === 'double' ? 0 : -1));
+  const [swapped, setSwapped] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const row = rows[step];
+  const usual = row?.choices[0].problem && !row.choices[1].problem ? 1 : 0;
+  const choice = row?.choices[swapped ? 1 - usual : usual];
+  const twice = choice ? choice.cancelledPayments.reduce((sum, payment) => sum + payment.amount, 0) : 0;
+  const now = choice ? choice.keep.due + choice.cancel.due : 0;
+
+  const goTo = (next) => {
+    setSwapped(false);
+    setStep(next < rows.length ? next : -1);
+    if (params.has('fix')) setParams({}, { replace: true });
+  };
+  const clear = async () => {
+    setBusy(true);
+    try {
+      await invoicesAPI.clearDuplicate(choice.keep.id, choice.cancel.id);
+      toast.success(`${row.customerName || 'Customer'}: account cleared`);
+      // The cleared customer leaves the list, so the same step shows the next one.
+      await onDone();
+      goTo(step < rows.length - 1 ? step : rows.length);
+    } catch (error) {
+      toast.error(messageOf(error, 'The account could not be cleared'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 flex flex-col sm:flex-row sm:items-center gap-3" data-testid="duplicate-invoices">
+      <div className="flex-1">
+        <h2 className="font-semibold text-rose-900">{rows.length} {rows.length === 1 ? 'order was' : 'orders were'} billed twice</h2>
+        <p className="text-sm text-rose-800">See them one by one and remove the extra bill.</p>
+      </div>
+      <Button className="h-11 px-6 text-base text-white" style={{ backgroundColor: '#c84208' }} onClick={() => goTo(0)} data-testid="fix-duplicates">Fix now</Button>
+      <Dialog open={!!choice} onOpenChange={(open) => { if (!open && !busy) goTo(rows.length); }}>
+        <DialogContent className="max-w-md" data-testid="clear-duplicate-dialog">
+          {choice && (
+            <>
+              <DialogHeader>
+                <DialogDescription>{step + 1} of {rows.length}</DialogDescription>
+                <DialogTitle className="text-xl">{row.customerName || 'Customer'}</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-3">
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3">
+                  <p className="text-sm font-semibold text-emerald-800">Right bill, stays</p>
+                  <p className="text-base font-semibold">{choice.keep.invoiceNumber} · {formatCardCurrency(choice.keep.total)}</p>
+                  <p className="text-sm text-slate-600">Paid {formatCardCurrency(choice.keep.paid)}</p>
+                </div>
+                <div className="rounded-xl border border-rose-300 bg-rose-50 p-3">
+                  <p className="text-sm font-semibold text-rose-800">Extra bill, will be removed</p>
+                  <p className="text-base font-semibold">{choice.cancel.invoiceNumber} · {formatCardCurrency(choice.cancel.total)}</p>
+                  {twice > 0 && <p className="text-sm text-slate-600">Payment entered twice, also removed: {formatCardCurrency(twice)}</p>}
+                  {choice.creditBack > 0 && <p className="text-sm text-slate-600">Back to customer credit: {formatCardCurrency(choice.creditBack)}</p>}
+                </div>
+                {choice.problem
+                  ? <p className="text-sm text-rose-700">{choice.problem}</p>
+                  : (
+                    <p className="text-center text-base">
+                      {now - choice.keep.due > 0.009 && <>Balance <s className="text-slate-500">{formatCardCurrency(now)}</s> → </>}
+                      {!(now - choice.keep.due > 0.009) && 'Balance '}
+                      <strong className="text-emerald-700">{formatCardCurrency(choice.keep.due)}</strong>
+                    </p>
+                  )}
+                <Button type="button" className="w-full h-12 text-base bg-emerald-700 hover:bg-emerald-800 text-white" disabled={busy || !!choice.problem} onClick={clear} data-testid="clear-duplicate-save">{busy ? 'Saving…' : 'Clear this account'}</Button>
+                <Button type="button" variant="outline" className="w-full h-11" disabled={busy} onClick={() => goTo(step + 1)}>{step + 1 < rows.length ? 'Skip to next customer' : 'Close'}</Button>
+                <button type="button" className="block w-full text-center text-sm text-slate-600 underline py-1" disabled={busy} onClick={() => setSwapped((on) => !on)}>The other bill is the right one</button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }
 
@@ -183,8 +271,8 @@ function DoubleBalances({ rows, onDone }) {
     }
   };
   return (
-    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-2" data-testid="double-balances">
-      <h2 className="font-semibold text-amber-900">Old balance counted twice ({rows.length})</h2>
+    <details className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 space-y-2" data-testid="double-balances">
+      <summary className="font-semibold text-amber-900 cursor-pointer">Old balance counted twice ({rows.length})</summary>
       <p className="text-xs text-amber-800">These invoices include an older balance that is still open on its own bill, so the customer looks like they owe it twice. Correct them from the top.</p>
       <div className="space-y-2 max-h-80 overflow-y-auto">
         {rows.map((row) => (
@@ -200,7 +288,7 @@ function DoubleBalances({ rows, onDone }) {
           </div>
         ))}
       </div>
-    </div>
+    </details>
   );
 }
 
@@ -229,7 +317,7 @@ export function CustomerCredits({ customers, isAdmin, onDone }) {
 
   if (!holders.length) return null;
   return (
-    <details className="rounded-2xl border border-sky-200 bg-sky-50 p-4" data-testid="customer-credits">
+    <details className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3" data-testid="customer-credits">
       <summary className="font-semibold text-sky-900 cursor-pointer">Customers with credit ({holders.length})</summary>
       <p className="text-xs text-sky-800 mt-1">This money can be used on their next order, or returned.</p>
       <div className="space-y-2 mt-2 max-h-72 overflow-y-auto">

@@ -1,5 +1,5 @@
 import React, { useMemo, useSyncExternalStore } from 'react';
-import { ClipboardList, Download, LogOut } from 'lucide-react';
+import { Download, LogOut } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -57,7 +57,7 @@ function Tiles({ onClose, reload }) {
   ));
 }
 
-export default function PhoneMenu({ open, onClose, reload, onTour }) {
+export default function PhoneMenu({ open, onClose, reload }) {
   const { user, logout } = useAuth();
   const canPrompt = useSyncExternalStore(onInstallChange, canPromptInstall);
   const name = getUserDisplayName(user);
@@ -84,7 +84,6 @@ export default function PhoneMenu({ open, onClose, reload, onTour }) {
           {!isInstalledApp() && (
             <button type="button" onClick={install} data-testid="phone-install"><Download />Install app on this phone</button>
           )}
-          <button type="button" onClick={() => { onClose(); onTour(); }}><ClipboardList />Guided tour</button>
           <button type="button" className="text-red-700" onClick={() => { logout(); window.location.assign('/login'); }} data-testid="phone-logout"><LogOut />Log out</button>
         </div>
       </DialogContent>
