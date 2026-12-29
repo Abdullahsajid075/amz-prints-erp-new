@@ -1,5 +1,6 @@
 const { supabase } = require('../db');
 const { cachedRead, clearCache } = require('./memoCache');
+const { startTry } = require('./loginGuard');
 const { issueToken, readToken } = require('./signedToken');
 const staffGate = require('./staffGate');
 const { checkStaffPassword, hashStaffPassword, isHashed } = require('./staffPassword');
@@ -116,7 +117,7 @@ async function defaultAdminLogin(users, name, password) {
   return row;
 }
 
-async function handleLogin(body = {}) {
+async function handleLogin(body = {}, address = '') {
   const name = String(body.email || body.username || '').trim().toLowerCase();
   const password = String(body.password || '').trim();
   if (!name || !password || password.length > 256) return { error: 'Invalid credentials.' };
@@ -124,6 +125,23 @@ async function handleLogin(body = {}) {
   if (error) return { error: error.message };
   const users = data || [];
 
+  // An account answers to its email, username, name and id: all of them share one count.
+  const named = users.find((candidate) => isActiveUser(candidate) && loginNames(candidate).includes(name));
+  const attempt = startTry(named ? `id:${named.id}` : `name:${name}`, address);
+  if (attempt.minutes) {
+    return { error: `Too many wrong passwords. Try again in ${attempt.minutes} minute${attempt.minutes === 1 ? '' : 's'}.`, status: 429 };
+  }
+  try {
+    const result = await checkLogin(users, name, password);
+    if (result.success) attempt.passed();
+    return result;
+  } catch (err) {
+    attempt.cancel();
+    throw err;
+  }
+}
+
+async function checkLogin(users, name, password) {
   let user = null;
   for (const candidate of users) {
     if (isActiveUser(candidate) && loginNames(candidate).includes(name)

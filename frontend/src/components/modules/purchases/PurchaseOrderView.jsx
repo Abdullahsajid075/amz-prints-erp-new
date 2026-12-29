@@ -87,7 +87,8 @@ export default function PurchaseOrderView({ isPublic = false }) {
       <PurchaseOrderDocument
         id="printable-purchase-order"
         purchase={purchase}
-        company={company}
+        // The vendor's copy brings its own stamp and signature: the public company details have none.
+        company={isPublic ? { ...company, stamp: purchase.companyStamp, signature: purchase.companySignature } : company}
         theme={brand?.theme}
         settings={brand?.invoice}
         verifyUrl={link}

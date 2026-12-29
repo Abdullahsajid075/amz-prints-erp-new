@@ -85,6 +85,7 @@ process.on('exit', () => fs.rmSync(process.env.ERP_CACHE_DIR, { recursive: true,
 const { dispatch } = require('../routes/dispatch');
 const { clearCache } = require('../lib/memoCache');
 const { billDate } = require('../lib/spending');
+const { resetGuard, startTry, addressOf } = require('../lib/loginGuard');
 
 const { makeToken } = require('../lib/auth');
 // Most tests use staff without an HR record. The rule that stops those has its own test.
@@ -96,10 +97,11 @@ const { issueToken } = require('../lib/signedToken');
 
 const tokenFor = (id) => makeToken({ id });
 
+let address = '';
 async function call(method, path, body = {}, user = 'boss', token = user ? tokenFor(user) : '') {
   let answer;
   const res = { headersSent: false, setHeader() {}, status() { return this; }, json(value) { answer = value; return value; } };
-  await dispatch({ method, query: { path, token }, headers: {}, body: structuredClone(body) }, res);
+  await dispatch({ method, query: { path, token }, headers: address ? { 'x-forwarded-for': address } : {}, body: structuredClone(body) }, res);
   return answer;
 }
 
@@ -116,6 +118,8 @@ async function refused(status, ...args) {
 }
 
 function reset() {
+  resetGuard();
+  address = '';
   onlyEmployees = false;
   failInsert = null;
   failEmail = null;
@@ -754,7 +758,12 @@ const tests = {
     await newOrder(5000);
     const saved = structuredClone(row('customers', 'c1'));
     const join = { name: 'Someone', phone: '+92 300 0000001', email: 'x@example.com', password: 'secret1' };
-    await refused(409, 'POST', '/public/customer/register', join, '');
+    const visitor = await ok('POST', '/public/customer/register', { ...join, address: 'Typed street' }, '');
+    assert.equal(visitor.orderOnly, true);
+    assert.deepEqual(visitor.customer, { name: 'Someone', phone: '+92 300 0000001', email: 'x@example.com', address: 'Typed street' });
+    await refused(401, 'POST', '/public/customer/me', { token: visitor.token }, '');
+    await refused(401, 'GET', '/orders', {}, '', visitor.token);
+    await refused(401, 'POST', '/public/customer/login', { phone: '03000000001', password: 'secret1' }, '');
     await ok('POST', '/public/lead', { name: 'Someone', phone: '03000000001', details: 'Need cards' }, '');
     const now = row('customers', 'c1');
     assert.deepEqual([now.name, now.notes, now.portal_password], [saved.name, saved.notes, saved.portal_password]);
@@ -765,7 +774,82 @@ const tests = {
     assert.equal(inside.customer.id, 'c1');
     const fresh = await ok('POST', '/public/customer/register', { ...join, phone: '03110000000' }, '');
     assert.equal((await ok('POST', '/public/customer/me', { token: fresh.token }, '')).orders.length, 0);
-    await refused(400, 'POST', '/public/customer/register', { ...join, phone: '03110000000', email: 'y@example.com' }, '');
+    // The same phone with another email may order, but does not get into that account.
+    const other = await ok('POST', '/public/customer/register', { ...join, phone: '03110000000', email: 'y@example.com' }, '');
+    assert.equal(other.orderOnly, true);
+    await refused(401, 'POST', '/public/customer/me', { token: other.token }, '');
+  },
+  async 'an old customer orders on the website without a login'() {
+    await newOrder(5000);
+    Object.assign(row('customers', 'c1'), { email: 'real@example.com', address: 'Saved street', portal_password: 'own-pass' });
+    tables.products.push({ id: 'web1', name: 'Web Card', rate: 100, status: 'Active' });
+    const saved = structuredClone(row('customers', 'c1'));
+    const people = tables.customers.length;
+    const join = { name: 'Typed Name', phone: '0300 0000001', email: 'typed@example.com', password: 'secret1', address: 'Typed street' };
+    const { token } = await ok('POST', '/public/customer/register', join, '');
+    const basket = { token, items: [{ productId: 'web1', quantity: 3 }], acceptPolicy: true, notes: 'Matt' };
+    const { order } = await ok('POST', '/public/orders', basket, '');
+    assert.ok(order.orderId && order.trackingNumber);
+    assert.doesNotMatch(JSON.stringify(order), /real@example|Saved street|c1"/);
+    const inErp = tables.orders.find((item) => item.order_id === order.orderId);
+    assert.deepEqual([inErp.customer_id, inErp.customer_name, inErp.customer_email, inErp.delivery_address, inErp.total_amount, inErp.status],
+      ['c1', 'Typed Name', 'typed@example.com', 'Typed street', 300, 'Pending']);
+    assert.match(inErp.remarks, /without login.*Matt/);
+    assert.deepEqual(row('customers', 'c1'), saved);
+    assert.equal(tables.customers.length, people);
+    // Someone who has a login still signs in with it.
+    await refused(400, 'POST', '/public/customer/register', { ...join, email: 'real@example.com' }, '');
+    row('customers', 'c1').blocked = true;
+    row('customers', 'c1').block_reason = 'Secret reason';
+    assert.doesNotMatch((await refused(403, 'POST', '/public/orders', basket, '')).message, /Secret/);
+  },
+  async 'the stamp and signature are only for staff and for the holder of a document link'() {
+    tables.settings = [
+      { key: 'company', value: { name: 'AMZ', stamp: 'OLD-STAMP', signature: 'OLD-SIGN' } },
+      { key: 'companyLogo', value: 'LOGO' }, { key: 'companyStamp', value: 'STAMP' }, { key: 'companySignature', value: 'SIGN' },
+    ];
+    clearCache();
+    const open = await ok('GET', '/public/branding', {}, '');
+    assert.deepEqual([open.company.name, open.companyLogo], ['AMZ', 'LOGO']);
+    assert.doesNotMatch(JSON.stringify(open), /STAMP|SIGN/);
+    await refused(401, 'GET', '/branding', {}, '');
+    const inside = await ok('GET', '/branding', {}, 'sales');
+    assert.deepEqual([inside.companyLogo, inside.companyStamp, inside.companySignature], ['LOGO', 'STAMP', 'SIGN']);
+    tables.invoices.push({ id: 'inv-s', invoice_no: 'INV-S', share_token: 'private-code' });
+    const bill = await ok('GET', '/public/invoice/private-code', {}, '');
+    assert.deepEqual([bill.companyStamp, bill.companySignature], ['STAMP', 'SIGN']);
+    assert.doesNotMatch(JSON.stringify(await refused(404, 'GET', '/public/invoice/INV-S', {}, '')), /STAMP|SIGN/);
+    tables.settings.push({ key: 'invoice', value: { showStamp: false } });
+    clearCache();
+    assert.equal((await ok('GET', '/public/invoice/private-code', {}, '')).companyStamp, '');
+    clearCache();
+  },
+  async 'wrong staff passwords are limited without locking the real person out'() {
+    row('users', 'boss').password = 'right-pass';
+    row('users', 'boss').email = 'boss@example.com';
+    const login = (password, username = 'boss') => call('POST', '/auth/login', { username, password }, '');
+    address = '203.0.113.5';
+    assert.equal((await login('right-pass')).success, true);
+    // All at once, and under any of the account's names.
+    const tries = await Promise.all(Array.from({ length: 12 }, (_, i) => login(`wrong-${i}`, i % 2 ? 'boss' : 'boss@example.com')));
+    assert.deepEqual([401, 429].map((code) => tries.filter((answer) => answer._status === code).length), [8, 4]);
+    assert.match((await login('right-pass')).message, /Try again in 15 minutes/);
+    assert.equal((await call('POST', '/auth/login', { username: 'sales', password: 'x' }, ''))._status, 401);
+    address = '203.0.113.6';
+    assert.equal((await login('right-pass')).success, true);
+    // Guessing from many addresses stops, and the person's own address still gets in.
+    for (let i = 0; i < 120; i += 1) { address = `198.51.100.${i}`; await login('wrong'); }
+    assert.equal((await login('right-pass'))._status, 429);
+    address = '203.0.113.6';
+    assert.equal((await login('right-pass')).success, true);
+    // A name that does not exist gets the same answers.
+    address = '203.0.113.7';
+    for (let i = 0; i < 8; i += 1) assert.equal((await login('wrong', 'nobody'))._status, 401);
+    assert.equal((await login('wrong', 'nobody'))._status, 429);
+    const later = Date.now() + 16 * 60 * 1000;
+    assert.equal(startTry('name:nobody', address, later).minutes, 0);
+    assert.equal(addressOf({ headers: { 'x-forwarded-for': '10.0.0.1' } }), '');
+    assert.equal(addressOf({ headers: {}, socket: { remoteAddress: '::ffff:127.0.0.1' } }), '');
   },
   async 'every website lead shows in the CRM with its request'() {
     const board = async () => (await ok('GET', '/customers')).filter((c) => c.inCrm);

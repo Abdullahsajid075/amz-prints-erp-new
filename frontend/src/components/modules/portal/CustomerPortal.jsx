@@ -61,6 +61,10 @@ export default function CustomerPortal() {
       const res = mode === 'register'
         ? await portalAPI.register(form)
         : await portalAPI.login({ email: form.email, phone: form.phone, password: form.password });
+      if (res.data?.orderOnly) {
+        toast.error('This phone number is already our customer. Please contact us and we will turn on your login.');
+        return;
+      }
       const tok = res.data?.token;
       if (!tok) throw new Error('No token');
       localStorage.setItem(TOKEN_KEY, tok);
