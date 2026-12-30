@@ -52,31 +52,33 @@ const VISITING_CARDS = FINISHES.flatMap(({ id, name, photo, prices, about }) => 
   }))
 ));
 
-async function addVisitingCards(supabase) {
-  const { data: done, error: readError } = await supabase.from('settings').select('key').eq('key', DONE_KEY).maybeSingle();
+async function addRows(supabase, { key, rows }) {
+  const { data: done, error: readError } = await supabase.from('settings').select('key').eq('key', key).maybeSingle();
   if (readError) throw new Error(readError.message);
   if (done) return 0;
-  const { error } = await supabase.from('products').upsert(VISITING_CARDS, { onConflict: 'id', ignoreDuplicates: true });
+  const { error } = await supabase.from('products').upsert(rows, { onConflict: 'id', ignoreDuplicates: true });
   if (error) throw new Error(error.message);
   const { error: doneError } = await supabase.from('settings')
-    .upsert({ key: DONE_KEY, value: { done: true }, updated_at: new Date().toISOString() });
+    .upsert({ key, value: { done: true }, updated_at: new Date().toISOString() });
   if (doneError) throw new Error(doneError.message);
-  return VISITING_CARDS.length;
+  return rows.length;
 }
 
-/** The database can refuse the first requests after a restart, so try a few times. */
-async function addVisitingCardsAtStart(supabase, { tries = 5, waitMs = 15000 } = {}) {
+/** Adds a list of products once. The database can refuse the first requests after a restart, so try a few times. */
+async function addOnce(supabase, list, { tries = 5, waitMs = 15000 } = {}) {
   for (let attempt = 1; attempt <= tries; attempt += 1) {
     try {
-      const added = await addVisitingCards(supabase);
-      if (added) console.log(`Visiting cards added: ${added}`);
+      const added = await addRows(supabase, list);
+      if (added) console.log(`${list.label} added: ${added}`);
       return added;
     } catch (err) {
-      console.error(`Visiting cards not added (try ${attempt} of ${tries})`, err.message);
+      console.error(`${list.label} not added (try ${attempt} of ${tries})`, err.message);
       if (attempt < tries) await new Promise((resolve) => { setTimeout(resolve, waitMs); });
     }
   }
   return 0;
 }
 
-module.exports = { VISITING_CARDS, addVisitingCards, addVisitingCardsAtStart };
+const addVisitingCardsAtStart = (supabase, options) => addOnce(supabase, { key: DONE_KEY, label: 'Visiting cards', rows: VISITING_CARDS }, options);
+
+module.exports = { VISITING_CARDS, addOnce, addVisitingCardsAtStart };

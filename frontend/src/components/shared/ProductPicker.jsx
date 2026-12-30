@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { useMarkUnsaved } from '@/components/ui/unsaved-guard';
-import { productMatchesQuery } from '@/utils/productSearch';
+import { productMatchesQuery, wholeWordsFirst } from '@/utils/productSearch';
 import { Search, ChevronDown, X, Plus } from 'lucide-react';
 
 /**
@@ -43,7 +43,7 @@ export default function ProductPicker({
     if (typeof filterFn === 'function') list = list.filter(filterFn);
     const q = query.trim();
     if (!q) return list.slice(0, 80);
-    return list.filter((p) => productMatchesQuery(p, q)).slice(0, 80);
+    return wholeWordsFirst(list.filter((p) => productMatchesQuery(p, q)), q).slice(0, 80);
   }, [catalog, query, filterFn]);
 
   useEffect(() => {
