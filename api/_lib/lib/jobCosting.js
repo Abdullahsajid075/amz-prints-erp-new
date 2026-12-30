@@ -16,6 +16,7 @@ const { num, today } = require('./util');
 const { isServiceProduct, productTracksInventory, asArray } = require('./helpers');
 const { catalogOnHand, applyOnHandDelta } = require('./inventoryStock');
 const { isDeliveredStatus } = require('./deliveryWorkflow');
+const { offsetSpecs } = require('./offsetCost');
 
 const BASES = ['job', 'piece', 'sheet'];
 const BILL_PREFIX = 'jobbill_';
@@ -113,6 +114,7 @@ function cleanCosting(raw, lineQuantity, jobName) {
       vendorRate,
       vendorTotal: money(vendorRate * count),
       ...scaleOf(s),
+      ...offsetSpecs(s),
     };
   });
   return {

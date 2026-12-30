@@ -4,10 +4,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useMarkUnsaved } from '@/components/ui/unsaved-guard';
+import { useAuth } from '@/context/AuthContext';
+import OffsetRateDialog from '@/components/modules/calculator/OffsetRateDialog';
 import LineVariations from '@/components/shared/LineVariations';
 import ProductPicker from '@/components/shared/ProductPicker';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
-import { useAuth } from '@/context/AuthContext';
 import { vendorsAPI } from '@/services/api';
 import { formatCurrency } from '@/utils/helpers';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
@@ -15,9 +16,9 @@ import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
 import { lineChoices } from '@/utils/productOptions';
 import { productStock } from '@/utils/purchaseNeeds';
 import { SaveJob, UseSavedJob } from '@/components/modules/orders/SavedJobs';
-import { emptyMaterial, emptyService, jobTotals, priceJob } from '@/utils/jobCosting';
+import { emptyMaterial, emptyService, jobTotals, offsetBehind, priceJob } from '@/utils/jobCosting';
 import { jobFromTemplate, matchRows, rowsBehind, scaleCosting } from '@/utils/jobTemplates';
-import { Package, Plus, Printer, Trash2, Wrench } from 'lucide-react';
+import { Calculator, Package, Plus, Printer, Trash2, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 
 const SMALL_SELECT = 'h-8 max-w-full rounded-md border bg-white px-2 text-xs';
@@ -105,10 +106,13 @@ function StockLine({ material, count, product }) {
 /** One print job: a note line for the customer, and the products and services that make its price. */
 export default function JobCostingEditor({ job, onChange, catalog = [], vendors = [], onVendorAdded, onProductAdded, onProductChanged, setup = {}, testId = 'job' }) {
   const markUnsaved = useMarkUnsaved();
-  const { hasFullAccess: isAdmin } = useAuth();
+  const { hasFullAccess: isAdmin, canAccessModule } = useAuth();
   const listId = useId();
   const noteId = useId();
   const quantityBox = useRef(null);
+  const canCalculate = canAccessModule('calculator');
+  // The offset row being calculated; -1 is a new one.
+  const [offsetRow, setOffsetRow] = useState(null);
   const [vendorFor, setVendorFor] = useState(-1);
   const [newVendor, setNewVendor] = useState({ name: '', phone: '' });
   const [savingVendor, setSavingVendor] = useState(false);
@@ -170,8 +174,8 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
 
   const pickService = (index, product, fields = product && catalogFieldsForOrderLine(product)) => {
     setService(index, product
-      ? { productId: fields.productId, name: fields.name, options: fields.options, rate: fields.rate }
-      : { productId: '', name: '', options: [], rate: 0 });
+      ? { productId: fields.productId, name: fields.name, options: fields.options, rate: fields.rate, offset: undefined, offsetForm: undefined }
+      : { productId: '', name: '', options: [], rate: 0, offset: undefined, offsetForm: undefined });
   };
 
   /** Today's rates for the rows of a saved job; null when the product was deleted. */
@@ -239,7 +243,14 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
 
   return (
     <div className="space-y-2" data-testid={testId}>
-      <UseSavedJob quantity={job.quantity} onUse={applySaved} testId={testId} />
+      <div className="flex flex-wrap gap-2">
+        <UseSavedJob quantity={job.quantity} onUse={applySaved} testId={testId} />
+        {canCalculate && (
+          <Button type="button" size="sm" variant="outline" className="h-9 max-md:h-11 border-orange-300 text-[#a73206] hover:bg-orange-50 hover:text-[#a73206]" onClick={() => setOffsetRow(-1)} data-testid={`${testId}-offset`}>
+            <Calculator className="mr-1.5 h-4 w-4" />Offset rate from calculator
+          </Button>
+        )}
+      </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_8rem]">
         <div className="col-span-2 sm:col-span-1">
           <Label htmlFor={noteId}>Order note *</Label>
@@ -358,9 +369,15 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
               </Cell>
               <div className="sm:hidden">{removeButton('services', index, 'Remove service')}</div>
               <Cell label="Quantity"><Num label="Quantity" value={service.quantity} onChange={(quantity) => setService(index, { quantity, scale: undefined })} testId={`${testId}-service-quantity-${index}`} /></Cell>
-              <Cell label="Charge"><Rate label="Charge" fixed={!service.name || (!!product && priceOf(product, lineChoices(service)) > 0)} value={service.rate} onChange={(rate) => setService(index, { rate })} testId={`${testId}-service-rate-${index}`} /></Cell>
+              <Cell label="Charge"><Rate label="Charge" fixed={!service.name || (!!product && priceOf(product, lineChoices(service)) > 0)} value={service.rate} onChange={(rate) => setService(index, { rate, ...(service.offset ? { offset: { ...service.offset, per: Number(job.quantity) || service.offset.per } } : {}) })} testId={`${testId}-service-rate-${index}`} /></Cell>
               <Cell label="Price" className="col-span-2 text-right sm:col-span-1"><p className="flex h-8 items-center max-md:h-10 justify-end text-sm font-semibold">{formatCurrency(row.amount)}</p></Cell>
               <div className="hidden sm:block">{removeButton('services', index, 'Remove service')}</div>
+              {service.offset && (
+                <div className={`order-last col-span-full flex flex-wrap items-center gap-2 text-xs ${offsetBehind(service, job) ? 'rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-amber-900' : 'text-gray-600'}`} data-testid={`${testId}-offset-row-${index}`}>
+                  <span>{offsetBehind(service, job) ? `This rate is for ${service.offset.per}, not ${job.quantity}. Calculate it again or type the rate.` : 'Rate from the calculator'}</span>
+                  {canCalculate && <Button type="button" size="sm" variant="outline" className="h-8 max-md:h-10 bg-white" onClick={() => setOffsetRow(index)} data-testid={`${testId}-offset-again-${index}`}><Calculator className="mr-1 h-3.5 w-3.5" />Calculate again</Button>}
+                </div>
+              )}
               {service.name && (
                 <div className="order-last col-span-full flex empty:hidden flex-wrap items-center gap-x-3 gap-y-1.5">
                   <div className="w-full empty:hidden">
@@ -414,6 +431,10 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
       </div>
 
       <SaveJob job={job} testId={testId} />
+
+      {offsetRow !== null && (
+        <OffsetRateDialog job={job} index={offsetRow} onClose={() => setOffsetRow(null)} onUse={(next) => { markUnsaved?.(); onChange(next); setOffsetRow(null); }} />
+      )}
 
       <ProductQuickCreate
         open={creating.open}

@@ -5,6 +5,7 @@
  */
 const { num } = require('./util');
 const { asArray } = require('./helpers');
+const { offsetSpecs } = require('./offsetCost');
 
 const TEMPLATES_KEY = 'job_templates';
 const MAX = 300;
@@ -48,6 +49,7 @@ function cleanTemplate(body = {}) {
     vendorRate: positive(s.vendorRate),
     quantity: positive(s.quantity),
     fixed: s.fixed === true,
+    ...offsetSpecs(s),
   }));
   if (!materials.length && !services.length) fail('Add a product or service to the job first.');
   return { name, note: text(body.note, 300), size: text(body.size, 60), quantity: num(body.quantity), materials, services };

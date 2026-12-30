@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,8 @@ import AskAgent from '@/components/modules/calculator/AskAgent';
 import { useBrand } from '@/context/BrandContext';
 import { JobCalculator, MaterialSetup, useCostingLists } from '@/components/modules/calculator/JobCalculator';
 import { formatCurrency } from '@/utils/helpers';
+import { emptyJob } from '@/utils/jobCosting';
+import { putOffsetRate } from '@/utils/offsetJob';
 import { openPrintWindow, moneyPKR, printOnLoadScript } from '@/utils/printHelpers';
 import {
   PAPER_CATEGORIES,
@@ -44,7 +46,7 @@ import {
   gsmsForSelection,
 } from '@/utils/printingCostEngine';
 import {
-  Calculator, Printer, Save, Trash2, RotateCcw,
+  Calculator, ClipboardList, Printer, Save, Trash2, RotateCcw,
   LayoutGrid, Layers, Scissors, Wallet, Gauge, Ruler, Table2,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -150,6 +152,7 @@ const PrintingCostCalculator = () => {
   const costingLists = useCostingLists();
   const { hasFullAccess: isAdmin, canAccessModule } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [local] = useState(localCalculatorRates);
   const [rates, setRates] = useState(local.rates);
   const [plateCosts, setPlateCosts] = useState(local.plateCosts);
@@ -287,6 +290,14 @@ const PrintingCostCalculator = () => {
     };
     setSaved(saveCosting(entry));
     toast.success('Costing saved');
+  };
+
+  const makeOrder = () => {
+    if (fullResult.problem || !(Number(full.quantity) > 0)) {
+      toast.error(fullResult.problem || 'Quantity required');
+      return;
+    }
+    navigate('/orders/new', { state: { job: putOffsetRate(emptyJob(), -1, full, fullResult) } });
   };
 
   const handlePrint = () => {
@@ -630,7 +641,12 @@ const PrintingCostCalculator = () => {
                     <p className="text-sm">Per piece: <strong>{fullResult.problem ? '-' : formatCurrency(fullResult.customerPerPiece)}</strong></p>
                   </div>
                   <div className="flex flex-col gap-2 pt-2">
-                    <Button style={{ backgroundColor: accent }} className="text-white" onClick={handleSave}>
+                    {canAccessModule('orders') && (
+                      <Button style={{ backgroundColor: accent }} className="text-white" onClick={makeOrder} data-testid="offset-make-order">
+                        <ClipboardList className="h-4 w-4 mr-2" />Make order
+                      </Button>
+                    )}
+                    <Button variant="outline" onClick={handleSave}>
                       <Save className="h-4 w-4 mr-2" />Save calculation
                     </Button>
                     <Button variant="outline" onClick={handlePrint}>

@@ -3,8 +3,11 @@ import { emptyMaterial, emptyService, jobTotals, priceJob } from './jobCosting.j
 
 const positive = (value) => Math.max(0, Number(value) || 0);
 
-/** One charge for a job of many pieces, such as designing, is normally the same for every quantity. */
-export const usuallyFixed = (service, job) => positive(service.count) === 1 && positive(job.quantity) > 1;
+/**
+ * One charge for a job of many pieces, such as designing, is normally the same for every quantity.
+ * An offset rate is calculated again for another quantity, never multiplied.
+ */
+export const usuallyFixed = (service, job) => !!service.offset || positive(service.count) === 1 && positive(job.quantity) > 1;
 
 /** The rows of a job as amounts for the whole job, without empty rows. */
 export function templateRows(job) {
@@ -35,7 +38,7 @@ export function scaleCosting(costing, quantity) {
 export function rowsBehind(job) {
   const { materials, services } = job.costing;
   const follows = materials.some((m) => m.productId)
-    || services.some((s) => !usuallyFixed({ count: s.quantity }, { quantity: job.savedQuantity }));
+    || services.some((s) => !usuallyFixed({ ...s, count: s.quantity }, { quantity: job.savedQuantity }));
   return positive(job.savedQuantity) > 0 && positive(job.quantity) > 0 && positive(job.quantity) !== positive(job.savedQuantity)
     && follows && ![...materials, ...services].some((row) => row.scale);
 }
@@ -47,7 +50,7 @@ export function matchRows(job) {
     ...job.costing,
     materials: job.costing.materials.map((m) => (m.productId
       ? { ...m, scale: { amount: positive(m.sheetsPerPiece), per, whole: m.unit !== 'own' || m.stocked === false } } : m)),
-    services: job.costing.services.map((s) => (usuallyFixed({ count: s.quantity }, { quantity: per })
+    services: job.costing.services.map((s) => (usuallyFixed({ ...s, count: s.quantity }, { quantity: per })
       ? s : { ...s, scale: { amount: positive(s.quantity), per, whole: true } })),
   }, job.quantity);
   return { costing };
@@ -68,7 +71,7 @@ export function jobFromTemplate(template, job, { priceMaterial, priceService }) 
     }
     return [make(row, today)];
   });
-  const scale = (row, whole) => (row.fixed ? {} : { scale: { amount: row.quantity, per: template.quantity, whole } });
+  const scale = (row, whole) => (row.fixed || row.offset ? {} : { scale: { amount: row.quantity, per: template.quantity, whole } });
   const materials = rows(template.materials, priceMaterial, ({ quantity, fixed, ...m }, today) => ({
     ...emptyMaterial(),
     ...m,
@@ -78,7 +81,7 @@ export function jobFromTemplate(template, job, { priceMaterial, priceService }) 
     ...scale({ quantity, fixed }, m.unit !== 'own' || !m.stocked),
   }));
   const services = rows(template.services, priceService, ({ quantity, fixed, ...s }, today) => ({
-    ...emptyService(), ...s, rate: today.rate || s.rate, quantity, ...scale({ quantity, fixed }, true),
+    ...emptyService(), ...s, rate: today.rate || s.rate, quantity, ...scale({ quantity, fixed, offset: s.offset }, true),
   }));
   const quantity = positive(job.quantity) > 0 ? job.quantity : template.quantity;
   const costing = scaleCosting({ version: 2, materials, services, discount: 0, finalPrice: null }, quantity);

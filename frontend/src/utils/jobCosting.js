@@ -35,6 +35,9 @@ export function isJobLine(line) {
   return !!line && !!line.costing && typeof line.costing === 'object';
 }
 
+/** True when an offset rate was calculated for another quantity of the job than it has now. */
+export const offsetBehind = (service, job) => !!service.offset && positive(job.quantity) > 0 && positive(service.offset.per) !== positive(job.quantity);
+
 export function sheetsFor(material, quantity) {
   const total = positive(material?.sheetsPerPiece) * positive(quantity) + positive(material?.extraSheets);
   return material?.unit === 'own' ? Number(total.toFixed(3)) : Math.ceil(total - 1e-6);
@@ -108,6 +111,7 @@ export function jobProblem(job) {
     const name = String(s.name || '').trim();
     if (!name && (positive(s.rate) || s.outside)) return `${job.name}: select the service`;
     if (name && s.basis === 'job' && s.quantity != null && !(positive(s.quantity) > 0)) return `${job.name}: enter the quantity of ${name}`;
+    if (offsetBehind(s, job)) return `${job.name}: the offset rate is for ${s.offset.per}, not ${job.quantity}. Calculate it again or type the rate`;
     if (name && s.outside && !s.vendorId) return `${job.name}: select the vendor who does ${name}`;
   }
   const totals = jobTotals(job.costing, job.quantity);
@@ -131,7 +135,7 @@ export function jobForSave(job) {
     costing: {
       ...(costing.version === 2 ? { version: 2 } : {}),
       materials: (costing.materials || []).filter((m) => m.productId).map(({ _key, ...m }) => m),
-      services: (costing.services || []).filter((s) => String(s.name || '').trim()).map(({ _key, ...s }) => s),
+      services: (costing.services || []).filter((s) => String(s.name || '').trim()).map(({ _key, offsetForm, ...s }) => s),
       discount: positive(costing.discount),
       finalPrice: costing.finalPrice === '' ? null : costing.finalPrice ?? null,
     },
