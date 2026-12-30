@@ -72,6 +72,10 @@ const { prepareJobLines } = require('./jobCosting');
     const form = engine.applyPaperSelection(base, later.rates, { paperCategory, paperSizeId: '20x30', paperGsm });
     assert.deepEqual([form.reamRate500, form.paperGsm, form.sheetWidth], [rate, paperGsm, 20]);
   });
+  [['art_paper', '105', 10120], ['art_paper', '113', 10890], ['art_paper', '128', 12320], ['art_paper', '150', 14410], ['art_paper', '170', 16335], ['art_card', '200', 19250], ['art_card', '210', 20240], ['art_card', '230', 22165], ['art_card', '250', 24090], ['art_card', '300', 28875], ['art_card', '350', 33715]].forEach(([paperCategory, paperGsm, rate]) => {
+    const form = engine.applyPaperSelection(base, later.rates, { paperCategory, paperSizeId: '25x36', paperGsm });
+    assert.deepEqual([form.reamRate500, form.paperGsm, form.sheetWidth, form.sheetHeight], [rate, paperGsm, 25, 36]);
+  });
   // No rate is said so, not counted as 0.
   assert.equal(engine.calculateFullCost({ ...base, reamRate500: 0 }).problem, 'Paper rate not set');
   assert.equal(engine.calculateFullCost(base).problem, '');

@@ -101,6 +101,17 @@ export const DEFAULT_REAM_RATES = [
   { id: 'ac_20x30_250_n', category: 'art_card', sizeId: '20x30', sizeLabel: '20 × 30 in', gsm: '250', quality: 'normal', rate500: 18370 },
   { id: 'ac_20x30_300_n', category: 'art_card', sizeId: '20x30', sizeLabel: '20 × 30 in', gsm: '300', quality: 'normal', rate500: 22000 },
   { id: 'ac_20x30_350_n', category: 'art_card', sizeId: '20x30', sizeLabel: '20 × 30 in', gsm: '350', quality: 'normal', rate500: 25685 },
+  { id: 'ap_25x36_105_n', category: 'art_paper', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '105', quality: 'normal', rate500: 10120 },
+  { id: 'ap_25x36_113_n', category: 'art_paper', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '113', quality: 'normal', rate500: 10890 },
+  { id: 'ap_25x36_128_n', category: 'art_paper', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '128', quality: 'normal', rate500: 12320 },
+  { id: 'ap_25x36_150_n', category: 'art_paper', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '150', quality: 'normal', rate500: 14410 },
+  { id: 'ap_25x36_170_n', category: 'art_paper', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '170', quality: 'normal', rate500: 16335 },
+  { id: 'ac_25x36_200_n', category: 'art_card', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '200', quality: 'normal', rate500: 19250 },
+  { id: 'ac_25x36_210_n', category: 'art_card', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '210', quality: 'normal', rate500: 20240 },
+  { id: 'ac_25x36_230_n', category: 'art_card', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '230', quality: 'normal', rate500: 22165 },
+  { id: 'ac_25x36_250_n', category: 'art_card', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '250', quality: 'normal', rate500: 24090 },
+  { id: 'ac_25x36_300_n', category: 'art_card', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '300', quality: 'normal', rate500: 28875 },
+  { id: 'ac_25x36_350_n', category: 'art_card', sizeId: '25x36', sizeLabel: '25 × 36 in', gsm: '350', quality: 'normal', rate500: 33715 },
 
   // The sheets of the Ivory and Carbonless composing charts. No price given yet.
   { id: 'ec_22x28_r_n', category: 'every_card', sizeId: '22x28', sizeLabel: '22 × 28 in', gsm: 'R', quality: 'normal', rate500: 0 },
