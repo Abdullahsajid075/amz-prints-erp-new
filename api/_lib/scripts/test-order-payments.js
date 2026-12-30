@@ -6,6 +6,8 @@ const path = require('node:path');
 
 let tables = {};
 let failInsert = null;
+// Tables the database does not have yet, because the migration has not run.
+let missingTables = [];
 
 function from(name) {
   const filters = [];
@@ -40,6 +42,7 @@ function from(name) {
     then(resolve, reject) { return Promise.resolve().then(run).then(resolve, reject); },
   };
   function run() {
+    if (missingTables.includes(name)) return { data: null, error: { code: 'PGRST205', message: `Could not find the table ${name}` } };
     const rows = tables[name] || (tables[name] = []);
     if (action === 'insert') {
       if (failInsert === name) return { data: null, error: { message: 'simulated failure' } };
@@ -49,8 +52,10 @@ function from(name) {
     }
     if (action === 'upsert') {
       const key = name === 'settings' ? 'key' : 'id';
-      const found = rows.find((row) => row[key] === values[key]);
-      if (found) Object.assign(found, structuredClone(values)); else rows.push(structuredClone(values));
+      [values].flat().forEach((sent) => {
+        const found = rows.find((row) => row[key] === sent[key]);
+        if (found) Object.assign(found, structuredClone(sent)); else rows.push(structuredClone(sent));
+      });
       return { data: [values], error: null };
     }
     let match = rows.filter((row) => filters.every((test) => test(row)));
@@ -81,6 +86,10 @@ require.cache[mailerPath] = {
 process.env.ORDER_EMAIL_DELAY_MS = '40';
 process.env.ERP_CACHE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'erp-test-'));
 process.on('exit', () => fs.rmSync(process.env.ERP_CACHE_DIR, { recursive: true, force: true }));
+
+// Record ids are the time plus one of 1000 random numbers. Counting up keeps two of them from being the same here.
+let randomCalls = 0;
+Math.random = () => { randomCalls += 1; return ((randomCalls % 1000) + 0.5) / 1000; };
 
 const { dispatch } = require('../routes/dispatch');
 const { clearCache } = require('../lib/memoCache');
@@ -122,6 +131,7 @@ function reset() {
   address = '';
   onlyEmployees = false;
   failInsert = null;
+  missingTables = [];
   failEmail = null;
   emails = [];
   process.env.SMTP_USER = '';
@@ -318,8 +328,8 @@ const tests = {
     assert.deepEqual(saleSide(await paper()), saleSide(before));
 
     // Products bought before this existed can be filled in once. A price that is there stays.
-    delete tables.settings.find((s) => s.key === 'product_costs').value.paper;
-    await ok('PUT', '/settings', { note: 1 });
+    tables.product_purchase_prices = [];
+    clearCache();
     assert.equal((await ok('POST', '/products/fill-purchase-prices')).filled, 1);
     assert.ok([900, 1200].includes((await paper()).costPrice));
     assert.equal((await ok('POST', '/products/fill-purchase-prices')).filled, 0);
@@ -1913,7 +1923,7 @@ const tests = {
     const till = await ok('GET', '/pos/register');
     assert.deepEqual([till.current.id, till.cashMovements.cashIn], [open.current.id, 50]);
     const settings = await ok('GET', '/settings');
-    assert.deepEqual([settings.job_materials, settings.broadcasts, settings.pos], [{ paper: { sheetsPerPack: 100 } }, undefined, { autoPrint: false }]);
+    assert.deepEqual([tables.settings.find((s) => s.key === 'job_materials').value, settings.broadcasts, settings.pos], [{ paper: { sheetsPerPack: 100 } }, undefined, { autoPrint: false }]);
   },
 
   // ---------- Customers, CRM and the customer portal ----------
@@ -2122,6 +2132,106 @@ const tests = {
     row('users', 'u2').status = 'Inactive';
     await ok('DELETE', '/employees/e1');
     assert.equal(tables.employees.length, 0);
+  },
+
+  // ---------- What things cost us is for admins only ----------
+
+  async 'only an admin is sent purchase prices, buying costs and profit'() {
+    const COSTS = /"(costPrice|packCost|product_costs|job_materials|calculator_rates|profit)":|[:[]"?777\b/;
+    tables.users[1].permissions = ['*'];
+    tables.products = [{ id: 'paper', name: 'Paper', rate: 1000, stock: 50, product_type: 'Product', status: 'Active', variations: [] }];
+    tables.settings = [
+      { key: 'product_costs', value: { paper: 777 } },
+      { key: 'job_materials', value: { paper: { sheetsPerPack: 100, rate: 12, packCost: 777 } } },
+      { key: 'calculator_rates', value: { paper: { a: 777 } } },
+    ];
+    const line = (cost) => ({
+      productId: 'calc_1', productType: 'Product', name: 'Flyer job', quantity: 1, rate: 2000,
+      costing: { version: 2, materials: [{ productId: 'paper', name: 'Paper', unit: 'own', sheetsPerPiece: 2, rate: 1000, cost }], services: [] },
+    });
+    const send = { customerId: 'c1', customerName: 'Test', customerPhone: '03000000001', totalAmount: 2000 };
+    const byBoss = await ok('POST', '/orders', { ...send, products: [line(777)] });
+    // The browser of a staff login has no cost to send, and one it makes up is not believed.
+    const byStaff = await ok('POST', '/orders', { ...send, products: [line(1)] }, 'sales');
+    const quote = await ok('POST', '/quotations', { ...send, products: [line(undefined)] }, 'sales');
+    const costOf = (id) => row('orders', id).products[0].costing.materials[0].cost;
+    assert.deepEqual([byBoss, byStaff, quote].map((o) => costOf(o.id)), [777, 777, 777]);
+
+    const pages = ['/products', '/products/paper', '/products/inventory', '/settings', '/job-materials', '/orders', `/orders/${byBoss.id}`,
+      '/quotations', `/quotations/${quote.id}`, '/dashboard/bootstrap', '/lab', '/reports', '/job-templates'];
+    for (const page of pages) {
+      const seen = JSON.stringify(await ok('GET', page, {}, 'sales'));
+      assert.ok(!COSTS.test(seen), `${page} shows a cost to staff: ${seen.match(COSTS)}`);
+    }
+    assert.ok(!COSTS.test(JSON.stringify(byStaff)));
+    assert.equal((await ok('GET', '/products'))[0].costPrice, 777);
+    assert.equal((await ok('GET', `/orders/${byBoss.id}`)).products[0].costing.materials[0].cost, 777);
+    assert.equal(typeof (await ok('GET', '/reports')).summary.profit, 'number');
+
+    // A later price does not change what an order already cost, also when staff save it again.
+    await ok('PUT', '/products/paper', { costPrice: 900 });
+    await ok('PUT', `/orders/${byBoss.id}`, { ...await ok('GET', `/orders/${byBoss.id}`, {}, 'sales'), remarks: 'Changed' }, 'sales');
+    assert.deepEqual([row('orders', byBoss.id).remarks, costOf(byBoss.id)], ['Changed', 777]);
+    const made = await ok('POST', '/orders', { ...send, quotationId: quote.id, products: [line(undefined)] }, 'sales');
+    assert.equal(costOf(made.id), 777, 'the order keeps the cost of its quotation');
+
+    // Staff can still change a product or a paper, but not what it was bought for.
+    await ok('PUT', '/products/paper', { name: 'Paper A4', costPrice: 1 }, 'sales');
+    await ok('PUT', '/job-materials/paper', { sheetsPerPack: 200, rate: 10 }, 'sales');
+    assert.deepEqual([(await ok('GET', '/products'))[0].costPrice, (await ok('GET', '/job-materials')).paper], [900, { sheetsPerPack: 200, rate: 10, packCost: 777 }]);
+    await refused(403, 'POST', '/products/fill-purchase-prices', {}, 'sales');
+    assert.equal((await ok('POST', '/products/price-check', { productId: 'paper', price: 900 }, 'sales')).tooLow, true);
+    assert.equal((await ok('POST', '/products/price-check', { productId: 'paper', price: 901 }, 'sales')).tooLow, false);
+  },
+
+  async 'purchase prices work before the migration and are not lost by it'() {
+    tables.products = [{ id: 'a', name: 'A', rate: 10, variations: [] }, { id: 'b', name: 'B', rate: 10, variations: [] }];
+    const prices = async () => {
+      clearCache();
+      return Object.fromEntries((await ok('GET', '/products')).map((p) => [p.id, p.costPrice]));
+    };
+    const old = () => tables.settings.find((s) => s.key === 'product_costs');
+    missingTables = ['product_purchase_prices', 'cost_materials', 'cost_printing_rates', 'cost_finishing_rates'];
+    await ok('PUT', '/products/a', { costPrice: 5 });
+    assert.deepEqual([await prices(), old().value], [{ a: 5, b: null }, { a: 5 }]);
+    assert.equal((await ok('GET', '/cost-rates')).ready, false);
+    assert.match((await refused(409, 'POST', '/cost-rates/finishing', { name: 'Cutting', chargedPer: 'order', rate: '300' })).message, /migration/);
+
+    // The migration copies the list. The server still running the older version changes it once more.
+    tables.product_purchase_prices = [{ id: 'a', price: 5, updated_at: old().updated_at }];
+    missingTables = [];
+    Object.assign(old(), { value: { a: 6, b: 7 }, updated_at: new Date(Date.now() + 5).toISOString() });
+    assert.deepEqual(await prices(), { a: 6, b: 7 });
+    await new Promise((done) => { setTimeout(done, 10); });
+    await ok('PUT', '/products/a', { costPrice: 8 });
+    await ok('PUT', '/products/b', { costPrice: '' });
+    assert.deepEqual(await prices(), { a: 8, b: null }, 'a removed price does not come back from the old list');
+    assert.deepEqual(old().value, { a: 6, b: 7 }, 'the old list stays as it was');
+  },
+
+  async 'cost rates are checked, and only an admin can open them'() {
+    tables.products = [{ id: 'paper', name: 'Paper', product_type: 'Product' }, { id: 'design', name: 'Design', product_type: 'Service' }];
+    tables.users[1].permissions = ['*'];
+    for (const [method, path] of [['GET', '/cost-rates'], ['POST', '/cost-rates/materials'], ['PUT', '/cost-rates/materials/x']]) {
+      await refused(403, method, path, {}, 'sales');
+      await refused(401, method, path, {}, null);
+    }
+    const paper = { name: ' Art  paper ', gsm: '113', sheetSize: '12 X 18', sheetPrice: '4.1250', stockProductId: 'paper' };
+    const saved = await ok('POST', '/cost-rates/materials', paper);
+    assert.deepEqual([saved.name, saved.gsm, saved.sheetSize, saved.sheetPrice, saved.active, saved.updatedBy], ['Art paper', '113', '12x18', '4.1250', true, 'Boss']);
+    const printing = await ok('POST', '/cost-rates/printing', { machine: 'Digital', sheetSize: 'a4', colorMode: 'Full color', ratePerSide: '3', setupCharge: '' });
+    assert.deepEqual([printing.sheetSize, printing.setupCharge], ['A4', '0']);
+    await ok('POST', '/cost-rates/finishing', { name: 'Cutting', chargedPer: 'order', rate: '300' });
+    assert.equal((await ok('PUT', `/cost-rates/materials/${saved.id}`, { ...paper, sheetPrice: '5', active: false })).active, false);
+    const { ready, materials, finishing } = await ok('GET', '/cost-rates');
+    assert.deepEqual([ready, materials[0].sheetPrice, finishing.length], [true, '5', 1]);
+    // A rate that is missing or 0 is never saved.
+    for (const wrong of [{ sheetPrice: '' }, { sheetPrice: '0' }, { sheetPrice: '0.00' }, { sheetPrice: '-1' }, { sheetPrice: '1e3' }, { sheetPrice: '1.23456' }, { name: ' ' }, { sheetSize: '' }, { gsm: 'thick' }, { stockProductId: 'design' }]) {
+      await refused(400, 'POST', '/cost-rates/materials', { ...paper, ...wrong });
+    }
+    await refused(400, 'POST', '/cost-rates/finishing', { name: 'Cutting', chargedPer: 'metre', rate: '1' });
+    await refused(404, 'PUT', '/cost-rates/materials/gone', paper);
+    await refused(404, 'POST', '/cost-rates/toString', paper);
   },
 };
 

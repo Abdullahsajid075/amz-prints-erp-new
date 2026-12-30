@@ -23,6 +23,7 @@ import { DEFAULT_PRODUCT_CATEGORIES, DEFAULT_PRODUCT_MATERIALS, mergeInventorySe
 import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
 import useInventoryMode from '@/hooks/useInventoryMode';
 import { groupsForSave, groupsProblem } from '@/utils/productOptions';
+import { useAuth } from '@/context/AuthContext';
 import { priceProblem, purchasePrice, sellingPrice } from '@/utils/productPrices';
 import ProductForm from './ProductForm';
 
@@ -76,6 +77,7 @@ const PAGE = 60;
 const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [products, setProducts] = useState([]);
+  const { hasFullAccess: isAdmin } = useAuth();
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState({ field: 'name', dir: 'asc' });
@@ -216,7 +218,7 @@ const Products = () => {
       const optionGroups = groupsForSave(formData.optionGroups);
       const costPrice = Math.max(0, Number(((Number(formData.costPrice) || 0) / (service ? 1 : Number(formData.costQuantity) || 1)).toFixed(4)));
       // A purchase may have arrived since this form was opened, so an untouched purchase price is not sent.
-      const cost = editingProduct && costPrice === purchasePrice(editingProduct) ? {} : { costPrice };
+      const cost = !isAdmin || (editingProduct && costPrice === purchasePrice(editingProduct)) ? {} : { costPrice };
       const salePrice = Number(formData.salePrice) > 0 ? Number(formData.salePrice) : 0;
       const links = [...new Set((formData.mediaLinks || []).map((link) => link.trim()).filter(Boolean))];
       const validLink = (link) => {
@@ -452,8 +454,10 @@ const Products = () => {
           </div>
           {typeFilter === 'prices' && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg bg-orange-50 px-3 py-2 text-sm text-gray-800" data-testid="price-check-help">
-              <p className="min-w-0 flex-1 basis-60">These items have a price missing, or sell for no more than they cost. Edit each one, or fill missing purchase prices from purchases already received. Sale prices are not changed.</p>
-              <Button type="button" variant="outline" size="sm" className="bg-white" disabled={filling} onClick={fillPurchasePrices} data-testid="fill-purchase-prices">{filling ? 'Filling…' : 'Fill from purchases'}</Button>
+              <p className="min-w-0 flex-1 basis-60">{isAdmin
+                ? 'These items have a price missing, or sell for no more than they cost. Edit each one, or fill missing purchase prices from purchases already received. Sale prices are not changed.'
+                : 'These items have no sale price. Edit each one to add it.'}</p>
+              {isAdmin && <Button type="button" variant="outline" size="sm" className="bg-white" disabled={filling} onClick={fillPurchasePrices} data-testid="fill-purchase-prices">{filling ? 'Filling…' : 'Fill from purchases'}</Button>}
             </div>
           )}
           <div className="mt-2 max-w-md">

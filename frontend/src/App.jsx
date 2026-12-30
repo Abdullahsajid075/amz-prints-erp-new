@@ -46,6 +46,7 @@ import Accounts from '@/components/modules/accounts/Accounts';
 import POS from '@/components/modules/pos/POS';
 import POSSettings from '@/components/modules/pos/POSSettings';
 import PrintingCostCalculator from '@/components/modules/calculator/PrintingCostCalculator';
+import CostRates from '@/components/modules/calculator/CostRates';
 import PublicOrderTracking from '@/components/modules/tracking/PublicOrderTracking';
 import PublicSlipVerify from '@/components/modules/tracking/PublicSlipVerify';
 import PaymentDetails from '@/components/modules/tracking/PaymentDetails';
@@ -229,6 +230,7 @@ function AppRoutes() {
           <Route path="pos/statement" element={<Navigate to="/accounts/pos-statement" replace />} />
 
           <Route path="calculator" element={<PrintingCostCalculator />} />
+          <Route path="calculator/rates" element={<CostRates />} />
 
           <Route path="accounts" element={<Accounts />} />
           <Route path="accounts/payments" element={<Payments />} />

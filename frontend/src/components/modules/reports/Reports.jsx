@@ -13,6 +13,7 @@ import { formatCurrency, formatDate, isExpenseApproved } from '@/utils/helpers';
 import { sortBy } from '@/utils/sortBy';
 import SortBar from '@/components/shared/SortBar';
 import { buildDocumentFilename, formatDateRangeForFilename } from '@/utils/documentFilename';
+import { useAuth } from '@/context/AuthContext';
 import { useBrand } from '@/context/BrandContext';
 import { TrendingUp, TrendingDown, DollarSign, ShoppingBag, Calendar, Printer, FileSpreadsheet } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, Legend, AreaChart, Area } from 'recharts';
@@ -68,8 +69,10 @@ function downloadCsv(filename, csv) {
 
 const Reports = () => {
   const { primary, company } = useBrand();
+  // Profit is for admins. The server leaves it out of its own answers too.
+  const { hasFullAccess: isAdmin } = useAuth();
   const [period, setPeriod] = useState('monthly');
-  const [reportType, setReportType] = useState('pl');
+  const [reportType, setReportType] = useState(isAdmin ? 'pl' : 'sales');
   const [dateRange, setDateRange] = useState({ from: '', to: '' });
   const [lists, setLists] = useState({ orders: [], invoices: [], expenses: [], purchases: [], payments: [] });
   const { orders, payments, purchases: purchaseRows } = lists;
@@ -284,7 +287,7 @@ const Reports = () => {
             <Select value={reportType} onValueChange={setReportType}>
               <SelectTrigger data-testid="report-type-select"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {REPORT_TYPES.map((t) => (
+                {REPORT_TYPES.filter((t) => isAdmin || t.value !== 'pl').map((t) => (
                   <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
                 ))}
               </SelectContent>
@@ -324,7 +327,7 @@ const Reports = () => {
         <p className="text-sm text-gray-600">{dateRange.from || 'Start'} → {dateRange.to || 'Today'}</p>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid grid-cols-2 gap-4 ${isAdmin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
         <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="hidden sm:flex shrink-0 w-12 h-12 rounded-lg items-center justify-center" style={{ backgroundColor: '#10B981' }}><TrendingUp className="h-6 w-6 text-white" /></div>
           <div><p className="text-xs text-gray-500 uppercase font-medium">Total Income</p><p className="text-base sm:text-xl font-bold text-green-700">{formatCurrency(pl.income)}</p></div>
@@ -337,15 +340,15 @@ const Reports = () => {
           <div className="hidden sm:flex shrink-0 w-12 h-12 rounded-lg items-center justify-center" style={{ backgroundColor: '#8B5CF6' }}><ShoppingBag className="h-6 w-6 text-white" /></div>
           <div><p className="text-xs text-gray-500 uppercase font-medium">Purchases</p><p className="text-base sm:text-xl font-bold">{formatCurrency(pl.purchases)}</p></div>
         </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-3">
+        {isAdmin && <Card><CardContent className="p-4 flex items-center gap-3">
           <div className="hidden sm:flex shrink-0 w-12 h-12 rounded-lg items-center justify-center" style={{ backgroundColor: pl.profit >= 0 ? (primary || '#c84208') : '#EF4444' }}><DollarSign className="h-6 w-6 text-white" /></div>
           <div><p className="text-xs text-gray-500 uppercase font-medium">{pl.profit >= 0 ? 'Net Profit' : 'Net Loss'}</p><p className="text-base sm:text-xl font-bold" style={{ color: pl.profit >= 0 ? (primary || '#c84208') : '#EF4444' }}>{formatCurrency(Math.abs(pl.profit))}</p></div>
-        </CardContent></Card>
+        </CardContent></Card>}
       </div>
 
       <Tabs value={reportType} onValueChange={setReportType}>
         <TabsList className="grid w-full grid-cols-4 lg:grid-cols-8 no-print h-auto flex-wrap gap-1">
-          <TabsTrigger value="pl">P&L</TabsTrigger>
+          {isAdmin && <TabsTrigger value="pl">P&L</TabsTrigger>}
           <TabsTrigger value="sales">Sales</TabsTrigger>
           <TabsTrigger value="pos">POS</TabsTrigger>
           <TabsTrigger value="purchases">Purchases</TabsTrigger>
@@ -359,7 +362,7 @@ const Reports = () => {
           <SortBar value={sort} onChange={setSort} options={DETAIL_SORT_OPTS} />
         </div>
 
-        <TabsContent value="pl" className="space-y-4">
+        {isAdmin && <TabsContent value="pl" className="space-y-4">
           <Card><CardHeader><CardTitle>Profit & Loss Comparison</CardTitle></CardHeader><CardContent>
             <ResponsiveContainer width="100%" height={350}>
               <BarChart data={data.comparison}>
@@ -392,7 +395,7 @@ const Reports = () => {
               </ResponsiveContainer>
             </CardContent></Card>
           </div>
-        </TabsContent>
+        </TabsContent>}
 
         <TabsContent value="sales" className="space-y-4">
           <Card><CardHeader><CardTitle>Sales chart</CardTitle></CardHeader><CardContent>

@@ -1,5 +1,5 @@
 const {
-  COSTS_KEY, lineForSelection, productCosts, splitSelection, variationRowsFromBody,
+  COSTS_KEY, lineForSelection, splitSelection, variationRowsFromBody,
 } = require('../lib/productOptions');
 const { randomBytes, randomInt } = require('node:crypto');
 const { supabase } = require('../db');
@@ -18,6 +18,8 @@ const { loadOrderSync } = require('../lib/orderSync');
 const { id, today, nowTime, dateKey, num, truthy, send, sendError } = require('../lib/util');
 const { websiteCatalogSyncScript } = require('../lib/websiteCatalogSync');
 const { cachedRead, clearCache } = require('../lib/memoCache');
+const { loadPurchasePrices, savePurchasePrices } = require('../lib/purchasePrices');
+const { listRates, saveRate } = require('../lib/costRates');
 const { withPhotos, writeFile: saveCacheFile, readFile: readCacheFile } = require('../lib/photoCache');
 const {
   mapCustomer, mapOrder, mapProduct, mapInvoice, mapEmployee,
@@ -86,6 +88,7 @@ const {
   materialSetup,
   planJobBills,
   approvalNotice, approveJob, prepareJobLines,
+  buyingPrice, fillBuyingPrices,
   saveJobBills,
   settleJobStock,
   withoutCosting,
@@ -560,20 +563,20 @@ async function emailStageChange(order, previousStatus) {
 }
 resumeWaiting();
 
-/** Adds the purchase price for staff. Never used for the public website feed. */
+/** Adds the purchase price. It leaves the server only when an admin asked (lib/costPrivacy.js). */
 async function withCosts(products) {
-  const costs = productCosts(await getSettingsObject().catch(() => null));
+  const costs = await loadPurchasePrices().catch((err) => { console.error('purchase prices', dbErrorMessage(err)); return {}; });
   const add = (product) => ({ ...product, costPrice: costs[product.id] ?? null });
   return Array.isArray(products) ? products.map(add) : add(products);
 }
 
-/** A blank purchase price removes it. Forms that do not send one leave it as it is. */
-async function saveProductCost(productId, body) {
-  if (!Object.hasOwn(body, 'costPrice')) return;
-  const { [productId]: saved, ...rest } = productCosts(await getSettingsObject());
+/** A blank purchase price removes it. Forms that do not send one leave it as it is, and only an admin may set it. */
+async function saveProductCost(productId, body, user) {
+  if (!Object.hasOwn(body, 'costPrice') || !isAdminRole(user)) return;
+  const { [productId]: saved } = await loadPurchasePrices();
   const cost = body.costPrice === '' || body.costPrice == null ? null : Math.max(0, num(body.costPrice));
   if ((saved ?? null) === cost) return;
-  await saveSettingsObject({ [COSTS_KEY]: cost === null ? rest : { ...rest, [productId]: cost } });
+  await savePurchasePrices({ [productId]: cost }, userLabel(user));
 }
 
 /** Kept in the settings table but changed only by their own screens, so a settings page left open cannot put old copies back. */
@@ -941,6 +944,20 @@ async function settleJobs(saved, row, { deleting = false } = {}) {
   };
 }
 
+/** The pack price of a product: its purchase price, or the one typed in the calculator's paper list. */
+async function packPrices() {
+  const [prices, settings] = await Promise.all([loadPurchasePrices(), getSettingsObject()]);
+  const setup = materialSetup(settings);
+  return (productId) => prices[productId] || setup[productId]?.packCost || 0;
+}
+
+/** The lines as they are saved. What we paid is filled in here for staff, who never see it. */
+async function jobLinesToSave(user, products, savedProducts = [], costsFrom = savedProducts) {
+  const lines = prepareJobLines(products, savedProducts);
+  if (isAdminRole(user) || !jobLines(lines).length) return lines;
+  return fillBuyingPrices(lines, costsFrom, await packPrices());
+}
+
 /** The first job that uses a paper also fills in its pack size, so nobody types it twice. Its rate may be for that order only. */
 async function rememberMaterials(products) {
   const setup = materialSetup(await getSettingsObject());
@@ -1060,23 +1077,22 @@ function unitCosts(items, catalog) {
 async function rememberPurchasePrices(existing, row, arrived) {
   if (!isReceivedPurchaseStatus(row.status)) return;
   const catalog = await dbSelect('products', 'id,name,product_type,category');
-  const costs = productCosts(await getSettingsObject());
+  const costs = await loadPurchasePrices();
   const before = arrived ? new Map() : unitCosts(existing?.items, catalog);
   const changed = [...unitCosts(row.items, catalog)].filter(([productId, cost]) => {
     const saved = costs[productId];
     return cost !== saved && (arrived || saved == null || saved === before.get(productId));
   });
-  if (changed.length) await saveSettingsObject({ [COSTS_KEY]: { ...costs, ...Object.fromEntries(changed) } });
+  if (changed.length) await savePurchasePrices(Object.fromEntries(changed), row.purchase_no || 'purchase');
 }
 
 /** Purchase prices from goods already received, newest first, for products that have none. Returns how many were filled. */
 async function fillMissingPurchasePrices() {
-  const [catalog, purchases, settings] = await Promise.all([
+  const [catalog, purchases, costs] = await Promise.all([
     dbSelect('products', 'id,name,product_type,category'),
     dbSelect('purchases', 'id,date,created_at,status,items'),
-    getSettingsObject(),
+    loadPurchasePrices(),
   ]);
-  const costs = productCosts(settings);
   const found = {};
   const newest = (row) => `${dateKey(row.date)} ${row.created_at || ''}`;
   const received = purchases.filter((row) => isReceivedPurchaseStatus(row.status)).sort((a, b) => newest(b).localeCompare(newest(a)));
@@ -1086,7 +1102,7 @@ async function fillMissingPurchasePrices() {
     }
   }
   const count = Object.keys(found).length;
-  if (count) await saveSettingsObject({ [COSTS_KEY]: { ...costs, ...found } });
+  if (count) await savePurchasePrices(found, 'purchases');
   return count;
 }
 
@@ -2687,6 +2703,8 @@ async function dispatch(req, res) {
     const orderSyncRead = method === 'GET' && (path === '/orders/sync' || path === '/orders/revision');
     const user = await validateToken(token);
     if (!user) return sendError(res, 'Unauthorized', 401);
+    // Every other answer leaves without what things cost us.
+    res.showCosts = isAdminRole(user);
 
     // The same as /public/branding, with the stamp and signature that staff print on documents.
     if (method === 'GET' && path === '/branding') {
@@ -2905,7 +2923,7 @@ async function dispatch(req, res) {
     // Settings
     if (path === '/settings') {
       if (method === 'GET') {
-        const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, ...settings } = await getSettingsObject();
+        const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, [COSTS_KEY]: oldCosts, [MATERIALS_KEY]: papers, [RATES_KEY]: rates, ...settings } = await getSettingsObject();
         return send(res, settings);
       }
       if (method === 'PUT' || method === 'POST') {
@@ -2915,7 +2933,7 @@ async function dispatch(req, res) {
         const sent = Object.entries(body).filter(([key]) => !OWN_SCREEN_KEYS.includes(key) && !key.startsWith('agreement'));
         const rest = Object.fromEntries(sent.filter(([key]) => mayChange(key)));
         if (sent.length && !Object.keys(rest).length) return sendError(res, 'Only an administrator can change these settings.', 403);
-        const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, ...settings } = await saveSettingsObject(rest);
+        const { [LESSONS_KEY]: lessons, [TEMPLATES_KEY]: savedJobs, [COSTS_KEY]: oldCosts, [MATERIALS_KEY]: papers, [RATES_KEY]: rates, ...settings } = await saveSettingsObject(rest);
         return send(res, settings);
       }
     }
@@ -2934,6 +2952,22 @@ async function dispatch(req, res) {
       return send(res, value);
     }
 
+    // What material, printing and finishing cost, shared by every calculated product.
+    if (path === '/cost-rates' || path.startsWith('/cost-rates/')) {
+      if (!isAdminRole(user)) return sendError(res, 'Only an admin can open the cost rates.', 403);
+      if (path === '/cost-rates' && method === 'GET') return send(res, await listRates());
+      const [, , kind, rateId] = path.split('/').map(decodeURIComponent);
+      if (kind && (rateId ? method === 'PUT' : method === 'POST')) {
+        try {
+          return send(res, await saveRate(kind, rateId, body, userLabel(user)));
+        } catch (err) {
+          if (!err.statusCode) throw err;
+          return sendError(res, err.message, err.statusCode);
+        }
+      }
+      return sendError(res, `Not found: ${path}`, 404);
+    }
+
     if (path === '/job-materials' && method === 'GET') {
       return send(res, materialSetup(await getSettingsObject()));
     }
@@ -2944,7 +2978,9 @@ async function dispatch(req, res) {
       if (!product) return sendError(res, 'Product not found', 404);
       let entry;
       try { entry = cleanMaterialSetup(body); } catch (err) { return sendError(res, err.message, 400); }
-      await saveSettingsObject({ [MATERIALS_KEY]: { ...materialSetup(await getSettingsObject()), [materialId]: entry } });
+      const setup = materialSetup(await getSettingsObject());
+      if (!isAdminRole(user)) entry.packCost = num(setup[materialId]?.packCost);
+      await saveSettingsObject({ [MATERIALS_KEY]: { ...setup, [materialId]: entry } });
       return send(res, entry);
     }
 
@@ -2957,6 +2993,10 @@ async function dispatch(req, res) {
       const list = templatesOf({ [TEMPLATES_KEY]: data?.value });
       let next;
       if (method === 'POST') {
+        if (!isAdminRole(user)) {
+          const packPriceOf = await packPrices();
+          asArray(body.materials).filter(Boolean).forEach((m) => { m.cost = buyingPrice(m, packPriceOf); });
+        }
         try {
           next = addTemplate(list, body, { id: id('job'), by: user.name || user.username }).list;
         } catch (err) { return sendError(res, err.message, err.statusCode || 400); }
@@ -3595,7 +3635,13 @@ async function dispatch(req, res) {
         }
         return send(res, products);
       }
+      // Tells staff that a price is too low, without telling them the cost.
+      if (path === '/products/price-check' && method === 'POST') {
+        const cost = (await loadPurchasePrices())[String(body.productId || '')];
+        return send(res, { tooLow: cost > 0 && num(body.price) > 0 && num(body.price) <= cost });
+      }
       if (path === '/products/fill-purchase-prices' && method === 'POST') {
+        if (!isAdminRole(user)) return sendError(res, 'Only an admin can fill the purchase prices.', 403);
         return send(res, { filled: await fillMissingPurchasePrices() });
       }
       if (path === '/products/publish-website' && (method === 'POST' || method === 'PUT')) {
@@ -3624,7 +3670,7 @@ async function dispatch(req, res) {
         await saveProductRow(row, { mode: 'insert', replaceMedia: body.replaceMedia === true });
         const { data: created } = await supabase.from('products').select('*').eq('id', row.id).maybeSingle();
         await syncWebsiteCatalogFlags(created ? [created] : [row]);
-        await saveProductCost(row.id, body);
+        await saveProductCost(row.id, body, user);
         return send(res, await withCosts(mapProduct(created || row)));
       }
       const rid = decodeURIComponent(String(path.split('/')[2] || '').trim());
@@ -3670,7 +3716,7 @@ async function dispatch(req, res) {
         }
         const { data } = await supabase.from('products').select('*').eq('id', rid).maybeSingle();
         await syncWebsiteCatalogFlags(data ? [data] : [{ ...row, id: rid }]);
-        await saveProductCost(rid, body);
+        await saveProductCost(rid, body, user);
         return send(res, await withCosts(mapProduct(data || row)));
       }
       if (method === 'DELETE') {
@@ -4075,7 +4121,8 @@ async function dispatch(req, res) {
         }
         if (docType !== 'pos') body.trackingNumber = await nextTrackingNumber();
         const row = orderFromBody(body);
-        row.products = prepareJobLines(row.products);
+        const quoted = body.quotationId && jobLines(row.products).length ? await loadOrderByRef(body.quotationId) : null;
+        row.products = await jobLinesToSave(user, row.products, [], quoted?.products);
         if (docType === 'pos') {
           const soldBy = String(body.soldBy || body.cashier || '').trim();
           if (soldBy && !/\bBy\s+/i.test(String(row.remarks || ''))) {
@@ -4394,7 +4441,7 @@ async function dispatch(req, res) {
         row.id = existing.id;
         row.order_id = existing.order_id;
         row.tracking_number = existing.tracking_number;
-        row.products = prepareJobLines(row.products, existing.products);
+        row.products = await jobLinesToSave(user, row.products, existing.products);
         const quotation = String(existing.doc_type || '').toLowerCase() === 'quotation';
         // The order form knows only orders; a counter sale stays a counter sale.
         row.doc_type = existing.doc_type || 'Order';
@@ -4523,7 +4570,7 @@ async function dispatch(req, res) {
         }
         const row = orderFromBody(body);
         row.doc_type = 'Quotation';
-        row.products = prepareJobLines(row.products);
+        row.products = await jobLinesToSave(user, row.products);
         const { error: quoteError } = await supabase.from('orders').insert(row);
         if (quoteError) throw quoteError;
         return send(res, mapOrder(row));
@@ -4536,7 +4583,7 @@ async function dispatch(req, res) {
         const row = orderFromBody(body, existing);
         row.id = existing.id;
         row.doc_type = 'Quotation';
-        row.products = prepareJobLines(row.products);
+        row.products = await jobLinesToSave(user, row.products, existing.products);
         const { error: quoteError } = await supabase.from('orders').update(row).eq('id', existing.id);
         if (quoteError) throw quoteError;
         return send(res, mapOrder(row));
@@ -4945,7 +4992,7 @@ async function dispatch(req, res) {
           purchases: purchaseSum,
           payments: cashTotals(payments || []).cashIn,
           receivables,
-          profit: revenue - expenseSum - purchaseSum,
+          ...(isAdminRole(user) ? { profit: revenue - expenseSum - purchaseSum } : {}),
         },
       });
     }

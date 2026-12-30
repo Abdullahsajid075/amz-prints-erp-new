@@ -1,3 +1,5 @@
+const { withoutCosts } = require('./costPrivacy');
+
 function id(prefix = 'row') {
   return `${prefix}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 }
@@ -56,7 +58,7 @@ function jsonOk(payload, status = 200) {
 }
 
 /** Match GAS jsonResponse_ behavior: frontend stripStatus expects _status on object */
-function send(res, payload, status = 200) {
+function send(res, answer, status = 200) {
   // A route that already streamed/ended the response (e.g. /public/catalog.js
   // setting its own content-type and writing bytes directly) must never be
   // written to again — doing so throws ERR_HTTP_HEADERS_ALREADY_SENT, and
@@ -65,6 +67,8 @@ function send(res, payload, status = 200) {
   // terminates on unhandled rejections by default) instead of just failing
   // one request.
   if (res.headersSent) return undefined;
+  // Only dispatch sets this, once it knows that the login is an admin.
+  const payload = res.showCosts === true ? answer : withoutCosts(answer);
   if (Array.isArray(payload)) {
     // Frontend expects array as data root — gasClient uses stripStatus on object only
     // GAS returns raw JSON array. Mirror that.
