@@ -300,10 +300,13 @@ const Products = () => {
       const save = (body) => (editingProduct
         ? productsAPI.update(editingProduct.id, body)
         : productsAPI.create(body));
-      await save(payload);
+      const { data: saved } = await save(payload);
       toast.success(editingProduct
         ? (service ? 'Service updated' : 'Product updated')
         : (service ? 'Service created' : 'Product created'));
+      const { orders = 0, invoices = 0, failed } = saved?.renamed || {};
+      if (orders || invoices) toast.message(`New name written on ${orders} order(s) and ${invoices} invoice(s)`);
+      if (failed) toast.error('The product was saved, but some orders still show its old name. Save the old name again, then the new one.', { duration: 10000 });
       try {
         const pub = await productsAPI.publishWebsite();
         const n = Number(pub?.data?.published || pub?.data?.count || 0);

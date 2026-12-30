@@ -2209,6 +2209,36 @@ const tests = {
     assert.deepEqual(old().value, { a: 6, b: 7 }, 'the old list stays as it was');
   },
 
+  async 'a new product name is written on its orders and invoices'() {
+    tables.products = [
+      { id: 'p1', name: 'Shirt', rate: 500, product_type: 'Product', stock: 0 },
+      { id: 'p2', name: 'Shirt Box', rate: 50, product_type: 'Product', stock: 0 },
+    ];
+    const lines = [
+      { productId: 'p1', name: 'Shirt', quantity: 2, rate: 450, discount: 100 },
+      { productId: 'p1', name: 'Shirt — XL', variationName: 'XL', quantity: 1, rate: 500 },
+      { productId: 'p2', name: 'Shirt Box', quantity: 1, rate: 50 },
+      { name: 'shirt', quantity: 1, rate: 500 },
+      { productId: 'job_1', name: 'Shirt', quantity: 1, rate: 900, costing: { materials: [{ productId: 'p1', name: 'Shirt', taken: 3 }, { productId: 'p2', name: 'Shirt Box' }], services: [{ name: 'Shirt' }] } },
+    ];
+    tables.orders = [
+      { id: 'o1', order_id: 'ORD-1', status: 'Printing', products: lines, total_amount: 2850 },
+      { id: 'o2', order_id: 'ORD-2', status: 'Printing', products: [lines[2]], total_amount: 50 },
+    ];
+    tables.invoices = [{ id: 'i1', order_id: 'ORD-1', total: 2850, paid: 0, items: [{ productId: 'p1', name: 'Shirt — XL', quantity: 1, rate: 500, sourceOrderId: 'ORD-1' }] }];
+    const untouched = structuredClone(tables.orders[1]);
+
+    assert.deepEqual((await ok('PUT', '/products/p1', { rate: 600 })).renamed, { orders: 0, invoices: 0 });
+    assert.deepEqual((await ok('PUT', '/products/p1', { name: 'Polo Shirt' })).renamed, { orders: 1, invoices: 1 });
+    const [order] = tables.orders;
+    assert.deepEqual(order.products.map((line) => line.name), ['Polo Shirt', 'Polo Shirt — XL', 'Shirt Box', 'Polo Shirt', 'Shirt']);
+    assert.deepEqual(order.products[0], { ...lines[0], name: 'Polo Shirt' }, 'price, quantity and discount stay');
+    assert.deepEqual(order.products[4].costing, { materials: [{ productId: 'p1', name: 'Polo Shirt', taken: 3 }, { productId: 'p2', name: 'Shirt Box' }], services: [{ name: 'Shirt' }] });
+    assert.deepEqual([order.total_amount, order.status], [2850, 'Printing']);
+    assert.equal(tables.invoices[0].items[0].name, 'Polo Shirt — XL');
+    assert.deepEqual(tables.orders[1], untouched);
+  },
+
   async 'company worth is the assets plus the stock at purchase price, for admins'() {
     tables.products = [
       { id: 'a', name: 'Paper', category: 'Paper', product_type: 'Product', stock: 2.5 },
