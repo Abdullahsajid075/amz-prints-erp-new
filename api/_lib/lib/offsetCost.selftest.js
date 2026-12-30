@@ -1,6 +1,8 @@
 /** The AI Agent's offset sums against the ones the Cost Calculator shows. */
 const assert = require('node:assert/strict');
-const { FINISHING, CATEGORIES, cleanRates, offsetCost, sheetsNeeded } = require('./offsetCost');
+const { FINISHING, CATEGORIES, cleanRates, offsetCost, offsetSpecs, sheetsNeeded } = require('./offsetCost');
+
+const { prepareJobLines } = require('./jobCosting');
 
 (async () => {
   const engine = await import('../../../frontend/src/utils/printingCostEngine.js');
@@ -77,5 +79,12 @@ const { FINISHING, CATEGORIES, cleanRates, offsetCost, sheetsNeeded } = require(
   assert.deepEqual(saved, { paper: { ps_23x36_55_n: 3200, x: 0 }, plates: { 1: 1300, 2: 0, 4: 0 }, profitPct: 30 });
   assert.equal(engine.ratesFromServer(saved).rates[0].rate500, 3200);
   assert.equal(engine.ratesFromServer(saved).rates[2].rate500, 4600);
+  // A job row keeps what was calculated, not what it cost.
+  const row = { offset: { per: 100, quantity: '200', unit: 'mm', sheet: '20x30', colourPlateCost: 3000, profitPct: 20 } };
+  const { offset } = offsetSpecs(row);
+  assert.deepEqual([offset.per, offset.quantity, offset.unit, offset.sheet, 'colourPlateCost' in offset, 'profitPct' in offset], [100, 200, 'mm', '20x30', false, false]);
+  assert.deepEqual([offsetSpecs({}), offsetSpecs({ offset: 'x' })], [{}, {}]);
+  const [{ costing }] = prepareJobLines([{ name: 'Flyer', quantity: 100, costing: { version: 2, services: [{ name: 'Offset printing', quantity: 1, rate: 500, ...row }] } }]);
+  assert.equal(costing.services[0].offset.per, 100);
   console.log('offset cost ok');
 })().catch((err) => { console.error(err); process.exit(1); });

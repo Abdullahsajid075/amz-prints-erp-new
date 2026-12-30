@@ -70,4 +70,18 @@ function offsetCost(form) {
   return { pieces, requiredSheets, wastageSheets, finalSheets, parts, finishing, total, customerRate, customerPerPiece: quantity ? customerRate / quantity : 0 };
 }
 
-module.exports = { CATEGORIES, FINISHING, RATES_KEY, REAM_SHEETS, cleanRates, offsetCost, sheetsNeeded };
+/** What an offset row of a print job was calculated for. No cost or profit is kept here: staff can read it. */
+function offsetSpecs(row) {
+  const raw = row && row.offset;
+  if (!raw || typeof raw !== 'object' || !(amount(raw.per) > 0)) return {};
+  const word = (value) => String(value ?? '').trim().slice(0, 40);
+  return {
+    offset: {
+      ...Object.fromEntries(['per', 'quantity', 'width', 'height', 'cutWidth', 'cutHeight', 'wastage', 'margin'].map((key) => [key, amount(raw[key])])),
+      unit: raw.unit === 'mm' ? 'mm' : 'inch',
+      ...Object.fromEntries(['category', 'sheet', 'gsm', 'quality', 'colour', 'sides'].map((key) => [key, word(raw[key])])),
+    },
+  };
+}
+
+module.exports = { CATEGORIES, FINISHING, RATES_KEY, REAM_SHEETS, cleanRates, offsetCost, offsetSpecs, sheetsNeeded };
