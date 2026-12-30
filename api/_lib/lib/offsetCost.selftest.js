@@ -62,6 +62,12 @@ const { prepareJobLines } = require('./jobCosting');
   // The price of a paper does not depend on what was picked before it.
   const pick = (form, paperSizeId, paperGsm) => engine.applyPaperSelection(form, engine.DEFAULT_REAM_RATES, { paperSizeId, paperGsm });
   assert.equal(pick(pick(base, '17x27', '55'), '23x36', '80').reamRate500, pick(base, '23x36', '80').reamRate500);
+  // Rates saved before Art Paper and Art Card were added get these too, on every computer.
+  const later = engine.ratesFromServer(cleanRates({ paper: { ps_23x36_55_n: 3200 }, plates: {}, profitPct: 0 }));
+  [['art_paper', '105', 11110], ['art_paper', '113', 11951.5], ['art_paper', '128', 13541], ['art_paper', '150', 15867.5], ['art_paper', '170', 17985], ['art_card', '200', 21153], ['art_card', '210', 22214.5], ['art_card', '230', 24326.5], ['art_card', '250', 26444], ['art_card', '300', 31735], ['art_card', '350', 37020.5]].forEach(([paperCategory, paperGsm, rate]) => {
+    const form = engine.applyPaperSelection(base, later.rates, { paperCategory, paperSizeId: '23x36', paperGsm, paperQuality: 'good' });
+    assert.deepEqual([form.reamRate500, form.paperGsm, form.sheetWidth], [rate, paperGsm, 23]);
+  });
   // No rate is said so, not counted as 0.
   assert.equal(engine.calculateFullCost({ ...base, reamRate500: 0 }).problem, 'Paper rate not set');
   assert.equal(engine.calculateFullCost(base).problem, '');

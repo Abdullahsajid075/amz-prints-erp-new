@@ -14,6 +14,8 @@ export const COLOUR_PLATE_STORAGE_KEY = 'amz_colour_plate_costs_v1';
 
 export const PAPER_CATEGORIES = [
   { id: 'paper_sheet', label: 'Paper Sheet' },
+  { id: 'art_paper', label: 'Art Paper' },
+  { id: 'art_card', label: 'Art Card' },
   { id: 'box_board', label: 'Box Board Card' },
   { id: 'every_card', label: 'Every Card' },
   { id: 'carbonless', label: 'Carbon Less' },
@@ -75,6 +77,19 @@ export const DEFAULT_REAM_RATES = [
   { id: 'ps_17x27_80_g', category: 'paper_sheet', sizeId: '17x27', sizeLabel: '17 × 27 in', gsm: '80', quality: 'good', rate500: 5600 },
   { id: 'ps_17x27_100_n', category: 'paper_sheet', sizeId: '17x27', sizeLabel: '17 × 27 in', gsm: '100', quality: 'normal', rate500: 0 },
   { id: 'ps_17x27_100_g', category: 'paper_sheet', sizeId: '17x27', sizeLabel: '17 × 27 in', gsm: '100', quality: 'good', rate500: 7000 },
+
+  // Art Paper and Art Card 23 × 36, price list of 2026-12-30 plus 10% for market changes, as asked. One quality.
+  { id: 'ap_23x36_105_n', category: 'art_paper', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '105', quality: 'normal', rate500: 11110 },
+  { id: 'ap_23x36_113_n', category: 'art_paper', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '113', quality: 'normal', rate500: 11951.5 },
+  { id: 'ap_23x36_128_n', category: 'art_paper', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '128', quality: 'normal', rate500: 13541 },
+  { id: 'ap_23x36_150_n', category: 'art_paper', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '150', quality: 'normal', rate500: 15867.5 },
+  { id: 'ap_23x36_170_n', category: 'art_paper', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '170', quality: 'normal', rate500: 17985 },
+  { id: 'ac_23x36_200_n', category: 'art_card', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '200', quality: 'normal', rate500: 21153 },
+  { id: 'ac_23x36_210_n', category: 'art_card', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '210', quality: 'normal', rate500: 22214.5 },
+  { id: 'ac_23x36_230_n', category: 'art_card', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '230', quality: 'normal', rate500: 24326.5 },
+  { id: 'ac_23x36_250_n', category: 'art_card', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '250', quality: 'normal', rate500: 26444 },
+  { id: 'ac_23x36_300_n', category: 'art_card', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '300', quality: 'normal', rate500: 31735 },
+  { id: 'ac_23x36_350_n', category: 'art_card', sizeId: '23x36', sizeLabel: '23 × 36 in', gsm: '350', quality: 'normal', rate500: 37020.5 },
 
   // The sheets of the Ivory and Carbonless composing charts. No price given yet.
   { id: 'ec_22x28_r_n', category: 'every_card', sizeId: '22x28', sizeLabel: '22 × 28 in', gsm: 'R', quality: 'normal', rate500: 0 },
@@ -418,7 +433,10 @@ export function applyComposingSize(form, chart, row, useComposing = true) {
 export function applyComposingRow(form, rates, chart, row, useComposing) {
   return applyPaperSelection(applyComposingSize(form, chart, row, useComposing), rates, {
     paperSizeId: chart.id,
-    paperCategory: CHART_PAPER[chart.id] || 'paper_sheet',
+    // The paper already chosen stays when it comes in this sheet, such as Art Card on 23 × 36.
+    paperCategory: sizesForCategory(rates, form.paperCategory).some((size) => size.id === chart.id)
+      ? form.paperCategory
+      : CHART_PAPER[chart.id] || 'paper_sheet',
   });
 }
 

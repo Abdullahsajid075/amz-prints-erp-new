@@ -9,7 +9,6 @@ import OffsetRateDialog from '@/components/modules/calculator/OffsetRateDialog';
 import LineVariations from '@/components/shared/LineVariations';
 import ProductPicker from '@/components/shared/ProductPicker';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
-import { useAuth } from '@/context/AuthContext';
 import { vendorsAPI } from '@/services/api';
 import { formatCurrency } from '@/utils/helpers';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
@@ -107,11 +106,11 @@ function StockLine({ material, count, product }) {
 /** One print job: a note line for the customer, and the products and services that make its price. */
 export default function JobCostingEditor({ job, onChange, catalog = [], vendors = [], onVendorAdded, onProductAdded, onProductChanged, setup = {}, testId = 'job' }) {
   const markUnsaved = useMarkUnsaved();
-  const { hasFullAccess: isAdmin } = useAuth();
+  const { hasFullAccess: isAdmin, canAccessModule } = useAuth();
   const listId = useId();
   const noteId = useId();
   const quantityBox = useRef(null);
-  const canCalculate = useAuth().canAccessModule('calculator');
+  const canCalculate = canAccessModule('calculator');
   // The offset row being calculated; -1 is a new one.
   const [offsetRow, setOffsetRow] = useState(null);
   const [vendorFor, setVendorFor] = useState(-1);
