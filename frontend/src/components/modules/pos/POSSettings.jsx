@@ -61,7 +61,7 @@ const POSSettings = () => {
   const chosen = products.filter((p) => selected[p.id]);
   const printChosen = (list, { allowZeroStock = false } = {}) => {
     const sticker = posStickerPayload(form);
-    const result = printPriceTags(list, { company, ...sticker, allowZeroStock });
+    const result = printPriceTags(list, { company, ...sticker, allowZeroStock, catalog: products });
     const copies = collectPriceTagCopies(list, { allowZeroStock }).reduce((s, r) => s + r.copies, 0);
     if (result?.reason === 'no_stock') {
       toast.error('Nothing to print. Add stock, pick a product, or print selected (prints 1 black tag even if stock is 0).');

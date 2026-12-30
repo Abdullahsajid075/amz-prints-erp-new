@@ -1,4 +1,4 @@
-import { productBarcodeCode } from './productBarcode.js';
+import { shortBarcode } from './productBarcode.js';
 
 /** Any-word matching for catalog search (order form, POS, etc.). */
 
@@ -85,7 +85,7 @@ export function findProductByBarcode(products, code) {
         variation?.sku,
         variation?.barcode,
         variation?.id,
-        productBarcodeCode(product, variation),
+        shortBarcode(product.id, variation?.id),
       ].map(normCode);
       if (candidates.includes(needle)) return { product, variation };
     }
@@ -96,7 +96,7 @@ export function findProductByBarcode(products, code) {
       product?.sku,
       product?.barcode,
       product?.id,
-      productBarcodeCode(product),
+      shortBarcode(product?.id),
     ].map(normCode);
     if (candidates.includes(needle)) {
       return { product, variation: null };

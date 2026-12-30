@@ -24,7 +24,9 @@ export const DEFAULT_INVENTORY_SETTINGS = {
 export const POS_STICKER_PRESETS = [
   { id: 'pos80', label: 'POS 80×40 mm', widthMm: 80, heightMm: 40 },
   { id: '50x30', label: '50×30 mm', widthMm: 50, heightMm: 30 },
+  { id: '50x25', label: '50×25 mm', widthMm: 50, heightMm: 25 },
   { id: '40x30', label: '40×30 mm', widthMm: 40, heightMm: 30 },
+  { id: '38x25', label: '38×25 mm', widthMm: 38, heightMm: 25 },
 ];
 
 export const DEFAULT_POS_SETTINGS = {

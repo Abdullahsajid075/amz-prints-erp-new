@@ -6,10 +6,11 @@ import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { productsAPI, purchasesAPI, ordersAPI, settingsAPI, jobMaterialsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
-import { Warehouse, Search, Package, Settings, Save } from 'lucide-react';
+import { Warehouse, Search, Package, Settings, Save, Barcode } from 'lucide-react';
 import UpcomingItems from './UpcomingItems';
+import StickerDialog from './StickerDialog';
 import { isTypedLine, purchaseState } from '@/utils/purchaseOrder';
-import { mergeInventorySettings } from '@/utils/moduleSettings';
+import { mergeInventorySettings, mergePosSettings, posStickerPayload } from '@/utils/moduleSettings';
 import { isServiceItem, tracksInventory } from '@/utils/inventoryTrack';
 import { isOpenBookingOrder } from '@/utils/purchaseNeeds';
 import useInventoryMode from '@/hooks/useInventoryMode';
@@ -34,6 +35,8 @@ const Inventory = () => {
   const [draftStock, setDraftStock] = useState({});
   const [savingId, setSavingId] = useState('');
   const [materials, setMaterials] = useState({});
+  const [sticker, setSticker] = useState(() => posStickerPayload());
+  const [stickerProducts, setStickerProducts] = useState(null);
   const { active: allowManualStock } = useInventoryMode();
 
   const load = useCallback(async () => {
@@ -65,6 +68,7 @@ const Inventory = () => {
   useEffect(() => {
     settingsAPI.get().then((res) => {
       setLowDefault(mergeInventorySettings(res.data || {}).defaultLowStock);
+      setSticker(posStickerPayload(mergePosSettings(res.data || {})));
     }).catch(() => {});
   }, []);
 
@@ -139,6 +143,12 @@ const Inventory = () => {
     }
   };
 
+  const stickerButton = (product) => (
+    <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => setStickerProducts([product])} aria-label={`Print stickers for ${product.name}`} data-testid={`inventory-sticker-${product.id}`}>
+      <Barcode className="h-4 w-4 mr-1" />Stickers
+    </Button>
+  );
+
   const stats = {
     total: rows.length,
     inStock: rows.filter((r) => r.badge.label === 'In Stock').length,
@@ -158,9 +168,14 @@ const Inventory = () => {
                 : 'On-hand quantity updates when a purchase is Received. Manual add/remove is locked. Turn on Inventory Mode in Product settings to correct stock.'}
             </p>
           </div>
-          <Button asChild variant="outline">
-            <Link to="/warehouse/inventory/settings"><Settings className="h-4 w-4 mr-1" />Product settings</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" className="text-white" style={{ backgroundColor: '#c84208' }} disabled={loading || !rows.length} onClick={() => setStickerProducts(rows)} data-testid="inventory-stickers">
+              <Barcode className="h-4 w-4 mr-1" />Print stickers
+            </Button>
+            <Button asChild variant="outline">
+              <Link to="/warehouse/inventory/settings"><Settings className="h-4 w-4 mr-1" />Product settings</Link>
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -213,6 +228,7 @@ const Inventory = () => {
                     <th className="text-right py-3 px-3 text-xs uppercase font-semibold text-gray-600">Reserved</th>
                     <th className="text-right py-3 px-3 text-xs uppercase font-semibold text-gray-600">Upcoming</th>
                     <th className="text-left py-3 px-3 text-xs uppercase font-semibold text-gray-600">Status</th>
+                    <th className="hidden text-right py-3 px-3 text-xs uppercase font-semibold text-gray-600 md:table-cell">Stickers</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -221,6 +237,7 @@ const Inventory = () => {
                       <td className="py-3 px-3">
                         <p className="font-semibold" style={{ color: '#24211e' }}>{p.name}</p>
                         <p className="text-xs text-gray-500">{[p.sku, p.category].filter(Boolean).join(' · ')}</p>
+                        <div className="mt-2 md:hidden">{stickerButton(p)}</div>
                       </td>
                       <td className="py-3 px-3 text-right font-bold">
                         <div className="inline-flex items-center justify-end gap-1">
@@ -283,6 +300,7 @@ const Inventory = () => {
                           )}
                         </div>
                       </td>
+                      <td className="hidden py-3 px-3 text-right md:table-cell">{stickerButton(p)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -291,6 +309,7 @@ const Inventory = () => {
           )}
         </CardContent>
       </Card>
+      {stickerProducts && <StickerDialog products={stickerProducts} catalog={products} sticker={sticker} onClose={() => setStickerProducts(null)} />}
     </div>
   );
 };

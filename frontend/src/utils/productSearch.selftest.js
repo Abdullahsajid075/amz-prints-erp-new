@@ -1,3 +1,4 @@
+import { shortBarcode } from './productBarcode.js';
 import { findProductByBarcode, productMatchesQuery, wholeWordsFirst } from './productSearch.js';
 
 function assert(cond, msg) {
@@ -35,6 +36,10 @@ assert(varHit?.product?.id === 'p2' && varHit.variation?.id === 'v-white', 'vari
 
 const idHit = findProductByBarcode(catalog, 'p1');
 assert(idHit?.product?.id === 'p1', 'id fallback scan');
+
+const stickerHit = findProductByBarcode(catalog, shortBarcode('p2', 'v-white'));
+assert(stickerHit?.variation?.id === 'v-white', 'sticker number scan');
+assert(findProductByBarcode(catalog, 'TEE').variation === null, 'the product SKU does not pick a choice');
 
 assert(findProductByBarcode(catalog, 'missing') == null, 'unknown barcode');
 assert(findProductByBarcode(catalog, '  ') == null, 'blank ignored');
