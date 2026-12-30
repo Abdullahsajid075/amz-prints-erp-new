@@ -278,6 +278,12 @@ const admin = { name: 'Owner', role: 'Admin', permissions: [] };
   // 63 + 4 sheets of Rs 15.2, and plates.
   assert.deepEqual((await price({})).card.price, { cost: 4018.4, profitPct: undefined, customerRate: undefined, customerPerPiece: undefined });
   assert.deepEqual((await price({ profit_percent: 25 })).card.price, { cost: 4018.4, profitPct: 25, customerRate: 5023, customerPerPiece: 5.02 });
+  assert.equal((await price({ sides: '2' })).card.price.cost, 7018.4);
+  // Without a sheet the cheapest saved one is taken: 48 + 3 sheets of Rs 18 beat 63 + 4 of Rs 15.2.
+  const twoSheets = { ...calculator, paper: [...calculator.paper, { type: 'Paper Sheet', size: '23x36', gsm: '80', quality: 'normal', rate: 9000 }] };
+  assert.equal((await price({ sheet_size: undefined }, twoSheets)).card.save.form.sheetPreset, '23x36');
+  assert.equal((await price({ sheet_size: undefined })).card.price.cost, 4018.4);
+  assert.match((await price({ sheet_size: undefined, gsm: '130' })).error, /which sheet/);
   assert.equal((await price({}, { ...calculator, profitPct: 25 })).card.price.customerRate, 5023);
   assert.equal((await price({ gsm: '68' })).card.save.form.paperQuality, 'good');
   assert.equal((await price({ gsm: '130', ream_rate: 10000, plate_cost: 2800, finishing: [{ process: 'lamination', basis: 'perPiece', amount: 2 }] })).card.price.cost, 1340 + 2800 + 2000);

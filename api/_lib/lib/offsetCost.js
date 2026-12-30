@@ -2,6 +2,8 @@
  * What an offset job costs and what the customer pays.
  * frontend/src/utils/printingCostEngine.js holds the same sums for the Cost Calculator;
  * the test compares them.
+ * Plates with tracing and the press run are rates for one side: two sides cost exactly twice as
+ * much. Sheets, wastage, paper and finishing are the same for one or two sides.
  */
 const REAM_SHEETS = 500;
 const CATEGORIES = { 'Paper Sheet': 'paper_sheet', 'Box Board Card': 'box_board', 'Every Card': 'every_card', 'Carbon Less': 'carbonless' };
@@ -28,28 +30,36 @@ function cleanRates(body) {
 function piecesPerSheet(form) {
   const width = toMm(form.sheetWidth, form.sheetUnit) - toMm(form.margin, form.sheetUnit) * 2;
   const height = toMm(form.sheetHeight, form.sheetUnit) - toMm(form.margin, form.sheetUnit) * 2;
-  const w = toMm(form.printWidth, form.unit);
-  const h = toMm(form.printHeight, form.unit);
+  const w = toMm(form.printWidth || form.finishedWidth, form.unit);
+  const h = toMm(form.printHeight || form.finishedHeight, form.unit);
   if (!(width > 0 && height > 0 && w > 0 && h > 0)) return 0;
   // A hair of tolerance, so that inches turned into millimetres do not lose a piece.
-  const fit = (space, piece) => Math.floor(space / piece + 1e-9);
+  const fit = (space, piece) => Math.floor(space / piece + 1e-4);
   return Math.max(fit(width, w) * fit(height, h), fit(width, h) * fit(height, w));
+}
+
+/** Sheets for a job. The number of printed sides never changes it. */
+function sheetsNeeded(quantity, pieces, wastagePct) {
+  // Without the tolerance 7% of 100 sheets would round up to 8.
+  const up = (value) => Math.max(0, Math.ceil(value - 1e-9));
+  const requiredSheets = pieces > 0 ? up(amount(quantity) / pieces) : 0;
+  const wastageSheets = up(requiredSheets * amount(wastagePct) / 100);
+  return { requiredSheets, wastageSheets, finalSheets: requiredSheets + wastageSheets };
 }
 
 function offsetCost(form) {
   const quantity = amount(form.quantity);
   const pieces = piecesPerSheet(form);
-  const requiredSheets = pieces ? Math.ceil(quantity / pieces) : 0;
-  const wastageSheets = Math.ceil(requiredSheets * (amount(form.wastagePct) / 100));
-  const finalSheets = requiredSheets + wastageSheets;
+  const { requiredSheets, wastageSheets, finalSheets } = sheetsNeeded(quantity, pieces, form.wastagePct);
+  const sides = String(form.sides) === '2' ? 2 : 1;
   const finishing = Object.keys(FINISHING).filter((key) => form.finishing?.[key]?.enabled).map((key) => ({
     name: FINISHING[key],
     cost: amount(form.finishing[key].amount) * (form.finishing[key].mode === 'fixed' ? 1 : quantity),
   }));
   const parts = {
     paper: (finalSheets / REAM_SHEETS) * amount(form.reamRate500),
-    plates: amount(form.colourPlateCost),
-    press: finalSheets * amount(form.machineCostPerSheet) * (String(form.sides) === '2' ? 2 : 1),
+    plates: amount(form.colourPlateCost) * sides,
+    press: finalSheets * amount(form.machineCostPerSheet) * sides,
     labour: amount(form.labourCost),
     packing: amount(form.packingCost),
     delivery: amount(form.deliveryCost),
@@ -60,4 +70,4 @@ function offsetCost(form) {
   return { pieces, requiredSheets, wastageSheets, finalSheets, parts, finishing, total, customerRate, customerPerPiece: quantity ? customerRate / quantity : 0 };
 }
 
-module.exports = { CATEGORIES, FINISHING, RATES_KEY, REAM_SHEETS, cleanRates, offsetCost };
+module.exports = { CATEGORIES, FINISHING, RATES_KEY, REAM_SHEETS, cleanRates, offsetCost, sheetsNeeded };
