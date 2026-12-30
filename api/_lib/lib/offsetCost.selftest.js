@@ -76,6 +76,23 @@ const { prepareJobLines } = require('./jobCosting');
     const form = engine.applyPaperSelection(base, later.rates, { paperCategory, paperSizeId: '25x36', paperGsm });
     assert.deepEqual([form.reamRate500, form.paperGsm, form.sheetWidth, form.sheetHeight], [rate, paperGsm, 25, 36]);
   });
+  Object.entries({
+    '20x30': { 200: 960, 210: 1010, 220: 1060, 230: 1100, 250: 1200, 270: 1300, 280: 1340, 300: 1440 },
+    '23x36': { 200: 1320, 210: 1390, 220: 1460, 230: 1520, 250: 1660, 270: 1790, 280: 1850, 300: 1990 },
+    '25x30': { 200: 1200, 210: 1260, 220: 1320, 230: 1380, 250: 1500, 270: 1620, 280: 1680, 300: 1800 },
+    '25x36': { 200: 1440, 210: 1510, 220: 1580, 230: 1660, 250: 1800, 270: 1940, 280: 2020, 300: 2160 },
+    '27x34': { 200: 1470, 210: 1540, 220: 1620, 230: 1690, 250: 1840 },
+    '28x40': { 200: 1790, 210: 1880, 220: 1970, 230: 2060, 250: 2240 },
+    '30x40': { 200: 1920, 210: 2020, 220: 2110, 230: 2210, 250: 2400 },
+    '31x43': { 200: 2130, 210: 2240, 220: 2350, 230: 2450, 250: 2670 },
+  }).forEach(([paperSizeId, byGsm]) => Object.entries(byGsm).forEach(([paperGsm, rate]) => {
+    const form = engine.applyPaperSelection(base, later.rates, { paperCategory: 'box_board', paperSizeId, paperGsm });
+    assert.deepEqual([form.reamRate500, form.paperGsm, `${form.sheetWidth}x${form.sheetHeight}`], [rate, paperGsm, paperSizeId]);
+  }));
+  // Every sheet in the list has its measurements, and no row is there twice.
+  engine.DEFAULT_REAM_RATES.forEach((row) => assert.ok(engine.PAPER_SHEET_PRESETS.some((sheet) => sheet.id === row.sizeId), row.id));
+  assert.equal(new Set(engine.DEFAULT_REAM_RATES.map((row) => row.id)).size, engine.DEFAULT_REAM_RATES.length);
+  assert.ok(engine.DEFAULT_REAM_RATES.length <= 300, 'cleanRates keeps 300 rows');
   // No rate is said so, not counted as 0.
   assert.equal(engine.calculateFullCost({ ...base, reamRate500: 0 }).problem, 'Paper rate not set');
   assert.equal(engine.calculateFullCost(base).problem, '');
