@@ -38,6 +38,10 @@ export const assistantAPI = {
   changeLessons: (data) => gasRequest('POST', '/assistant/lessons', withToken({ data })),
 };
 
+export const companyAPI = {
+  worth: () => gasRequest('GET', '/company-worth', withToken()),
+};
+
 export const companyAssetsAPI = {
   list: () => gasRequest('GET', '/company-assets', withToken()),
   create: (data) => gasRequest('POST', '/company-assets', withToken({ data })),

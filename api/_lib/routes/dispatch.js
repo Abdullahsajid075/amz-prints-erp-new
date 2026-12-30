@@ -14,6 +14,7 @@ const {
 } = require('../lib/staffAgreement');
 const { isEmail, hasLeft } = require('../lib/staffMail');
 const { readAll, newestFirst } = require('../lib/readAll');
+const { companyWorth } = require('../lib/companyWorth');
 const { loadOrderSync } = require('../lib/orderSync');
 const { id, today, nowTime, dateKey, num, truthy, send, sendError } = require('../lib/util');
 const { websiteCatalogSyncScript } = require('../lib/websiteCatalogSync');
@@ -2771,6 +2772,11 @@ async function dispatch(req, res) {
       }
     }
 
+    if (path === '/company-worth') {
+      if (!isAdminRole(user)) return sendError(res, 'Company worth requires administrator access.', 403);
+      if (method !== 'GET') return sendError(res, 'Method not allowed', 405);
+      return send(res, await companyWorth());
+    }
     if (path === '/company-assets' || path.startsWith('/company-assets/')) {
       if (!isAdminRole(user)) return sendError(res, 'Company assets require administrator access.', 403);
       const fields = 'id,name,category,quantity,purchase_date,purchase_cost,supplier,slip_name';

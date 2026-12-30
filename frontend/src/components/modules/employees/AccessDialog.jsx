@@ -89,7 +89,7 @@ export default function AccessDialog({ employee, login, signed = true, choices =
           </FormSection>
           <FormSection
             title="What they can open"
-            hint="Dashboard, Printing Lab (their own work) and Acknowledgments are always there."
+            hint="Dashboard and Acknowledgments are always there."
             action={(
               <span className="flex gap-1">
                 <Button type="button" variant="ghost" size="sm" className="h-7" onClick={all}>Select all</Button>

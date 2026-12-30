@@ -20,6 +20,7 @@ export const APP_MODULES = [
   { key: 'accounts', label: 'Accounts' },
   { key: 'vendors', label: 'Vendors' },
   { key: 'reports', label: 'Reports' },
+  { key: 'company', label: 'Company Worth and Assets', adminOnly: true },
   { key: 'settings', label: 'Settings', adminOnly: true },
 ];
 
@@ -58,13 +59,13 @@ export function modulesText(user) {
   const keys = normalizePermissions(user?.permissions);
   if (keys.includes('*') || keys.includes('all')) return 'all modules';
   const names = ASSIGNABLE_MODULES.filter((mod) => keys.includes(mod.key)).map((mod) => mod.label);
-  return names.length ? names.join(', ') : 'only Dashboard and own work';
+  return names.length ? names.join(', ') : 'only Dashboard';
 }
 
 /**
  * Effective module access:
  * - Admin / Super Admin / Owner → all modules
- * - Settings, cost rates and the board of everyone's tasks → admin roles only
+ * - Settings, cost rates, company worth and assets, and the board of everyone's tasks → admin roles only
  * - Printing Lab → always; the server sends each person only their own work
  * - Dashboard → always for signed-in users
  * - Other modules → only if listed in user.permissions
@@ -75,7 +76,7 @@ export function canAccessModule(user, moduleKey) {
   if (!key) return false;
   if (key === 'dashboard' || key === 'lab' || key === 'acknowledgments') return true;
   if (hasFullAccess(user)) return true;
-  if (key === 'settings' || key === 'tasks' || key === 'costs') return false;
+  if (key === 'settings' || key === 'tasks' || key === 'costs' || key === 'company') return false;
 
   const perms = normalizePermissions(user.permissions);
   if (!perms.length) return false;
@@ -105,6 +106,7 @@ export function moduleForPath(pathname) {
   if (path.startsWith('/customers')) return 'customers';
   if (path.startsWith('/crm')) return 'crm';
   if (path === '/purchases/vendors' || path.startsWith('/accounts/vendors') || path === '/vendors') return 'vendors';
+  if (path.startsWith('/company') || path.startsWith('/purchases/assets')) return 'company';
   if (path.startsWith('/purchases')) return 'purchases';
   if (path.startsWith('/warehouse') || path.startsWith('/products') || path.startsWith('/inventory') || path.startsWith('/production')) {
     return 'warehouse';

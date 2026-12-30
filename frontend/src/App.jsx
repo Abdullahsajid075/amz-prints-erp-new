@@ -39,6 +39,7 @@ import VendorStatement from '@/components/modules/vendors/VendorStatement';
 import Purchases from '@/components/modules/purchases/Purchases';
 import PurchaseOrderView from '@/components/modules/purchases/PurchaseOrderView';
 import CompanyAssets from '@/components/modules/purchases/CompanyAssets';
+import CompanyWorth from '@/components/modules/company/CompanyWorth';
 import Quotations from '@/components/modules/quotations/Quotations';
 import QuotationForm from '@/components/modules/quotations/QuotationForm';
 import Warehouse from '@/components/modules/warehouse/Warehouse';
@@ -248,6 +249,8 @@ function AppRoutes() {
           <Route path="invoices/:invoiceId/edit" element={<InvoiceForm />} />
 
           <Route path="reports" element={<Reports />} />
+          <Route path="company" element={<Navigate to="/company/worth" replace />} />
+          <Route path="company/worth" element={<CompanyWorth />} />
           <Route path="settings" element={<Settings />} />
         </Route>
 

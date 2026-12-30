@@ -1,64 +1,23 @@
 import {
-  Activity, Quote, ShoppingCart, FileText, Users, Kanban, Store, ClipboardCheck, ShoppingBag, Warehouse, UsersRound, KeyRound, Calculator, ListTodo, CreditCard, BarChart3, Settings, Printer, PackageOpen, Boxes, SlidersHorizontal, Building2, Truck, ReceiptText, Wallet, TrendingDown,
+  Activity, Quote, ShoppingCart, FileText, Users, Kanban, Store, ClipboardCheck, ShoppingBag, Warehouse, UsersRound, KeyRound, Calculator, CreditCard, BarChart3, Settings, Landmark, PackageOpen, Boxes, SlidersHorizontal, Building2, Truck, ReceiptText, Wallet, TrendingDown,
 } from 'lucide-react';
 
-/** Every screen in the main menu, shared by the sidebar and the phone menu. */
+/**
+ * Every screen in the main menu, shared by the sidebar and the phone menu.
+ * The Printing Lab (/lab) and Internal Tasks (/tasks) are left out for now, at the owner's request. Their pages still open.
+ */
 export const menuGroups = [
   {
-    id: 'overview',
+    id: 'main',
     label: null,
     items: [
       { icon: Activity, label: 'Dashboard', path: '/overview', module: 'dashboard', testId: 'nav-overview' },
-    ],
-  },
-  {
-    id: 'sales',
-    label: 'Sales',
-    items: [
+      { icon: Kanban, label: 'CRM', path: '/crm', module: 'crm', testId: 'nav-crm' },
       { icon: Quote, label: 'Quotation', path: '/quotations', module: 'quotations', testId: 'nav-quotations' },
       { icon: ShoppingCart, label: 'Orders', path: '/orders', module: 'orders', testId: 'nav-orders' },
       { icon: FileText, label: 'Invoices', path: '/invoices', module: 'invoices', testId: 'nav-invoices' },
-      { icon: Users, label: 'Customers', path: '/customers', module: 'customers', testId: 'nav-customers' },
-      { icon: Kanban, label: 'CRM', path: '/crm', module: 'crm', testId: 'nav-crm' },
-      {
-        icon: Store,
-        label: 'POS',
-        path: '/pos',
-        module: 'pos',
-        testId: 'nav-pos',
-        children: [
-          { icon: Store, label: 'POS Counter', path: '/pos', module: 'pos' },
-          { icon: SlidersHorizontal, label: 'POS settings', path: '/pos/settings', module: 'pos' },
-          { icon: ReceiptText, label: 'POS statement', path: '/accounts/pos-statement', module: 'accounts' },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'lab',
-    label: 'Printing Lab',
-    items: [
-      { icon: Printer, label: 'Custom Printing Jobs', path: '/lab/jobs', module: 'lab', testId: 'nav-lab-jobs' },
-      { icon: ListTodo, label: 'Your Tasks', path: '/lab/tasks', module: 'lab', testId: 'nav-lab-tasks' },
-    ],
-  },
-  {
-    id: 'ops',
-    label: 'Operations',
-    items: [
-      { icon: ClipboardCheck, label: 'Acknowledgments', path: '/acknowledgments', module: 'acknowledgments', testId: 'nav-acknowledgments' },
-      {
-        icon: ShoppingBag,
-        label: 'Purchases',
-        path: '/purchases',
-        module: 'purchases',
-        testId: 'nav-purchases',
-        children: [
-          { icon: Building2, label: 'Company Assets', path: '/purchases/assets', module: 'purchases', testId: 'nav-company-assets' },
-          { icon: ShoppingBag, label: 'Purchase orders', path: '/purchases', module: 'purchases', testId: 'nav-purchase-orders' },
-          { icon: Truck, label: 'Vendors', path: '/purchases/vendors', module: 'vendors', testId: 'nav-purchase-vendors' },
-        ],
-      },
+      { icon: ShoppingBag, label: 'Purchases', path: '/purchases', module: 'purchases', testId: 'nav-purchases' },
+      { icon: Truck, label: 'Vendors', path: '/purchases/vendors', module: 'vendors', testId: 'nav-purchase-vendors' },
       {
         icon: Warehouse,
         label: 'Warehouse',
@@ -71,17 +30,26 @@ export const menuGroups = [
           { icon: SlidersHorizontal, label: 'Inventory settings', path: '/warehouse/inventory/settings', module: 'warehouse' },
         ],
       },
+    ],
+  },
+  {
+    id: 'more',
+    label: 'More',
+    items: [
+      { icon: Users, label: 'Customers', path: '/customers', module: 'customers', testId: 'nav-customers' },
       {
-        icon: UsersRound,
-        label: 'HR',
-        path: '/hr',
-        module: 'hr',
-        testId: 'nav-hr',
+        icon: Store,
+        label: 'POS',
+        path: '/pos',
+        module: 'pos',
+        testId: 'nav-pos',
         children: [
-          { icon: UsersRound, label: 'Employees', path: '/hr/employees', module: 'hr' },
-          { icon: KeyRound, label: 'ERP access', path: '/hr/access', module: 'hr' },
+          { icon: Store, label: 'POS Counter', path: '/pos', module: 'pos' },
+          { icon: SlidersHorizontal, label: 'POS settings', path: '/pos/settings', module: 'pos' },
+          { icon: ReceiptText, label: 'POS statement', path: '/accounts/pos-statement', module: 'accounts' },
         ],
       },
+      { icon: ClipboardCheck, label: 'Acknowledgments', path: '/acknowledgments', module: 'acknowledgments', testId: 'nav-acknowledgments' },
       {
         icon: Calculator,
         label: 'Cost Calculator',
@@ -96,16 +64,10 @@ export const menuGroups = [
     ],
   },
   {
-    id: 'comms',
-    label: null,
+    id: 'company',
+    label: 'Company',
     items: [
-      { icon: Kanban, label: 'Internal Tasks', path: '/tasks', module: 'tasks', testId: 'nav-tasks' },
-    ],
-  },
-  {
-    id: 'finance',
-    label: 'Finance',
-    items: [
+      { icon: Landmark, label: 'Company Worth', path: '/company/worth', module: 'company', testId: 'nav-company-worth' },
       {
         icon: CreditCard,
         label: 'Accounts',
@@ -120,12 +82,18 @@ export const menuGroups = [
         ],
       },
       { icon: BarChart3, label: 'Reports', path: '/reports', module: 'reports', testId: 'nav-reports' },
-    ],
-  },
-  {
-    id: 'system',
-    label: 'System',
-    items: [
+      { icon: Building2, label: 'Company Assets', path: '/purchases/assets', module: 'company', testId: 'nav-company-assets' },
+      {
+        icon: UsersRound,
+        label: 'HR',
+        path: '/hr',
+        module: 'hr',
+        testId: 'nav-hr',
+        children: [
+          { icon: UsersRound, label: 'Employees', path: '/hr/employees', module: 'hr' },
+          { icon: KeyRound, label: 'ERP access', path: '/hr/access', module: 'hr' },
+        ],
+      },
       { icon: Settings, label: 'Settings', path: '/settings', module: 'settings', testId: 'nav-settings' },
     ],
   },
@@ -179,6 +147,7 @@ const TITLE_MAP = [
   { match: '/accounts/expenses', title: 'Expenses' },
   { match: '/accounts', title: 'Accounts' },
   { match: '/reports', title: 'Reports' },
+  { match: '/company', title: 'Company Worth' },
   { match: '/settings', title: 'Settings' },
 ];
 
@@ -223,12 +192,11 @@ export function parentPath(pathname) {
 export const isPhoneFormPath = (pathname) => pathname === '/settings'
   || /^\/(orders|quotations|invoices)\/(new|[^/]+\/edit)$/.test(pathname);
 
-const TAB_ORDER = ['/orders', '/invoices', '/pos', '/customers', '/crm', '/purchases', '/reports', '/lab/jobs', '/lab/tasks', '/acknowledgments'];
+const TAB_ORDER = ['/orders', '/invoices', '/pos', '/customers', '/crm', '/purchases', '/reports', '/acknowledgments'];
 
 /** The two screens beside Home in the phone's bottom tabs: the first two this user may open. */
 export function phoneTabs(canAccessModule) {
   const items = visibleMenuGroups(canAccessModule).flatMap((group) => group.items);
   return TAB_ORDER.map((path) => items.find((item) => item.path === path)).filter(Boolean).slice(0, 2)
-    .map((item) => (item.path === '/acknowledgments' ? { ...item, label: 'Alerts' } : item))
-    .map((item) => ({ '/lab/jobs': { ...item, label: 'Jobs' }, '/lab/tasks': { ...item, label: 'Tasks' } }[item.path] || item));
+    .map((item) => (item.path === '/acknowledgments' ? { ...item, label: 'Alerts' } : item));
 }

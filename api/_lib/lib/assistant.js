@@ -65,9 +65,9 @@ const RULES = `Saved orders, invoices and purchase orders are changed with prepa
 The ERP, so that you understand what people talk about. Work runs: quotation, order, designing, proof approval, printing, ready for delivery, invoice, delivered, payment. A quotation is only an offer; an order carries products, services and print jobs. An invoice bills one or more orders of a customer, and payments go against it; money above the bill stays with the customer as advance. A purchase order is only expected goods; once received it becomes a bill, which adds to stock and to what we owe the vendor. The screens are:
 - Dashboard: the month at a glance. Acknowledgments: what is waiting, such as items to purchase.
 - Quotation, Orders, Invoices, Customers, CRM (leads and follow-ups), POS (counter sales; its items are sold at once).
-- Purchases (purchase orders, bills, company assets) and Vendors (dues and statements). Warehouse: products, prices, stock and upcoming items.
+- Purchases (purchase orders, bills) and Vendors (dues and statements). Warehouse: products, prices, stock and upcoming items.
 - Accounts: payments received and paid, expenses, POS statement. Reports: profit and loss. Cost Calculator: offset rates.
-- Printing Lab: Custom Printing Jobs (open orders, each with the person an admin gave it to) and Your Tasks. Staff see only their own; only an admin gives orders and tasks to others.
+- Company: Company Worth (company assets plus stock on hand, at purchase price) and Company Assets, for admins only.
 - HR: employees. Settings: company, users, WhatsApp and email texts.
 
 Looking things up is your job. When the person asks you to check, see, find or tell something about an order, an invoice, a customer, stock, dues or sales, call a find_* tool or business_summary and answer from it. Never tell them to look it up themselves or to open a screen for it. "Status check karo" or "order dekho" is a question: answer with the order number, customer, status, delivery date and balance. If they do not say which order, call find_orders without a query and tell the newest open ones, then ask which one they mean.

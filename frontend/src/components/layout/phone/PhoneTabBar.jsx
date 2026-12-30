@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { Home, LayoutGrid, Plus } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLiveOrderData } from '@/context/LiveOrdersContext';
-import { useLabCounts } from '@/hooks/useLab';
 import { isOpenOrder } from '@/utils/constants';
 import PhoneMenu from './PhoneMenu';
 import PhoneCreate from './PhoneCreate';
@@ -30,8 +29,7 @@ function Tab({ item, current, reload, badge }) {
 export default function PhoneTabBar({ tabs, reload }) {
   const { pathname } = useLocation();
   const { orders } = useLiveOrderData();
-  const lab = useLabCounts();
-  const badges = { '/orders': orders.filter(isOpenOrder).length, '/lab/jobs': lab.jobs, '/lab/tasks': lab.tasks };
+  const badges = { '/orders': orders.filter(isOpenOrder).length };
   const [sheet, setSheet] = useState(null);
   const close = () => setSheet(null);
   const isCurrent = (path) => pathname === path || pathname.startsWith(`${path}/`);
