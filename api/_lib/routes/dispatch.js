@@ -15,6 +15,7 @@ const {
 const { isEmail, hasLeft } = require('../lib/staffMail');
 const { readAll, newestFirst } = require('../lib/readAll');
 const { companyWorth } = require('../lib/companyWorth');
+const { renameProductEverywhere } = require('../lib/productRename');
 const { loadOrderSync } = require('../lib/orderSync');
 const { id, today, nowTime, dateKey, num, truthy, send, sendError } = require('../lib/util');
 const { websiteCatalogSyncScript } = require('../lib/websiteCatalogSync');
@@ -3723,7 +3724,13 @@ async function dispatch(req, res) {
         const { data } = await supabase.from('products').select('*').eq('id', rid).maybeSingle();
         await syncWebsiteCatalogFlags(data ? [data] : [{ ...row, id: rid }]);
         await saveProductCost(rid, body, user);
-        return send(res, await withCosts(mapProduct(data || row)));
+        const product = await withCosts(mapProduct(data || row));
+        // The product itself is saved by now, so a problem here is told, not thrown.
+        const renamed = await renameProductEverywhere(rid, existing.name, row.name).catch((err) => {
+          console.error('product rename', dbErrorMessage(err));
+          return { failed: true };
+        });
+        return send(res, { ...product, renamed });
       }
       if (method === 'DELETE') {
         const use = await openUseOfProduct(rid);
