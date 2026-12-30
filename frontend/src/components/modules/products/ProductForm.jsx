@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { useAuth } from '@/context/AuthContext';
 import { useMarkUnsaved } from '@/components/ui/unsaved-guard';
 import { Textarea } from '@/components/ui/textarea';
 import ProductOptionPicker from '@/components/shared/ProductOptionPicker';
@@ -66,6 +67,7 @@ function Preview({ form }) {
 
 export default function ProductForm({ form, onChange, editing, products = [], catalogOptions, allowManualStock, isReady, saving, onSubmit }) {
   const markUnsaved = useMarkUnsaved();
+  const { hasFullAccess: isAdmin } = useAuth();
   const isService = String(form.productType || '').toLowerCase() === 'service';
   const [links, setLinks] = useState(() => Math.max(2, (form.mediaLinks || []).length));
   const set = (field) => (event) => onChange({ [field]: event.target.value });
@@ -132,7 +134,7 @@ export default function ProductForm({ form, onChange, editing, products = [], ca
         )}
       </FormSection>
 
-      <FormSection title={isService ? 'Your cost' : 'Purchase'} data-testid="purchase-section"
+      {isAdmin && <FormSection title={isService ? 'Your cost' : 'Purchase'} data-testid="purchase-section"
         hint={isService ? 'What this service costs you, if anything. Customers never see it.' : 'What you buy it for. Customers never see it. It updates by itself when a purchase is received, and the sale price stays as it is.'}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {!isService && (
@@ -144,7 +146,7 @@ export default function ProductForm({ form, onChange, editing, products = [], ca
           <Money id="costPrice" label={isService ? 'Cost' : 'Price for that quantity'} value={form.costPrice} onChange={set('costPrice')} data-testid="product-cost-input" />
         </div>
         {cost > 0 && costQuantity !== 1 && <p className="mt-1 text-sm text-gray-700" data-testid="unit-cost">Purchase price is <b className="tabular-nums">{formatCurrency(cost)}</b>{unit}.</p>}
-      </FormSection>
+      </FormSection>}
 
       <FormSection title="Sale" data-testid="price-section">
         <div className="grid gap-3 sm:grid-cols-3">

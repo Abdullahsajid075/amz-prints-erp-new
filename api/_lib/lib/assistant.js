@@ -497,7 +497,7 @@ function canUse(user, moduleKey) {
   if (isAdminRole(user)) return true;
   const allowed = user?.permissions || [];
   // Lessons decide what everyone is told, so only admins teach.
-  if (moduleKey === 'teach') return false;
+  if (moduleKey === 'teach' || moduleKey === 'costs') return false;
   // Every question costs money, so the assistant itself has to be given by name.
   if (moduleKey === 'assistant') return allowed.includes('assistant');
   return [moduleKey, '*', 'all', ...(ALIASES[moduleKey] || [])].some((key) => allowed.includes(key));
@@ -1037,7 +1037,7 @@ const CARDS = {
     };
   },
 
-  async prepare_products(input, { read }) {
+  async prepare_products(input, { read, can }) {
     const products = await read('/products', { photos: 0 });
     const seen = new Set(products.map((p) => normName(p.name)));
     const items = wantItems(input.items, 20, 'item').map((item) => {
@@ -1046,7 +1046,7 @@ const CARDS = {
       seen.add(normName(name));
       const service = item.type === 'Service';
       const price = wantAmount(item.price, `${name} price`, { zero: true });
-      const cost = item.cost_price == null ? null : wantAmount(item.cost_price, `${name} purchase price`, { zero: true });
+      const cost = item.cost_price == null || !can('costs') ? null : wantAmount(item.cost_price, `${name} purchase price`, { zero: true });
       const photo = Number.isInteger(item.photo) && item.photo >= 1 && item.photo <= MAX_IMAGES ? item.photo : 0;
       return {
         photo,

@@ -82,7 +82,17 @@ export const menuGroups = [
           { icon: KeyRound, label: 'ERP access', path: '/hr/access', module: 'hr' },
         ],
       },
-      { icon: Calculator, label: 'Cost Calculator', path: '/calculator', module: 'calculator', testId: 'nav-calculator' },
+      {
+        icon: Calculator,
+        label: 'Cost Calculator',
+        path: '/calculator',
+        module: 'calculator',
+        testId: 'nav-calculator',
+        children: [
+          { icon: Calculator, label: 'Calculator', path: '/calculator', module: 'calculator' },
+          { icon: SlidersHorizontal, label: 'Cost rates', path: '/calculator/rates', module: 'costs', testId: 'nav-cost-rates' },
+        ],
+      },
     ],
   },
   {
@@ -130,6 +140,8 @@ export function visibleMenuGroups(canAccessModule) {
         .map((item) => {
           if (!item.children) return canAccessModule(item.module) ? item : null;
           const children = item.children.filter((c) => canAccessModule(c.module || item.module));
+          // A login that may open only the main page of a menu gets a plain link.
+          if (children.length === 1 && children[0].path === item.path) return { ...item, children: undefined };
           return children.length ? { ...item, children } : null;
         })
         .filter(Boolean),
@@ -161,6 +173,7 @@ const TITLE_MAP = [
   { match: '/pos/statement', title: 'POS Statement' },
   { match: '/pos', title: 'POS' },
   { match: '/hr', title: 'HR' },
+  { match: '/calculator/rates', title: 'Cost rates' },
   { match: '/calculator', title: 'Cost Calculator' },
   { match: '/accounts/payments', title: 'Payments' },
   { match: '/accounts/expenses', title: 'Expenses' },
@@ -201,6 +214,7 @@ export function parentPath(pathname) {
   if (section) return `/${section}`;
   if (pathname.startsWith('/purchases/orders/')) return '/purchases';
   if (pathname.startsWith('/pos/settings')) return '/pos';
+  if (pathname.startsWith('/calculator/')) return '/calculator';
   if (pathname.startsWith('/warehouse/inventory/settings')) return '/warehouse/inventory';
   return '/overview';
 }

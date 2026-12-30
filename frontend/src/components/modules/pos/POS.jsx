@@ -7,7 +7,7 @@ import {
   Pause, Printer, Settings, ShoppingCart, Trash2, Unlock, X,
 } from 'lucide-react';
 import { formatCurrency } from '@/utils/helpers';
-import { purchasePrice, sellsWithoutProfit } from '@/utils/productPrices';
+import { knowsCost, purchasePrice, sellsWithoutProfit } from '@/utils/productPrices';
 import { toast as baseToast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogTitle, DialogPortal, DialogOverlay } from '@/components/ui/dialog';
@@ -261,6 +261,11 @@ const POS = () => {
     if (!existing) {
       updateCart([...cartRef.current, { ...line, quantity: 1 }]);
       if (sellsWithoutProfit(product, line.rate)) toast.error(`${line.name} was bought at ${formatCurrency(purchasePrice(product))}. This price gives no profit.`);
+      if (!knowsCost(product)) {
+        productsAPI.checkPrice(product.id, line.rate)
+          .then(({ data }) => { if (data.tooLow) toast.error(`${line.name}: this price is too low. Ask an admin before you sell it.`); })
+          .catch(() => {});
+      }
     }
     setActiveKey(key);
     // After a scan the cursor stays in the search box for the next scan.

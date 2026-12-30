@@ -168,6 +168,21 @@ function prepareJobLines(products, savedProducts = []) {
   return lines;
 }
 
+/**
+ * What we paid for the products of a job. Staff are never sent it, so it cannot come from their
+ * browser: a product that was on the saved order keeps its price, a new one gets today's.
+ */
+function fillBuyingPrices(products, savedProducts, packPriceOf) {
+  const key = (m) => `${materialKey(m)}::${m.unit || ''}::${m.sheetsPerPack}`;
+  const saved = new Map(eachMaterial(savedProducts).map((m) => [key(m), positive(m.cost)]));
+  eachMaterial(products).forEach((m) => {
+    m.cost = saved.get(key(m)) ?? buyingPrice(m, packPriceOf);
+  });
+  return products;
+}
+
+const buyingPrice = (material, packPriceOf) => Number((positive(packPriceOf(material.productId)) / (isOwnUnit(material) ? 1 : num(material.sheetsPerPack) || 1)).toFixed(4));
+
 function takenPacks(products) {
   const map = new Map();
   eachMaterial(products).forEach((m) => {
@@ -413,8 +428,10 @@ module.exports = {
   approvalNotice,
   approveJob,
   MATERIALS_KEY,
+  buyingPrice,
   cleanMaterialSetup,
   eachMaterial,
+  fillBuyingPrices,
   isJobBill,
   isJobLine,
   jobLines,
