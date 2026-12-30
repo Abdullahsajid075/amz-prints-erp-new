@@ -6,7 +6,7 @@
  * much. Sheets, wastage, paper and finishing are the same for one or two sides.
  */
 const REAM_SHEETS = 500;
-const CATEGORIES = { 'Paper Sheet': 'paper_sheet', 'Art Paper': 'art_paper', 'Art Card': 'art_card', 'Box Board Card': 'box_board', 'Every Card': 'every_card', 'Carbon Less': 'carbonless' };
+const CATEGORIES = { 'Paper Sheet': 'paper_sheet', 'Art Paper': 'art_paper', 'Art Card': 'art_card', 'Box Board Card': 'box_board', 'Grey Back Duplex': 'grey_duplex', 'Every Card': 'every_card', 'Carbon Less': 'carbonless' };
 const FINISHING = {
   lamination: 'Lamination', spotUv: 'Spot UV', dieCutting: 'Die Cutting', numbering: 'Numbering', perforation: 'Perforation', folding: 'Folding',
   creasing: 'Creasing', emboss: 'Emboss', deboss: 'Deboss', foil: 'Foil', stitching: 'Stitching', binding: 'Binding',
