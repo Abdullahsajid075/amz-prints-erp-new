@@ -1,10 +1,9 @@
-import { todayKey } from '@/utils/today';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { dashboardAPI, ordersAPI, invoicesAPI, expensesAPI, paymentsAPI, customersAPI, purchasesAPI, tasksAPI } from '@/services/api';
+import { dashboardAPI, ordersAPI, invoicesAPI, expensesAPI, paymentsAPI, customersAPI, purchasesAPI } from '@/services/api';
 import { toast } from 'sonner';
 import { asApiList, buildDashboardFromLists, dashboardLooksEmpty } from '@/utils/dashboardFromLists';
 import { useAuth, getUserDisplayName } from '@/context/AuthContext';
@@ -22,7 +21,7 @@ import { formatCurrency, formatDate, getStatusColor } from '@/utils/helpers';
 import {
   ShoppingCart, Users, Activity, FileText, FileSpreadsheet,
   ArrowRight, Plus, Store, AlertTriangle, Search,
-  Sparkles, Calculator, ListTodo, Megaphone
+  Sparkles, Calculator, Megaphone
 } from 'lucide-react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -119,7 +118,6 @@ const Overview = () => {
   const [attention, setAttention] = useState(() => savedOverview?.attention || []);
   const [chartData, setChartData] = useState(() => savedOverview?.charts || { monthlySales: [], orderStatus: [] });
   const [loadError, setLoadError] = useState('');
-  const [taskSummary, setTaskSummary] = useState(null);
 
   const overviewRequest = useRef(0);
   const fetchOverviewData = useCallback(async (background = false) => {
@@ -208,32 +206,6 @@ const Overview = () => {
   }, [from, to, snapshotKey]);
 
   const retryOverview = useLiveRefresh('accounting', fetchOverviewData, 7000, snapshotKey);
-
-  useEffect(() => {
-    if (!canAccessModule('lab')) {
-      setTaskSummary(null);
-      return undefined;
-    }
-    let cancelled = false;
-    tasksAPI.getAll()
-      .then((res) => {
-        if (cancelled) return;
-        const list = Array.isArray(res.data) ? res.data : [];
-        const today = todayKey();
-        setTaskSummary({
-          pending: list.filter((t) => t.status === 'Pending').length,
-          progress: list.filter((t) => t.status === 'In Progress').length,
-          overdue: list.filter((t) => {
-            const d = String(t.deadline || '').slice(0, 10);
-            return d && d < today && t.status !== 'Completed' && t.status !== 'Cancelled';
-          }).length,
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setTaskSummary(null);
-      });
-    return () => { cancelled = true; };
-  }, [canAccessModule]);
 
   const displayName = getUserDisplayName(user);
   const greeting = greetingForHour(new Date().getHours());
@@ -335,22 +307,6 @@ const Overview = () => {
       </div>
 
       {monthly && <BackupWarning />}
-
-      {taskSummary && (
-        <button
-          type="button"
-          onClick={() => goIfAllowed('/lab/tasks', 'lab')}
-          className="erp-panel w-full text-left px-4 py-3 flex flex-wrap items-center gap-4 hover:shadow-md transition-shadow"
-          data-testid="dashboard-tasks"
-        >
-          <ListTodo className="h-5 w-5 text-slate-600" />
-          <span className="font-semibold text-ink">{monthly ? 'Internal tasks' : 'Your tasks'}</span>
-          <span className="text-sm text-amber-700">{taskSummary.pending} pending</span>
-          <span className="text-sm text-sky-700">{taskSummary.progress} in progress</span>
-          <span className="text-sm text-rose-700">{taskSummary.overdue} overdue</span>
-          <ArrowRight className="h-4 w-4 text-slate-300 ml-auto" />
-        </button>
-      )}
 
       {quickActions.length > 0 && (
         <section>

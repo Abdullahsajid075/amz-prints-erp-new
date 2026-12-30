@@ -2209,6 +2209,31 @@ const tests = {
     assert.deepEqual(old().value, { a: 6, b: 7 }, 'the old list stays as it was');
   },
 
+  async 'company worth is the assets plus the stock at purchase price, for admins'() {
+    tables.products = [
+      { id: 'a', name: 'Paper', category: 'Paper', product_type: 'Product', stock: 2.5 },
+      { id: 'b', name: 'Card', category: 'Paper', product_type: 'Product', stock: 10 },
+      { id: 'c', name: 'Frame', category: 'Frames', product_type: 'Product', stock: 4 },
+      { id: 'd', name: 'Empty', category: 'Frames', product_type: 'Product', stock: 0 },
+      { id: 'e', name: 'Not counted', product_type: 'Product', stock: 9, track_inventory: false },
+      { id: 'f', name: 'Design', product_type: 'Service', stock: 9 },
+    ];
+    tables.product_purchase_prices = [['a', 100], ['b', 30.5], ['d', 5], ['e', 5], ['f', 5]].map(([id, price]) => ({ id, price, updated_at: '2026-12-30T00:00:00Z' }));
+    // The cost of an asset is for its whole quantity.
+    tables.company_assets = [
+      { id: 'asset_1', category: 'Furniture', quantity: 4, purchase_cost: 20000 },
+      { id: 'asset_2', category: 'Printing Equipment', quantity: 1, purchase_cost: '150000.50' },
+    ];
+    await refused(403, 'GET', '/company-worth', {}, 'sales');
+    await refused(401, 'GET', '/company-worth', {}, null);
+    const { _status, ...worth } = await ok('GET', '/company-worth');
+    assert.deepEqual(worth, {
+      total: 170555.5,
+      assets: { value: 170000.5, count: 2, groups: [{ name: 'Printing Equipment', value: 150000.5, count: 1 }, { name: 'Furniture', value: 20000, count: 1 }] },
+      inventory: { value: 555, count: 2, groups: [{ name: 'Paper', value: 555, count: 2 }], unpriced: ['Frame'] },
+    });
+  },
+
   async 'cost rates are checked, and only an admin can open them'() {
     tables.products = [{ id: 'paper', name: 'Paper', product_type: 'Product' }, { id: 'design', name: 'Design', product_type: 'Service' }];
     tables.users[1].permissions = ['*'];

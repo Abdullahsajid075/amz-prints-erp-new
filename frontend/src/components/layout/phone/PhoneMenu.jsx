@@ -14,7 +14,7 @@ function tileGroups(canAccessModule) {
   return visibleMenuGroups(canAccessModule)
     .map((group) => ({
       id: group.id,
-      label: group.label || 'General',
+      label: group.label || 'Main',
       items: group.items
         .flatMap((item) => (item.children ? [...(item.ownPage ? [item] : []), ...item.children] : [item]))
         // Home is always in the tabs below.
@@ -27,8 +27,8 @@ function tileGroups(canAccessModule) {
 function Tiles({ onClose, reload }) {
   const { canAccessModule } = useAuth();
   const { pathname } = useLocation();
-  const { openOrderCount, ackCount, openCrmCount, labJobCount, labTaskCount } = useNavCounts();
-  const counts = { '/orders': openOrderCount, '/acknowledgments': ackCount, '/crm': openCrmCount, '/lab/jobs': labJobCount, '/lab/tasks': labTaskCount };
+  const { openOrderCount, ackCount, openCrmCount } = useNavCounts();
+  const counts = { '/orders': openOrderCount, '/acknowledgments': ackCount, '/crm': openCrmCount };
   const groups = useMemo(() => tileGroups(canAccessModule), [canAccessModule]);
 
   return groups.map((group) => (

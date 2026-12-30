@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { X, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -22,8 +22,7 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [openGroup, setOpenGroup] = useState('');
-  const { openOrderCount, ackCount, openCrmCount, labJobCount, labTaskCount } = useNavCounts();
-  const labCounts = { '/lab/jobs': [labJobCount, 'jobs'], '/lab/tasks': [labTaskCount, 'tasks'] };
+  const { openOrderCount, ackCount, openCrmCount } = useNavCounts();
   const accent = primary || '#c84208';
 
   const visibleGroups = useMemo(() => visibleMenuGroups(canAccessModule), [canAccessModule]);
@@ -42,6 +41,10 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
     );
     setOpenGroup(active ? active.path : '');
   }, [location.pathname, flatItems]);
+
+  /** Vendors lives under /purchases/, so only the closest entry is marked as open. */
+  const isCurrent = (path) => pathMatches(path, location.pathname)
+    && !flatItems.some((other) => other.path.startsWith(`${path}/`) && pathMatches(other.path, location.pathname));
 
   const toggleGroup = (path) => {
     setOpenGroup((prev) => (prev === path ? '' : path));
@@ -99,79 +102,64 @@ const Sidebar = ({ isOpen, closeSidebar }) => {
                       );
 
                       if (!hasChildren) {
+                        const isActive = isCurrent(item.path);
                         return (
-                          <NavLink
+                          <Link
                             key={item.path}
                             to={item.path}
-                            end={item.path === '/overview'}
                             onClick={closeSidebar}
                             data-testid={item.testId}
-                            className={({ isActive }) => cn(
+                            aria-current={isActive ? 'page' : undefined}
+                            className={cn(
                               'erp-nav-link',
                               isActive
                                 ? 'text-white shadow-md'
                                 : 'text-white/75 hover:text-white hover:bg-white/[0.12]'
                             )}
                           >
-                            {({ isActive }) => (
-                              <>
-                                <item.icon className={cn('h-4 w-4 shrink-0', isActive ? 'text-white' : 'text-white/75')} />
-                                <span className="flex-1 truncate">{item.label}</span>
-                                {item.path === '/acknowledgments' && ackCount > 0 && (
-                                  <span
-                                    className="ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold leading-5 text-center tabular-nums"
-                                    style={{
-                                      backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#d97706',
-                                      color: '#fff',
-                                    }}
-                                    title={`${ackCount} acknowledgments`}
-                                    aria-label={`${ackCount} acknowledgments`}
-                                  >
-                                    {ackCount > 99 ? '99+' : ackCount}
-                                  </span>
-                                )}
-                                {item.path === '/orders' && openOrderCount > 0 && (
-                                  <span
-                                    className="ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold leading-5 text-center tabular-nums"
-                                    style={{
-                                      backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#c84208',
-                                      color: '#fff',
-                                    }}
-                                    title={`${openOrderCount} open orders`}
-                                    aria-label={`${openOrderCount} open orders`}
-                                  >
-                                    {openOrderCount > 99 ? '99+' : openOrderCount}
-                                  </span>
-                                )}
-                                {labCounts[item.path]?.[0] > 0 && (
-                                  <span
-                                    className="ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold leading-5 text-center tabular-nums"
-                                    style={{
-                                      backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#c84208',
-                                      color: '#fff',
-                                    }}
-                                    aria-label={`${labCounts[item.path][0]} open ${labCounts[item.path][1]}`}
-                                  >
-                                    {labCounts[item.path][0] > 99 ? '99+' : labCounts[item.path][0]}
-                                  </span>
-                                )}
-                                {item.path === '/crm' && openCrmCount > 0 && (
-                                  <span
-                                    className="ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold leading-5 text-center tabular-nums"
-                                    style={{
-                                      backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#c84208',
-                                      color: '#fff',
-                                    }}
-                                    title={`${openCrmCount} open CRM queries`}
-                                    aria-label={`${openCrmCount} open CRM queries`}
-                                    data-testid="nav-crm-count"
-                                  >
-                                    {openCrmCount > 99 ? '99+' : openCrmCount}
-                                  </span>
-                                )}
-                              </>
+                            <item.icon className={cn('h-4 w-4 shrink-0', isActive ? 'text-white' : 'text-white/75')} />
+                            <span className="flex-1 truncate">{item.label}</span>
+                            {item.path === '/acknowledgments' && ackCount > 0 && (
+                              <span
+                                className="ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold leading-5 text-center tabular-nums"
+                                style={{
+                                  backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#d97706',
+                                  color: '#fff',
+                                }}
+                                title={`${ackCount} acknowledgments`}
+                                aria-label={`${ackCount} acknowledgments`}
+                              >
+                                {ackCount > 99 ? '99+' : ackCount}
+                              </span>
                             )}
-                          </NavLink>
+                            {item.path === '/orders' && openOrderCount > 0 && (
+                              <span
+                                className="ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold leading-5 text-center tabular-nums"
+                                style={{
+                                  backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#c84208',
+                                  color: '#fff',
+                                }}
+                                title={`${openOrderCount} open orders`}
+                                aria-label={`${openOrderCount} open orders`}
+                              >
+                                {openOrderCount > 99 ? '99+' : openOrderCount}
+                              </span>
+                            )}
+                            {item.path === '/crm' && openCrmCount > 0 && (
+                              <span
+                                className="ml-auto min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-bold leading-5 text-center tabular-nums"
+                                style={{
+                                  backgroundColor: isActive ? 'rgba(255,255,255,0.22)' : '#c84208',
+                                  color: '#fff',
+                                }}
+                                title={`${openCrmCount} open CRM queries`}
+                                aria-label={`${openCrmCount} open CRM queries`}
+                                data-testid="nav-crm-count"
+                              >
+                                {openCrmCount > 99 ? '99+' : openCrmCount}
+                              </span>
+                            )}
+                          </Link>
                         );
                       }
 

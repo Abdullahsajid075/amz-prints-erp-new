@@ -37,4 +37,10 @@ assertEqual(canAccessPath({ role: 'Staff', permissions: ['all', 'calculator'] },
 assertEqual(canAccessPath({ role: 'Staff', permissions: ['calculator'] }, '/calculator'), true, 'the calculator itself stays open');
 assertEqual(canAccessPath({ role: 'Admin' }, '/calculator/rates'), true, 'admins open the cost rates');
 
+// What the company owns is for admins, as on the server.
+assertEqual(canAccessPath({ role: 'Staff', permissions: ['all', 'purchases', 'accounts'] }, '/company/worth'), false, 'staff never open the company worth');
+assertEqual(canAccessPath({ role: 'Staff', permissions: ['purchases'] }, '/purchases/assets'), false, 'staff never open the company assets');
+assertEqual(canAccessPath({ role: 'Staff', permissions: ['purchases'] }, '/purchases'), true, 'purchases stay open');
+assertEqual(canAccessPath({ role: 'Admin' }, '/company/worth'), true, 'admins open the company worth');
+
 console.log('permissions.selftest passed');
