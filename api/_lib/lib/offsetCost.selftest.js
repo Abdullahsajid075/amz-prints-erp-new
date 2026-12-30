@@ -1,6 +1,6 @@
 /** The AI Agent's offset sums against the ones the Cost Calculator shows. */
 const assert = require('node:assert/strict');
-const { FINISHING, CATEGORIES, cleanRates, offsetCost } = require('./offsetCost');
+const { FINISHING, CATEGORIES, cleanRates, offsetCost, sheetsNeeded } = require('./offsetCost');
 
 (async () => {
   const engine = await import('../../../frontend/src/utils/printingCostEngine.js');
@@ -25,6 +25,51 @@ const { FINISHING, CATEGORIES, cleanRates, offsetCost } = require('./offsetCost'
       JSON.stringify(job),
     );
   });
+  // Two sides: printing costs twice as much, and nothing else changes.
+  jobs.forEach((job) => {
+    const one = engine.calculateFullCost({ ...base, machineCostPerSheet: 2, ...job, sides: '1' });
+    const two = engine.calculateFullCost({ ...base, machineCostPerSheet: 2, ...job, sides: '2' });
+    const printing = (result) => result.plateCost + result.printingCost;
+    assert.equal(printing(two), printing(one) * 2);
+    assert.equal(two.finalSheets, one.finalSheets);
+    assert.equal(two.paperCost, one.paperCost);
+    assert.ok(Math.abs(two.totalProductionCost - one.totalProductionCost - printing(one)) < 1e-6);
+  });
+  assert.deepEqual(sheetsNeeded(1000, 2, 5), { requiredSheets: 500, wastageSheets: 25, finalSheets: 525 });
+  for (let count = 0; count <= 400; count += 1) for (const pct of [0, 5, 7, 7.5, 10, 14]) {
+    assert.deepEqual(engine.sheetsNeeded(count, 1, pct), sheetsNeeded(count, 1, pct));
+    assert.equal(sheetsNeeded(count, 1, pct).wastageSheets, Math.ceil((count * pct * 10) / 1000), `${count} sheets, ${pct}%`);
+  }
+
+  // Every chart row cuts its sheet into the number in its name, by the original or the composing size.
+  engine.COMPOSING_SIZE_CHARTS.forEach((chart) => chart.rows.forEach((row) => [true, false].forEach((composing) => {
+    const form = engine.applyComposingRow({ ...base, margin: 0.5 }, engine.DEFAULT_REAM_RATES, chart, row, composing);
+    assert.equal(engine.calculateFullCost(form).piecesPerSheet, Number(row.size.split('/')[1]), `${row.size} ${composing}`);
+    assert.equal(form.paperSizeId, chart.id);
+  })));
+  // The finished size is what is cut from the sheet, and a change of unit keeps the size.
+  const a4 = engine.applyFinishedSize(engine.applyUnit(base, 'mm'), { finishedWidth: 210, finishedHeight: 297 });
+  assert.equal(engine.calculateFullCost(a4).piecesPerSheet, 4);
+  engine.COMPOSING_SIZE_CHARTS.forEach((chart) => chart.rows.forEach((row) => {
+    let form = engine.applyComposingRow(base, engine.DEFAULT_REAM_RATES, chart, row, false);
+    for (const unit of ['mm', 'inch', 'mm']) {
+      form = engine.applyUnit(form, unit);
+      assert.equal(engine.calculateFullCost(form).piecesPerSheet, Number(row.size.split('/')[1]));
+    }
+  }));
+  // The price of a paper does not depend on what was picked before it.
+  const pick = (form, paperSizeId, paperGsm) => engine.applyPaperSelection(form, engine.DEFAULT_REAM_RATES, { paperSizeId, paperGsm });
+  assert.equal(pick(pick(base, '17x27', '55'), '23x36', '80').reamRate500, pick(base, '23x36', '80').reamRate500);
+  // No rate is said so, not counted as 0.
+  assert.equal(engine.calculateFullCost({ ...base, reamRate500: 0 }).problem, 'Paper rate not set');
+  assert.equal(engine.calculateFullCost(base).problem, '');
+  // A saved costing opens with the total it was saved with, whatever the rates are now.
+  const kept = { ...base, reamRate500: 6543, colourPlateCost: 2222 };
+  assert.equal(
+    engine.calculateFullCost(engine.savedCostingForm({ mode: 'full', form: kept }, engine.defaultFullForm())).totalProductionCost,
+    engine.calculateFullCost(kept).totalProductionCost,
+  );
+
   // Standard cuts fill the sheet exactly: 20x30/16 is 5 x 7.5.
   assert.equal(offsetCost({ ...base, ...jobs[3] }).pieces, 16);
 

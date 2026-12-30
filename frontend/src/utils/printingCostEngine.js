@@ -4,7 +4,8 @@
  * All dimensions normalized to mm for area math.
  *
  * Paper cost: (sheets / 500) × ream rate (price of 500 sheets).
- * Colour plate + tracing: fixed costs by colour count (editable in Rates).
+ * Printing (plates with tracing, and the press run) is a rate for one side: two sides cost
+ * exactly twice as much. Sheets, wastage, paper and finishing are the same for one or two sides.
  */
 
 export const REAM_SHEETS = 500;
@@ -74,9 +75,15 @@ export const DEFAULT_REAM_RATES = [
   { id: 'ps_17x27_80_g', category: 'paper_sheet', sizeId: '17x27', sizeLabel: '17 × 27 in', gsm: '80', quality: 'good', rate500: 5600 },
   { id: 'ps_17x27_100_n', category: 'paper_sheet', sizeId: '17x27', sizeLabel: '17 × 27 in', gsm: '100', quality: 'normal', rate500: 0 },
   { id: 'ps_17x27_100_g', category: 'paper_sheet', sizeId: '17x27', sizeLabel: '17 × 27 in', gsm: '100', quality: 'good', rate500: 7000 },
+
+  // The sheets of the Ivory and Carbonless composing charts. No price given yet.
+  { id: 'ec_22x28_r_n', category: 'every_card', sizeId: '22x28', sizeLabel: '22 × 28 in', gsm: 'R', quality: 'normal', rate500: 0 },
+  { id: 'ec_22x28_r_g', category: 'every_card', sizeId: '22x28', sizeLabel: '22 × 28 in', gsm: 'R', quality: 'good', rate500: 0 },
+  { id: 'cl_17x24_r_n', category: 'carbonless', sizeId: '17x24', sizeLabel: '17 × 24 in', gsm: 'R', quality: 'normal', rate500: 0 },
+  { id: 'cl_17x24_r_g', category: 'carbonless', sizeId: '17x24', sizeLabel: '17 × 24 in', gsm: 'R', quality: 'good', rate500: 0 },
 ];
 
-/** Fixed printing plates + tracing cost by colour (Rs total, not per plate). */
+/** Printing plates + tracing for one side, by colour (Rs total, not per plate). */
 export const DEFAULT_COLOUR_PLATE_COSTS = {
   1: 1200,
   2: 2000,
@@ -229,6 +236,10 @@ export function gsmsForSelection(rates, category, sizeId) {
 
 export function applyPaperSelection(form, rates, patch = {}) {
   const next = { ...form, ...patch };
+  // The quality that was asked for. One without a price falls back below, but only for that paper,
+  // so the price of a paper does not depend on what was picked before it.
+  next.qualityWanted = patch.paperQuality || form.qualityWanted || form.paperQuality || 'normal';
+  next.paperQuality = next.qualityWanted;
   const category = next.paperCategory || 'paper_sheet';
   const sizes = sizesForCategory(rates, category);
   if (!sizes.some((s) => s.id === next.paperSizeId)) {
@@ -242,12 +253,12 @@ export function applyPaperSelection(form, rates, patch = {}) {
     category,
     sizeId: next.paperSizeId,
     gsm: next.paperGsm,
-    quality: next.paperQuality || 'normal',
+    quality: next.paperQuality,
   });
   // If selected quality has no rate, try the other quality
   let rateRow = row;
   if (!rateRow || !(Number(rateRow.rate500) > 0)) {
-    const altQ = (next.paperQuality || 'normal') === 'normal' ? 'good' : 'normal';
+    const altQ = next.paperQuality === 'normal' ? 'good' : 'normal';
     const alt = lookupReamRate(rates, {
       category,
       sizeId: next.paperSizeId,
@@ -259,7 +270,7 @@ export function applyPaperSelection(form, rates, patch = {}) {
       rateRow = alt;
     }
   }
-  next.reamRate500 = rateRow ? (Number(rateRow.rate500) || 0) : (Number(next.reamRate500) || 0);
+  next.reamRate500 = Number(rateRow?.rate500) || 0;
   next.paperCostPerSheet = next.reamRate500 / REAM_SHEETS;
 
   const preset = PAPER_SHEET_PRESETS.find((p) => p.id === next.paperSizeId);
@@ -359,7 +370,7 @@ export const COMPOSING_SIZE_CHARTS = [
       { sn: 2, size: '25×30/4', originalW: 12.5, originalH: 15, composingW: 11.5, composingH: 14 },
       { sn: 3, size: '25×30/8', originalW: 12.5, originalH: 7.5, composingW: 11.5, composingH: 6.5 },
       { sn: 4, size: '25×30/16', originalW: 12.5, originalH: 3.75, composingW: 11.5, composingH: 2.75 },
-      { sn: 5, size: '25×30/32', originalW: 12.5, originalH: 1.75, composingW: 11.5, composingH: 1.25 },
+      { sn: 5, size: '25×30/32', originalW: 12.5, originalH: 1.875, composingW: 11.5, composingH: 1.25 },
     ],
   },
   {
@@ -379,6 +390,10 @@ export const COMPOSING_SIZE_CHARTS = [
   },
 ];
 
+/** Paper that each chart is for. */
+const CHART_PAPER = { '22x28': 'every_card', '17x24': 'carbonless', '25x30': 'box_board' };
+
+/** Original and composing size are the same cut of the sheet, so both take the same number of sheets. */
 export function applyComposingSize(form, chart, row, useComposing = true) {
   const w = useComposing ? row.composingW : row.originalW;
   const h = useComposing ? row.composingH : row.originalH;
@@ -392,9 +407,35 @@ export function applyComposingSize(form, chart, row, useComposing = true) {
     paperType: chart.paperTypeHint === 'Paper' ? form.paperType || 'Art Paper' : (chart.paperTypeHint || form.paperType),
     finishedWidth: w,
     finishedHeight: h,
-    printWidth: w,
-    printHeight: h,
+    printWidth: row.originalW,
+    printHeight: row.originalH,
+    margin: 0,
     composingSizeLabel: row.size,
+  };
+}
+
+/** A chart row put into the costing form, with the sheet and paper of that chart. */
+export function applyComposingRow(form, rates, chart, row, useComposing) {
+  return applyPaperSelection(applyComposingSize(form, chart, row, useComposing), rates, {
+    paperSizeId: chart.id,
+    paperCategory: CHART_PAPER[chart.id] || 'paper_sheet',
+  });
+}
+
+/** A typed finished size is also the size cut from the sheet, until a bigger cut is typed after it. */
+export function applyFinishedSize(form, patch) {
+  const next = { ...form, ...patch };
+  return { ...next, printWidth: next.finishedWidth, printHeight: next.finishedHeight, composingSizeLabel: '' };
+}
+
+/** The same sizes in the other unit. */
+export function applyUnit(form, unit) {
+  if (unit === form.unit) return form;
+  const turn = (value) => Number(fromMm(toMm(value, form.unit), unit).toFixed(unit === 'inch' ? 4 : 3));
+  return {
+    ...form,
+    unit,
+    ...Object.fromEntries(['finishedWidth', 'finishedHeight', 'printWidth', 'printHeight'].map((key) => [key, turn(form[key])])),
   };
 }
 
@@ -469,7 +510,7 @@ export function optimizeSheetLayout({
   }
 
   // A hair of tolerance, so that inches turned into millimetres do not lose a piece.
-  const fit = (space, piece) => Math.floor(space / piece + 1e-9);
+  const fit = (space, piece) => Math.floor(space / piece + 1e-4);
   const layouts = [
     {
       orientation: 'horizontal',
@@ -571,8 +612,19 @@ export function applySheetPreset(form, presetId) {
   };
 }
 
+const positive = (value) => Math.max(0, Number(value) || 0);
+
+/** Sheets for a job. The number of printed sides never changes it. */
+export function sheetsNeeded(quantity, piecesPerSheet, wastagePct) {
+  // Without the tolerance 7% of 100 sheets would round up to 8.
+  const up = (value) => Math.max(0, Math.ceil(value - 1e-9));
+  const requiredSheets = piecesPerSheet > 0 ? up(positive(quantity) / piecesPerSheet) : 0;
+  const wastageSheets = up(requiredSheets * positive(wastagePct) / 100);
+  return { requiredSheets, wastageSheets, finalSheets: requiredSheets + wastageSheets };
+}
+
 export function calculateFullCost(form) {
-  const qty = Math.max(0, Number(form.quantity) || 0);
+  const qty = positive(form.quantity);
   const pieceW = Number(form.printWidth || form.finishedWidth) || 0;
   const pieceH = Number(form.printHeight || form.finishedHeight) || 0;
 
@@ -594,28 +646,19 @@ export function calculateFullCost(form) {
   });
 
   const piecesPerSheet = layout.piecesPerSheet;
-  const rawSheets = piecesPerSheet > 0 ? qty / piecesPerSheet : 0;
-  const requiredSheets = Math.ceil(rawSheets);
-  const wastagePct = Math.max(0, Number(form.wastagePct) || 0);
-  const wastageSheets = Math.ceil(requiredSheets * (wastagePct / 100));
-  const finalSheets = requiredSheets + wastageSheets;
+  const { requiredSheets, wastageSheets, finalSheets } = sheetsNeeded(qty, piecesPerSheet, form.wastagePct);
 
-  // Paper: (sheets ÷ 500) × ream price. Fallback from legacy per-sheet field.
-  const reamRate = Number(form.reamRate500) > 0
-    ? Number(form.reamRate500)
-    : (Number(form.paperCostPerSheet) || 0) * REAM_SHEETS;
+  // Paper: (sheets ÷ 500) × ream price.
+  const reamRate = positive(form.reamRate500);
   const paperCost = (finalSheets / REAM_SHEETS) * reamRate;
   const reamsUsed = finalSheets / REAM_SHEETS;
 
   const colour = COLOUR_OPTIONS.find((c) => c.id === String(form.colour)) || COLOUR_OPTIONS[2];
   const sides = SIDE_OPTIONS.find((s) => s.id === String(form.sides)) || SIDE_OPTIONS[0];
-  const platesRequired = colour.plates;
-  // Fixed plates + tracing cost for selected colour (not per-plate × count)
-  const plateCost = Number(form.colourPlateCost) > 0
-    ? Number(form.colourPlateCost)
-    : (Number(colour.defaultPlateCost) || (platesRequired * (Number(form.platePrice) || 0)));
+  const platesRequired = colour.plates * sides.multiplier;
+  const plateCost = positive(form.colourPlateCost) * sides.multiplier;
 
-  const printPerSheet = (Number(form.machineCostPerSheet) || 0) * sides.multiplier;
+  const printPerSheet = positive(form.machineCostPerSheet) * sides.multiplier;
   const printingCost = finalSheets * printPerSheet;
 
   let finishingCost = 0;
@@ -623,24 +666,27 @@ export function calculateFullCost(form) {
   FINISHING_PROCESSES.forEach((proc) => {
     const row = form.finishing?.[proc.id];
     if (!row?.enabled) return;
-    const amount = Number(row.amount) || 0;
+    const amount = positive(row.amount);
     const cost = row.mode === 'fixed' ? amount : amount * qty;
     finishingCost += cost;
     finishingBreakdown.push({ id: proc.id, label: proc.label, mode: row.mode, amount, cost });
   });
 
-  const labourCost = Number(form.labourCost) || 0;
-  const packingCost = Number(form.packingCost) || 0;
-  const deliveryCost = Number(form.deliveryCost) || 0;
-  const miscCost = Number(form.miscCost) || 0;
+  const labourCost = positive(form.labourCost);
+  const packingCost = positive(form.packingCost);
+  const deliveryCost = positive(form.deliveryCost);
+  const miscCost = positive(form.miscCost);
 
   const totalProductionCost =
     paperCost + plateCost + printingCost + finishingCost + labourCost + packingCost + deliveryCost + miscCost;
   const costPerPiece = qty > 0 ? totalProductionCost / qty : 0;
-  const customerRate = Math.round(totalProductionCost * (1 + Math.max(0, Number(form.profitPct) || 0) / 100));
+  const customerRate = Math.round(totalProductionCost * (1 + positive(form.profitPct) / 100));
 
   return {
     layout,
+    // Why there is no price yet, or ''. A missing rate must not look like a cheap job.
+    problem: !piecesPerSheet ? 'This size does not fit on the sheet' : !reamRate ? 'Paper rate not set' : '',
+    sides: sides.multiplier,
     piecesPerSheet,
     requiredSheets,
     wastageSheets,
@@ -680,6 +726,39 @@ export function loadSavedCostings() {
   } catch {
     return [];
   }
+}
+
+/** A saved costing as the form it was saved from, with the rates of that day. */
+export function savedCostingForm(entry, blank) {
+  const f = entry.form || {};
+  if (entry.mode !== 'simple') {
+    const reamRate500 = f.reamRate500 ?? (Number(f.paperCostPerSheet) || 0) * REAM_SHEETS;
+    return { ...blank, ...f, reamRate500, finishing: { ...blank.finishing, ...f.finishing } };
+  }
+  const width = f.pieceWidth || f.finishedWidth || f.printWidth;
+  const height = f.pieceHeight || f.finishedHeight || f.printHeight;
+  const known = Object.fromEntries(Object.entries({
+    jobName: f.jobName,
+    quantity: f.quantity,
+    unit: f.unit,
+    finishedWidth: width,
+    finishedHeight: height,
+    printWidth: width,
+    printHeight: height,
+    paperSizeId: f.sheetPreset,
+    sheetPreset: f.sheetPreset,
+    sheetWidth: f.sheetWidth,
+    sheetHeight: f.sheetHeight,
+    sheetUnit: f.sheetUnit,
+    reamRate500: f.reamRate500 || (Number(f.paperCostPerSheet) || 0) * REAM_SHEETS,
+    wastagePct: f.wastagePct,
+    machineCostPerSheet: f.printCostPerSheet ?? f.machineCostPerSheet,
+    sides: f.sides,
+    colour: f.colour,
+    colourPlateCost: f.colourPlateCost,
+    labourCost: f.labourPackMisc ?? f.labourCost,
+  }).filter(([, value]) => value != null));
+  return { ...blank, ...known };
 }
 
 export function persistSavedCostings(list) {

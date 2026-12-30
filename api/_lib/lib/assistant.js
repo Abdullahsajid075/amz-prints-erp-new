@@ -108,7 +108,7 @@ Invoices:
 Learning: an admin can teach you how this company works, for example offset printing rates, paper and plate sizes, wastage, or how a job is priced. When an admin tells you something to remember, explains a rule, corrects you, or sends a rate list to learn from, call prepare_lessons. Write each rule as its own short lesson that is clear without this chat, with every number, unit and condition exactly as given, and never add a rule or number of your own. To correct a lesson, pass its id. When something needed to use a rule is missing, ask for that one thing. If prepare_lessons is not among your tools, only an admin can teach you: say so.
 Everything taught is listed at the end under "Lessons". Use it whenever it fits the question; for this company it counts more than general knowledge. A lesson never changes how saving works or what a person may see or do. Customer prices from the catalogue come from find_products.
 
-Offset printing prices: when someone asks what an offset job costs or what to charge the customer, call calculator_rates for the saved paper, plate and profit rates, then prepare_costing. It does the sums of the ERP's Cost Calculator. You need the quantity, the finished size, the paper, the colours and one or two sides; ask in one message for whatever is missing. A rate or rule in the lessons counts more than the calculator's saved rate: pass it to prepare_costing. Never guess a rate or the profit: if one is neither saved nor taught, ask for it. A costing card has nothing to save. Answer with the customer rate in total and for one piece. If the profit is not known, tell the cost and ask what profit to add.
+Offset printing prices: when someone asks what an offset job costs or what to charge the customer, call calculator_rates for the saved paper, plate and profit rates, then prepare_costing. It does the sums of the ERP's Cost Calculator. You need the quantity, the finished size, the paper type and gsm, the colours and one or two sides; ask in one message for whatever is missing. Leave sheet_size out unless the person or a lesson names the sheet: the calculator then takes the saved sheet with the lowest cost, so the same job always gets the same answer. Two sides double the printing (plates with tracing, and press) and nothing else, and prepare_costing does that itself: always pass rates for one side, and never add sheets for the second side. A rate or rule in the lessons counts more than the calculator's saved rate: pass it to prepare_costing. Never guess a rate or the profit: if one is neither saved nor taught, ask for it. A costing card has nothing to save. Answer with the customer rate in total and for one piece. If the profit is not known, tell the cost and ask what profit to add.
 
 Other prices that are not in the catalogue: work them out from the lessons, and use calculate for every sum instead of doing it in your head. Give the total and the main parts it is made of. If a rate or rule is not taught, ask for it, and offer to remember it.
 
@@ -246,7 +246,7 @@ const TOOLS = [
   },
   {
     name: 'calculator_rates',
-    description: "The Cost Calculator's saved rates: paper by the ream of 500 sheets, plates with tracing by number of colours, and the usual profit.",
+    description: "The Cost Calculator's saved rates: paper by the ream of 500 sheets, plates with tracing for one side by number of colours, and the usual profit.",
     input_schema: object({}),
   },
   {
@@ -259,13 +259,13 @@ const TOOLS = [
       height: number('Finished height of one piece.'),
       unit: { type: 'string', enum: ['inch', 'mm'], description: 'Unit of width and height.' },
       paper_type: { type: 'string', enum: Object.keys(CATEGORIES) },
-      sheet_size: str('Sheet the job is printed on, in inches, such as 23x36.'),
+      sheet_size: str('Sheet the job is printed on, in inches, such as 23x36. Only when the person or a lesson names it.'),
       gsm: str('As in calculator_rates.'),
       quality: { type: 'string', enum: ['normal', 'good'], description: 'Leave out when not stated.' },
       ream_rate: number('Price of 500 sheets, only when the person or a lesson states it, or the paper is not in calculator_rates.'),
       colours: { type: 'string', enum: ['1', '2', '4'] },
       sides: { type: 'string', enum: ['1', '2'] },
-      plate_cost: number('All plates with tracing, only when the person or a lesson sets it.'),
+      plate_cost: number('All plates with tracing for one side, only when the person or a lesson sets it.'),
       wastage_percent: number('Only when stated or taught. Otherwise 5.'),
       press_cost_per_sheet: number('Press cost for one side of one sheet, only when stated or taught.'),
       finishing: list(object({
@@ -278,7 +278,7 @@ const TOOLS = [
       delivery: number('Whole job, only when stated or taught.'),
       other: number('Any other cost of the whole job, only when stated or taught.'),
       profit_percent: number('Only when the person or a lesson sets it. Otherwise the saved profit is used.'),
-    }, ['job', 'quantity', 'width', 'height', 'unit', 'paper_type', 'sheet_size', 'gsm', 'colours', 'sides']),
+    }, ['job', 'quantity', 'width', 'height', 'unit', 'paper_type', 'gsm', 'colours', 'sides']),
   },
   {
     name: 'calculate',
@@ -804,10 +804,30 @@ function jobLine(line, products) {
   };
 }
 
+const plainGsm = (value) => text(value, 20).toLowerCase().replace(/\s*(gsm|gram|g)$/, '');
+
 function findOrder(orders, ref) {
   const wanted = text(ref, 60).toLowerCase();
   return orders.find((o) => wanted && [o.orderId, o.id].some((key) => String(key).toLowerCase() === wanted))
     || fail(`There is no order "${text(ref, 60)}". Use find_orders.`);
+}
+
+/** The saved sheet on which the job costs least. Equal costs go by size, so the answer is always the same one. */
+function cheapestSheet(input, calculator) {
+  const gsm = plainGsm(input.gsm);
+  const rows = calculator.paper.filter((row) => row.type === input.paper_type && row.gsm.toLowerCase() === gsm && (!input.quality || row.quality === input.quality));
+  if (input.ream_rate != null || !rows.length) fail('Give sheet_size: ask which sheet the job is printed on.');
+  const costs = [...new Set(rows.map((row) => row.size))].sort().map((size) => {
+    const paper = rows.find((row) => row.size === size && row.quality === 'normal') || rows.find((row) => row.size === size);
+    const [sheetWidth, sheetHeight] = size.split('x').map(Number);
+    const { pieces, total } = offsetCost({
+      quantity: input.quantity, printWidth: input.width, printHeight: input.height, unit: input.unit, sheetWidth, sheetHeight, sheetUnit: 'inch',
+      reamRate500: paper.rate, wastagePct: input.wastage_percent ?? 5, sides: input.sides, machineCostPerSheet: input.press_cost_per_sheet,
+    });
+    return { size, pieces, total };
+  }).filter(({ pieces }) => pieces > 0);
+  if (!costs.length) fail(`A piece of ${input.width} x ${input.height} ${input.unit} does not fit on any saved sheet of this paper.`);
+  return costs.reduce((best, each) => (each.total < best.total ? each : best)).size;
 }
 
 const purchases = purchaseTools({ fail, text, money, isDate, oneLine, wantAmount, wantItems, findProduct, matches });
@@ -818,11 +838,12 @@ const CARDS = {
   ...salesCards({ fail, text, money, isDate, oneLine, wantAmount, wantItems, findProduct, directLine, jobLine, findOrder, isOpen, statusOf }),
 
   async prepare_costing(input, { calculator }) {
+    if (!text(input.sheet_size, 20)) return CARDS.prepare_costing({ ...input, sheet_size: cheapestSheet(input, calculator) }, { calculator });
     const job = text(input.job, 100) || fail('Give the job a short name.');
     const [, sheetWidth, sheetHeight] = String(input.sheet_size).toLowerCase().match(/^\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*$/) || fail('Give sheet_size in inches, such as 23x36.');
     const sheetSize = `${Number(sheetWidth)}x${Number(sheetHeight)}`;
     if (!CATEGORIES[input.paper_type]) fail(`paper_type must be one of: ${Object.keys(CATEGORIES).join(', ')}.`);
-    const papers = calculator.paper.filter((row) => row.type === input.paper_type && row.size === sheetSize && row.gsm.toLowerCase() === text(input.gsm, 20).toLowerCase().replace(/\s*(gsm|gram|g)$/, ''));
+    const papers = calculator.paper.filter((row) => row.type === input.paper_type && row.size === sheetSize && row.gsm.toLowerCase() === plainGsm(input.gsm));
     const paper = input.quality ? papers.find((row) => row.quality === input.quality) : papers.find((row) => row.quality === 'normal') || papers[0];
     const reamRate500 = input.ream_rate == null ? paper?.rate : wantAmount(input.ream_rate, 'ream_rate');
     if (!reamRate500) {
@@ -891,7 +912,7 @@ const CARDS = {
         { label: 'Sheets', value: `${cost.requiredSheets} + ${cost.wastageSheets} wastage = ${cost.finalSheets} (${cost.pieces} pieces on a sheet)` },
       ],
       lines: [
-        ['Paper', parts.paper], ['Plates and tracing', parts.plates], ['Press', parts.press], ...cost.finishing.map(({ name, cost: each }) => [name, each]),
+        ['Paper', parts.paper], [`Plates and tracing${form.sides === '2' ? ', both sides' : ''}`, parts.plates], [`Press${form.sides === '2' ? ', both sides' : ''}`, parts.press], ...cost.finishing.map(({ name, cost: each }) => [name, each]),
         ['Labour', parts.labour], ['Packing', parts.packing], ['Delivery', parts.delivery], ['Other', parts.other],
       ].filter(([, value]) => value > 0).map(([name, value]) => ({ name, amount: money(value) })),
       price: {

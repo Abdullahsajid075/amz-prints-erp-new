@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback, useEffect } from 'react';
+import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -25,17 +25,21 @@ import {
   COMPOSING_SIZE_CHARTS,
   REAM_SHEETS,
   defaultFullForm,
-  applyComposingSize,
+  applyComposingRow,
+  applyFinishedSize,
+  applyUnit,
   applyPaperSelection,
   applyColourPlateCost,
   calculateFullCost,
   loadSavedCostings,
+  savedCostingForm,
   saveCosting,
   deleteCosting,
   formatArea,
   DEFAULT_COLOUR_PLATE_COSTS,
   DEFAULT_REAM_RATES,
   localCalculatorRates,
+  ratesForServer,
   sizesForCategory,
   gsmsForSelection,
 } from '@/utils/printingCostEngine';
@@ -69,7 +73,7 @@ function ResultStrip({ result, accent }) {
         { label: 'Pieces / Sheet', value: result.piecesPerSheet, icon: LayoutGrid },
         { label: 'Final Sheets', value: result.finalSheets, icon: Layers },
         { label: 'Utilization', value: `${result.utilizationPct.toFixed(1)}%`, icon: Gauge },
-        { label: 'Cost / Piece', value: formatCurrency(result.costPerPiece), icon: Wallet, highlight: true },
+        { label: 'Cost / Piece', value: result.problem || formatCurrency(result.costPerPiece), icon: Wallet, highlight: true },
       ].map((item) => (
         <div
           key={item.label}
@@ -104,6 +108,7 @@ function buildCostingPrintHtml({ title, company, form, result, mode }) {
     ['Final Sheets', result.finalSheets],
     ['Ream rate (500)', `Rs ${moneyPKR(result.reamRate500)}`],
     ['Paper Cost', `Rs ${moneyPKR(result.paperCost)}  (${result.finalSheets}/500 × rate)`],
+    ['Printing side', result.sides === 2 ? 'Double side (printing cost × 2)' : 'Single side'],
     ['Plates / Tracing', `Rs ${moneyPKR(result.plateCost)}`],
     ['Extra press / sheet', `Rs ${moneyPKR(result.printingCost)}`],
     ['Finishing', `Rs ${moneyPKR(result.finishingCost)}`],
@@ -151,9 +156,13 @@ const PrintingCostCalculator = () => {
   const [profitPct, setProfitPct] = useState(local.profitPct);
   const [shared, setShared] = useState(null);
   const [savingRates, setSavingRates] = useState(false);
+  // What is typed on the Paper Rates tab. Jobs are priced with the saved rates until it is saved.
+  const [draft, setDraft] = useState(local);
+  const draftChanged = JSON.stringify(ratesForServer(draft)) !== JSON.stringify(ratesForServer({ rates, plateCosts, profitPct }));
   const [blank] = useState(() => defaultFullForm(local.rates, local.plateCosts, local.profitPct));
   const [full, setFull] = useState(blank);
   const [saved, setSaved] = useState([]);
+  const openedJob = useRef(false);
 
   useEffect(() => {
     setSaved(loadSavedCostings());
@@ -165,8 +174,14 @@ const PrintingCostCalculator = () => {
       setRates(values.rates);
       setPlateCosts(values.plateCosts);
       setProfitPct(values.profitPct);
-      // A job that was started or opened meanwhile keeps its rates.
-      setFull((prev) => (prev === blank ? defaultFullForm(values.rates, values.plateCosts, values.profitPct) : prev));
+      setDraft(values);
+      // An opened costing keeps the rates it was made with. One started meanwhile gets the shared ones.
+      setFull((prev) => {
+        if (prev === blank) return defaultFullForm(values.rates, values.plateCosts, values.profitPct);
+        if (openedJob.current) return prev;
+        const withPaper = applyPaperSelection(prev, values.rates, {});
+        return { ...applyColourPlateCost(withPaper, values.plateCosts, withPaper.colour), profitPct: values.profitPct };
+      });
     });
     return () => { gone = true; };
   }, [blank]);
@@ -175,6 +190,7 @@ const PrintingCostCalculator = () => {
   const costing = location.state?.costing;
   useEffect(() => {
     if (!costing) return;
+    openedJob.current = true;
     setFull({ ...blank, ...costing, finishing: { ...blank.finishing, ...costing.finishing } });
     setTab('full');
   }, [costing, blank, location.key]);
@@ -202,16 +218,8 @@ const PrintingCostCalculator = () => {
     setFull((prev) => applyColourPlateCost(prev, plateCosts, colourId));
   };
 
-  const applyComposingRow = (chart, row, useComposing) => {
-    setFull((prev) => {
-      const next = applyComposingSize(prev, chart, row, useComposing);
-      return applyPaperSelection(next, rates, {
-        paperSizeId: chart.id === '17x24' ? '22x25' : chart.id,
-        paperCategory: chart.paperTypeHint === 'NCR' || chart.paperTypeHint === 'Carbonless'
-          ? 'carbonless'
-          : (chart.paperTypeHint === 'Ivory Card' ? 'every_card' : (chart.id === '25x30' || chart.id === '22x28' ? 'box_board' : 'paper_sheet')),
-      });
-    });
+  const putChartRow = (chart, row, useComposing) => {
+    setFull((prev) => applyComposingRow(prev, rates, chart, row, useComposing));
     setTab('full');
     toast.success(`${row.size} applied (${useComposing ? 'Composing' : 'Original'})`);
   };
@@ -239,7 +247,7 @@ const PrintingCostCalculator = () => {
   const handleSaveRates = async () => {
     setSavingRates(true);
     try {
-      await saveCalculatorRates({ rates, plateCosts, profitPct });
+      await saveCalculatorRates(draft);
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'The rates could not be saved');
       return;
@@ -247,16 +255,18 @@ const PrintingCostCalculator = () => {
       setSavingRates(false);
     }
     setShared(true);
+    setRates(draft.rates);
+    setPlateCosts(draft.plateCosts);
+    setProfitPct(draft.profitPct);
     setFull((prev) => {
-      const withPaper = applyPaperSelection(prev, rates, {});
-      return { ...applyColourPlateCost(withPaper, plateCosts, withPaper.colour), profitPct };
+      const withPaper = applyPaperSelection(prev, draft.rates, {});
+      return { ...applyColourPlateCost(withPaper, draft.plateCosts, withPaper.colour), profitPct: draft.profitPct };
     });
     toast.success('Rates saved for everyone, and for the AI Agent');
   };
 
   const handleResetRates = () => {
-    setRates(DEFAULT_REAM_RATES.map((row) => ({ ...row })));
-    setPlateCosts({ ...DEFAULT_COLOUR_PLATE_COSTS });
+    setDraft((prev) => ({ ...prev, rates: DEFAULT_REAM_RATES.map((row) => ({ ...row })), plateCosts: { ...DEFAULT_COLOUR_PLATE_COSTS } }));
     toast.message('Standard price list filled in. Press Save rates to use it.');
   };
 
@@ -265,8 +275,8 @@ const PrintingCostCalculator = () => {
       toast.error('Quantity required');
       return;
     }
-    if (!(fullResult.piecesPerSheet > 0)) {
-      toast.error('Invalid sheet / piece sizes — pieces per sheet is 0');
+    if (fullResult.problem) {
+      toast.error(fullResult.problem);
       return;
     }
     const entry = {
@@ -280,6 +290,10 @@ const PrintingCostCalculator = () => {
   };
 
   const handlePrint = () => {
+    if (fullResult.problem) {
+      toast.error(fullResult.problem);
+      return;
+    }
     const html = buildCostingPrintHtml({
       title: 'Printing Cost Sheet',
       company,
@@ -292,57 +306,23 @@ const PrintingCostCalculator = () => {
     else toast.message('Print dialog open — choose Save as PDF if needed');
   };
 
+  /** Opens with the rates it was saved with, so it shows the same total as in the list. */
   const loadEntry = (entry) => {
-    if (entry.mode === 'simple' && entry.form) {
-      const f = entry.form;
-      setFull(applyPaperSelection({
-        ...defaultFullForm(rates, plateCosts),
-        jobName: f.jobName || '',
-        quantity: f.quantity,
-        unit: f.unit || 'inch',
-        finishedWidth: f.pieceWidth || f.finishedWidth,
-        finishedHeight: f.pieceHeight || f.finishedHeight,
-        printWidth: f.pieceWidth || f.printWidth,
-        printHeight: f.pieceHeight || f.printHeight,
-        sheetPreset: f.sheetPreset,
-        sheetWidth: f.sheetWidth,
-        sheetHeight: f.sheetHeight,
-        sheetUnit: f.sheetUnit || 'inch',
-        reamRate500: f.reamRate500 || ((Number(f.paperCostPerSheet) || 0) * REAM_SHEETS),
-        paperCostPerSheet: f.paperCostPerSheet,
-        wastagePct: f.wastagePct,
-        machineCostPerSheet: f.printCostPerSheet ?? f.machineCostPerSheet ?? 0,
-        sides: f.sides,
-        colour: f.colour,
-        colourPlateCost: f.colourPlateCost,
-        labourCost: f.labourPackMisc ?? f.labourCost ?? 0,
-      }, rates, {}));
-    } else {
-      const merged = {
-        ...defaultFullForm(rates, plateCosts),
-        ...entry.form,
-        finishing: { ...defaultFullForm(rates, plateCosts).finishing, ...(entry.form?.finishing || {}) },
-      };
-      setFull(applyColourPlateCost(applyPaperSelection(merged, rates, {
-        paperCategory: merged.paperCategory,
-        paperSizeId: merged.paperSizeId || merged.sheetPreset,
-        paperGsm: merged.paperGsm,
-        paperQuality: merged.paperQuality,
-      }), plateCosts, merged.colour));
-    }
+    openedJob.current = true;
+    setFull(savedCostingForm(entry, defaultFullForm(rates, plateCosts)));
     setTab('full');
-    toast.message('Loaded into calculator');
+    toast.message('Opened with the rates it was saved with. Pick the paper again for the present rate.');
   };
 
   const ratesByCategory = useMemo(() => {
     const map = {};
     PAPER_CATEGORIES.forEach((c) => { map[c.id] = []; });
-    rates.forEach((r) => {
+    draft.rates.forEach((r) => {
       if (!map[r.category]) map[r.category] = [];
       map[r.category].push(r);
     });
     return map;
-  }, [rates]);
+  }, [draft.rates]);
 
   return (
     <div className="erp-form space-y-4 pb-10" data-testid="printing-cost-calculator">
@@ -382,6 +362,11 @@ const PrintingCostCalculator = () => {
 
         {/* ================= FULL ================= */}
         <TabsContent value="full" className="space-y-4 mt-4">
+          {shared === false && (
+            <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="calculator-own-rates">
+              These are the rates of this browser only, so another computer or phone can show a different price. {isAdmin ? 'Check them in Paper Rates and press Save rates once.' : 'Ask an admin to save the rates once.'}
+            </p>
+          )}
           <ResultStrip result={fullResult} accent={accent} />
 
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
@@ -400,7 +385,7 @@ const PrintingCostCalculator = () => {
                   <NumField label="Quantity *" value={full.quantity} onChange={(v) => setFullField('quantity', v)} min={1} />
                   <div>
                     <Label className="text-xs">Unit</Label>
-                    <Select value={full.unit} onValueChange={(v) => setFullField('unit', v)}>
+                    <Select value={full.unit} onValueChange={(v) => setFull((prev) => applyUnit(prev, v))}>
                       <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="mm">mm</SelectItem>
@@ -408,8 +393,8 @@ const PrintingCostCalculator = () => {
                       </SelectContent>
                     </Select>
                   </div>
-                  <NumField label={`Finished Width (${full.unit})`} value={full.finishedWidth} onChange={(v) => setFullField('finishedWidth', v)} step={0.01} />
-                  <NumField label={`Finished Height (${full.unit})`} value={full.finishedHeight} onChange={(v) => setFullField('finishedHeight', v)} step={0.01} />
+                  <NumField label={`Finished Width (${full.unit})`} value={full.finishedWidth} onChange={(v) => setFull((prev) => applyFinishedSize(prev, { finishedWidth: v }))} step={0.01} />
+                  <NumField label={`Finished Height (${full.unit})`} value={full.finishedHeight} onChange={(v) => setFull((prev) => applyFinishedSize(prev, { finishedHeight: v }))} step={0.01} />
                   {full.composingSizeLabel ? (
                     <div className="sm:col-span-2 lg:col-span-3">
                       <Badge variant="outline" className="text-xs">Composing chart: {full.composingSizeLabel}</Badge>
@@ -471,8 +456,8 @@ const PrintingCostCalculator = () => {
                       step={1}
                     />
                     <NumField label="Wastage %" value={full.wastagePct} onChange={(v) => setFullField('wastagePct', v)} step={0.5} />
-                    <NumField label={`Print Width (${full.unit})`} value={full.printWidth} onChange={(v) => setFullField('printWidth', v)} step={0.01} />
-                    <NumField label={`Print Height (${full.unit})`} value={full.printHeight} onChange={(v) => setFullField('printHeight', v)} step={0.01} />
+                    <NumField label={`Cut Width on sheet (${full.unit})`} value={full.printWidth} onChange={(v) => setFullField('printWidth', v)} step={0.01} />
+                    <NumField label={`Cut Height on sheet (${full.unit})`} value={full.printHeight} onChange={(v) => setFullField('printHeight', v)} step={0.01} />
                     <NumField label={`Grip / Margin (${full.sheetUnit})`} value={full.margin} onChange={(v) => setFullField('margin', v)} step={0.01} />
                   </div>
                   <div className="rounded-xl bg-[#FFF6ED] border border-orange-100 p-3 text-sm space-y-2">
@@ -530,21 +515,21 @@ const PrintingCostCalculator = () => {
                     </Select>
                   </div>
                   <NumField
-                    label="Plates + Tracing (fixed)"
+                    label="Plates + Tracing (one side)"
                     value={full.colourPlateCost}
                     onChange={(v) => setFullField('colourPlateCost', v)}
                     step={1}
                   />
                   <NumField
-                    label="Extra machine / sheet (optional)"
+                    label="Press / sheet, one side (optional)"
                     value={full.machineCostPerSheet}
                     onChange={(v) => setFullField('machineCostPerSheet', v)}
                     step={0.01}
                   />
                   <div className="rounded-lg bg-gray-50 border p-2.5">
-                    <p className="text-[10px] uppercase text-gray-500">Plate colours</p>
-                    <p className="font-bold text-lg">{fullResult.platesRequired}</p>
-                    <p className="text-[11px] text-gray-500">Fixed cost (not × plates)</p>
+                    <p className="text-[10px] uppercase text-gray-500">Printing cost</p>
+                    <p className="font-bold text-lg" data-testid="calculator-printing">{formatCurrency(fullResult.plateCost + fullResult.printingCost)}</p>
+                    <p className="text-[11px] text-gray-600">{fullResult.sides === 2 ? 'Double side: one side × 2. Sheets stay the same.' : 'Single side'}</p>
                   </div>
                 </CardContent>
               </Card>
@@ -614,8 +599,8 @@ const PrintingCostCalculator = () => {
                 <CardContent className="pt-0 space-y-2 text-sm">
                   {[
                     ['Paper (ream formula)', fullResult.paperCost],
-                    ['Plates + Tracing', fullResult.plateCost],
-                    ['Extra press run', fullResult.printingCost],
+                    [`Plates + Tracing${fullResult.sides === 2 ? ' (2 sides)' : ''}`, fullResult.plateCost],
+                    [`Press run${fullResult.sides === 2 ? ' (2 sides)' : ''}`, fullResult.printingCost],
                     ['Other services', fullResult.finishingCost],
                     ['Labour', fullResult.labourCost],
                     ['Packing', fullResult.packingCost],
@@ -629,9 +614,9 @@ const PrintingCostCalculator = () => {
                   ))}
                   <div className="rounded-xl p-3 mt-2" style={{ backgroundColor: '#FFF4EB' }}>
                     <p className="text-[10px] uppercase tracking-wide text-gray-500">Total Production Cost</p>
-                    <p className="text-2xl font-bold" style={{ color: accent }}>{formatCurrency(fullResult.totalProductionCost)}</p>
+                    <p className="text-2xl font-bold" style={{ color: accent }} data-testid="calculator-total">{fullResult.problem || formatCurrency(fullResult.totalProductionCost)}</p>
                     <p className="text-sm text-gray-700 mt-1">
-                      Per piece: <strong>{formatCurrency(fullResult.costPerPiece)}</strong>
+                      Per piece: <strong>{fullResult.problem ? '-' : formatCurrency(fullResult.costPerPiece)}</strong>
                     </p>
                     <p className="text-xs text-gray-500 mt-1">
                       Sheets: {fullResult.requiredSheets} + wastage {fullResult.wastageSheets} = {fullResult.finalSheets}
@@ -641,8 +626,8 @@ const PrintingCostCalculator = () => {
                   <NumField label="Profit %" value={full.profitPct} onChange={(v) => setFullField('profitPct', v)} step={0.5} />
                   <div className="rounded-xl bg-[#24211e] p-3 text-white" data-testid="calculator-customer-rate">
                     <p className="text-xs">Customer rate</p>
-                    <p className="text-2xl font-bold">{formatCurrency(fullResult.customerRate)}</p>
-                    <p className="text-sm">Per piece: <strong>{formatCurrency(fullResult.customerPerPiece)}</strong></p>
+                    <p className="text-2xl font-bold">{fullResult.problem || formatCurrency(fullResult.customerRate)}</p>
+                    <p className="text-sm">Per piece: <strong>{fullResult.problem ? '-' : formatCurrency(fullResult.customerPerPiece)}</strong></p>
                   </div>
                   <div className="flex flex-col gap-2 pt-2">
                     <Button style={{ backgroundColor: accent }} className="text-white" onClick={handleSave}>
@@ -651,7 +636,7 @@ const PrintingCostCalculator = () => {
                     <Button variant="outline" onClick={handlePrint}>
                       <Printer className="h-4 w-4 mr-2" />Print / Export PDF
                     </Button>
-                    <Button variant="ghost" onClick={() => setFull(defaultFullForm(rates, plateCosts, profitPct))}>
+                    <Button variant="ghost" onClick={() => { openedJob.current = false; setFull(defaultFullForm(rates, plateCosts, profitPct)); }}>
                       <RotateCcw className="h-4 w-4 mr-2" />Reset
                     </Button>
                   </div>
@@ -671,8 +656,9 @@ const PrintingCostCalculator = () => {
                   <CardTitle className="text-base">Paper rates (per 500 sheets)</CardTitle>
                   <p className="text-xs text-gray-500 font-normal mt-0.5">
                     {shared ? 'The same rates for everyone. ' : 'These rates are only in this browser so far. '}
-                    {isAdmin ? 'Save rates puts them on every computer and phone, and the AI Agent prices with them.' : 'Only an admin can save them.'}
+                    {isAdmin ? 'Save rates puts them on every computer and phone, and the AI Agent prices with them.' : 'Only an admin can change them.'}
                   </p>
+                  {draftChanged && <p className="mt-1 text-xs font-semibold text-amber-800" data-testid="calculator-unsaved-rates">Not saved yet. Jobs still use the old rates until you press Save rates.</p>}
                 </div>
               </div>
               {isAdmin && <div className="flex flex-wrap justify-end gap-2 shrink-0">
@@ -684,11 +670,11 @@ const PrintingCostCalculator = () => {
             </CardHeader>
             <CardContent className="pt-0 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 rounded-xl border border-orange-100 bg-[#FFF6ED] p-3">
-                <NumField label="Usual profit %" value={profitPct} onChange={setProfitPct} step={0.5} />
+                <NumField label="Usual profit %" value={draft.profitPct} onChange={(v) => setDraft((prev) => ({ ...prev, profitPct: v }))} step={0.5} disabled={!isAdmin} />
                 {[
-                  { key: 1, label: 'Single colour plates + tracing' },
-                  { key: 2, label: '2 colour plates + tracing' },
-                  { key: 4, label: '4 colour plates + tracing' },
+                  { key: 1, label: 'Single colour plates + tracing, one side' },
+                  { key: 2, label: '2 colour plates + tracing, one side' },
+                  { key: 4, label: '4 colour plates + tracing, one side' },
                 ].map((row) => (
                   <div key={row.key}>
                     <Label className="text-xs">{row.label}</Label>
@@ -696,11 +682,12 @@ const PrintingCostCalculator = () => {
                       type="number"
                       min={0}
                       className="h-9 mt-1"
-                      value={plateCosts[row.key]}
-                      onChange={(e) => setPlateCosts((prev) => ({
-                        ...prev,
-                        [row.key]: parseFloat(e.target.value) || 0,
-                      }))}
+                      disabled={!isAdmin}
+                      value={draft.plateCosts[row.key]}
+                      onChange={(e) => {
+                        const cost = parseFloat(e.target.value) || 0;
+                        setDraft((prev) => ({ ...prev, plateCosts: { ...prev.plateCosts, [row.key]: cost } }));
+                      }}
                     />
                   </div>
                 ))}
@@ -731,10 +718,11 @@ const PrintingCostCalculator = () => {
                                 min={0}
                                 step={1}
                                 className="h-8 w-32 ml-auto text-right"
+                                disabled={!isAdmin}
                                 value={row.rate500}
                                 onChange={(e) => {
                                   const val = parseFloat(e.target.value) || 0;
-                                  setRates((prev) => prev.map((r) => (r.id === row.id ? { ...r, rate500: val } : r)));
+                                  setDraft((prev) => ({ ...prev, rates: prev.rates.map((r) => (r.id === row.id ? { ...r, rate500: val } : r)) }));
                                 }}
                               />
                             </td>
@@ -802,7 +790,7 @@ const PrintingCostCalculator = () => {
                                 size="sm"
                                 variant="outline"
                                 className="h-7 text-[11px] px-2"
-                                onClick={() => applyComposingRow(chart, row, false)}
+                                onClick={() => putChartRow(chart, row, false)}
                               >
                                 Original
                               </Button>
@@ -811,7 +799,7 @@ const PrintingCostCalculator = () => {
                                 size="sm"
                                 className="h-7 text-[11px] px-2 text-white"
                                 style={{ backgroundColor: accent }}
-                                onClick={() => applyComposingRow(chart, row, true)}
+                                onClick={() => putChartRow(chart, row, true)}
                               >
                                 Composing
                               </Button>
@@ -836,7 +824,9 @@ const PrintingCostCalculator = () => {
                 <p className="text-center text-gray-500 py-10">No saved calculations yet.</p>
               )}
               <div className="space-y-2">
-                {saved.map((entry) => (
+                {saved.map((entry) => {
+                  const result = calculateFullCost(savedCostingForm(entry, blank));
+                  return (
                   <div key={entry.id} className="flex flex-col sm:flex-row sm:items-center gap-3 justify-between rounded-xl border border-gray-100 p-3 bg-white">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -844,7 +834,7 @@ const PrintingCostCalculator = () => {
                         <Badge variant="outline" className="text-[10px]">{entry.mode === 'simple' ? 'legacy' : 'full'}</Badge>
                       </div>
                       <p className="text-xs text-gray-500">
-                        {entry.savedAt ? new Date(entry.savedAt).toLocaleString('en-PK') : ''} · Qty {entry.form?.quantity} · Total {formatCurrency(entry.result?.totalProductionCost)} · /pc {formatCurrency(entry.result?.costPerPiece)}
+                        {entry.savedAt ? new Date(entry.savedAt).toLocaleString('en-PK') : ''} · Qty {entry.form?.quantity} · {result.problem || `Total ${formatCurrency(result.totalProductionCost)} · /pc ${formatCurrency(result.costPerPiece)}`}
                       </p>
                     </div>
                     <div className="flex gap-2 shrink-0">
@@ -861,7 +851,8 @@ const PrintingCostCalculator = () => {
                       </Button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </CardContent>
           </Card>
