@@ -82,9 +82,11 @@ const FIELDS = [
 ];
 
 function MaterialRow({ product, entry, onSave }) {
+  const { hasFullAccess: isAdmin } = useAuth();
+  const fields = isAdmin ? FIELDS : FIELDS.filter(([field]) => field !== 'packCost');
   const [draft, setDraft] = useState({ sheetsPerPack: '', packCost: '', rate: '', ...entry });
   const [saving, setSaving] = useState(false);
-  const changed = FIELDS.some(([field]) => Number(draft[field] || 0) !== Number(entry?.[field] || 0));
+  const changed = fields.some(([field]) => Number(draft[field] || 0) !== Number(entry?.[field] || 0));
   const packs = Number(product.stock) || 0;
   const perPack = Number(entry?.sheetsPerPack) || 0;
 
@@ -112,7 +114,7 @@ function MaterialRow({ product, entry, onSave }) {
           In stock: {Number(packs.toFixed(2))} {packs === 1 ? 'pack' : 'packs'}{perPack ? ` = ${Math.floor(packs * perPack + 1e-4)} sheets` : ''}
         </p>
       </div>
-      {FIELDS.map(([field, label, placeholder]) => (
+      {fields.map(([field, label, placeholder]) => (
         <label key={field} className="text-xs">
           {label}
           <Input type="number" min="0" step="any" className="h-9 bg-white" value={draft[field]} placeholder={placeholder} onChange={(e) => setDraft((d) => ({ ...d, [field]: e.target.value }))} />

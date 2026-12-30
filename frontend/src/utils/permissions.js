@@ -15,6 +15,7 @@ export const APP_MODULES = [
   { key: 'tasks', label: 'Internal Tasks', adminOnly: true },
   { key: 'acknowledgments', label: 'Acknowledgments', always: true },
   { key: 'calculator', label: 'Cost Calculator' },
+  { key: 'costs', label: 'Cost rates', adminOnly: true },
   { key: 'assistant', label: 'AI Agent' },
   { key: 'accounts', label: 'Accounts' },
   { key: 'vendors', label: 'Vendors' },
@@ -63,7 +64,7 @@ export function modulesText(user) {
 /**
  * Effective module access:
  * - Admin / Super Admin / Owner → all modules
- * - Settings and the board of everyone's tasks → admin roles only
+ * - Settings, cost rates and the board of everyone's tasks → admin roles only
  * - Printing Lab → always; the server sends each person only their own work
  * - Dashboard → always for signed-in users
  * - Other modules → only if listed in user.permissions
@@ -74,7 +75,7 @@ export function canAccessModule(user, moduleKey) {
   if (!key) return false;
   if (key === 'dashboard' || key === 'lab' || key === 'acknowledgments') return true;
   if (hasFullAccess(user)) return true;
-  if (key === 'settings' || key === 'tasks') return false;
+  if (key === 'settings' || key === 'tasks' || key === 'costs') return false;
 
   const perms = normalizePermissions(user.permissions);
   if (!perms.length) return false;
@@ -115,6 +116,7 @@ export function moduleForPath(pathname) {
   if (path.startsWith('/tasks')) return 'lab';
   if (path.startsWith('/broadcasts') || path.startsWith('/announcements')) return 'dashboard';
   if (path.startsWith('/acknowledgments') || path.startsWith('/acknowledgements')) return 'acknowledgments';
+  if (path.startsWith('/calculator/rates')) return 'costs';
   if (path.startsWith('/calculator')) return 'calculator';
   if (path.startsWith('/accounts') || path.startsWith('/payments') || path.startsWith('/expenses')) {
     return 'accounts';

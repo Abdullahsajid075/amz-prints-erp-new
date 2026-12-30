@@ -123,6 +123,8 @@ export const productsAPI = {
   delete: (id) => gasRequest('DELETE', `/products/${id}`, withToken()),
   /** Purchase prices from received purchases, only for products that have none. */
   fillPurchasePrices: () => gasRequest('POST', '/products/fill-purchase-prices', withToken({ data: {} })),
+  /** { tooLow }: whether this price leaves no profit. The cost itself is not sent. */
+  checkPrice: (productId, price) => gasRequest('POST', '/products/price-check', withToken({ data: { productId, price } })),
   publishWebsite: () => gasRequest('POST', '/products/publish-website', withToken({ data: {} })),
 };
 
@@ -140,6 +142,14 @@ export const jobTemplatesAPI = {
 };
 
 /** The Cost Calculator's rates, the same for everyone. Empty until an admin has saved them. */
+/** Material, printing and finishing rates of the calculated products. Admins only. */
+export const costRatesAPI = {
+  getAll: () => gasRequest('GET', '/cost-rates', withToken()),
+  save: (kind, id, data) => (id
+    ? gasRequest('PUT', `/cost-rates/${kind}/${encodeURIComponent(id)}`, withToken({ data }))
+    : gasRequest('POST', `/cost-rates/${kind}`, withToken({ data }))),
+};
+
 export const calculatorRatesAPI = {
   get: () => gasRequest('GET', '/calculator-rates', withToken()),
   save: (data) => gasRequest('PUT', '/calculator-rates', withToken({ data })),

@@ -112,6 +112,12 @@ const RECORDS = {
     keep: (p) => p.active && productTracksInventory(p),
     unsummed: ['Purchase price'],
     note: 'Value counts only items whose purchase price is saved.',
+    // Only an admin sees what the stock was bought for.
+    forStaff: {
+      columns: [label('Item'), label('Category'), label('Unit'), label('On hand', 'number')],
+      row: (p) => [p.name, p.category, p.unit, p.stock],
+      note: undefined,
+    },
   },
   price_list: {
     title: 'Price list',
@@ -139,7 +145,7 @@ module.exports = ({ fail, text, money, isDate, matches, statusOf }) => {
   }
 
   async function rowsOf(type, { query, status, from, to }, { read, can }) {
-    const record = RECORDS[type];
+    const record = can('costs') ? RECORDS[type] : { ...RECORDS[type], ...RECORDS[type].forStaff };
     allow(can, record.access);
     const dateOf = record.date || ((row) => String(row.date || '').slice(0, 10));
     const stateOf = record.status || ((row) => row.status);

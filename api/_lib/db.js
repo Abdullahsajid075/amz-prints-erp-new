@@ -21,7 +21,8 @@ if (!url || !key) {
 /** Lists kept in memory, by the table they come from. Any write to the table drops them. */
 const CACHED_LISTS = {
   products: ['products:raw', 'products:inventory'],
-  settings: ['settings:all'],
+  settings: ['settings:all', 'purchase:prices'],
+  product_purchase_prices: ['purchase:prices'],
   // The customer list shows each balance, which comes from these four tables.
   customers: ['customers:list'],
   orders: ['customers:list'],

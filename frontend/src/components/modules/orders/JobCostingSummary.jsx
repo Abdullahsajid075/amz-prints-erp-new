@@ -1,10 +1,12 @@
 import React from 'react';
+import { useAuth } from '@/context/AuthContext';
 import { formatCurrency } from '@/utils/helpers';
 import { jobTotals } from '@/utils/jobCosting';
 import { Lock } from 'lucide-react';
 
 /** What a custom job is made of, for the order details window. */
 export default function JobCostingSummary({ line }) {
+  const { hasFullAccess: isAdmin } = useAuth();
   const totals = jobTotals(line.costing, line.quantity);
   return (
     <div className="mt-3 w-full basis-full space-y-1 rounded-lg border border-orange-100 bg-[#FFF9F3] p-3 text-xs" data-testid="job-costing-summary">
@@ -25,10 +27,10 @@ export default function JobCostingSummary({ line }) {
         </p>
       ))}
       {totals.discount > 0 && <p className="flex justify-between gap-3"><span>Discount</span><span>-{formatCurrency(totals.discount)}</span></p>}
-      <p className="flex justify-between gap-3 border-t border-orange-100 pt-1 font-semibold">
+      {isAdmin && <p className="flex justify-between gap-3 border-t border-orange-100 pt-1 font-semibold">
         <span>Our cost {formatCurrency(totals.ownCost)}{totals.costMissing ? ' (some buying prices not entered)' : ''}</span>
         <span className={totals.profit < 0 ? 'text-red-700' : 'text-emerald-700'}>Profit {formatCurrency(totals.profit)}</span>
-      </p>
+      </p>}
     </div>
   );
 }

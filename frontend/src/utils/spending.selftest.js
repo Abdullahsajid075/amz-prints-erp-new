@@ -43,8 +43,9 @@ assert.equal(sellsWithoutProfit(frame, 300), false);
 assert.equal(sellingPrice({ ...frame, salePrice: 240 }), 240);
 assert.equal(priceProblem(frame), 'No profit at this sale price');
 assert.equal(priceProblem({ ...frame, costPrice: 200 }), '');
-assert.equal(priceProblem({ basePrice: 250 }), 'Purchase price is missing');
-assert.equal(priceProblem({ basePrice: 250, productType: 'Service' }), '');
+assert.equal(priceProblem({ basePrice: 250, costPrice: null }), 'Purchase price is missing');
+assert.equal(priceProblem({ basePrice: 250, costPrice: null, productType: 'Service' }), '');
+assert.equal(priceProblem({ basePrice: 250 }), '', 'staff are not sent the purchase price, so nothing is said about it');
 
 // A bill counts on the day the goods came.
 const late = { ...lists, purchases: [{ ...lists.purchases[0], actualDeliveryDate: '2027-01-02' }] };

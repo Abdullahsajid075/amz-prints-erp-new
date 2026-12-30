@@ -9,6 +9,7 @@ import OffsetRateDialog from '@/components/modules/calculator/OffsetRateDialog';
 import LineVariations from '@/components/shared/LineVariations';
 import ProductPicker from '@/components/shared/ProductPicker';
 import ProductQuickCreate from '@/components/shared/ProductQuickCreate';
+import { useAuth } from '@/context/AuthContext';
 import { vendorsAPI } from '@/services/api';
 import { formatCurrency } from '@/utils/helpers';
 import { catalogFieldsForOrderLine } from '@/utils/productImage';
@@ -106,6 +107,7 @@ function StockLine({ material, count, product }) {
 /** One print job: a note line for the customer, and the products and services that make its price. */
 export default function JobCostingEditor({ job, onChange, catalog = [], vendors = [], onVendorAdded, onProductAdded, onProductChanged, setup = {}, testId = 'job' }) {
   const markUnsaved = useMarkUnsaved();
+  const { hasFullAccess: isAdmin } = useAuth();
   const listId = useId();
   const noteId = useId();
   const quantityBox = useRef(null);
@@ -408,8 +410,8 @@ export default function JobCostingEditor({ job, onChange, catalog = [], vendors 
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-[#FFF6ED] px-2.5 py-2">
         <div className="text-xs text-gray-600">
-          {totals.ownCost > 0 && (
-            <p>Staff only: our cost {formatCurrency(totals.ownCost)}, profit <strong className={totals.profit < 0 ? 'text-red-700' : 'text-emerald-700'} data-testid={`${testId}-profit`}>{formatCurrency(totals.profit)}</strong>{totals.costMissing && ' (some buying prices are not entered)'}</p>
+          {isAdmin && totals.ownCost > 0 && (
+            <p>Admin only: our cost {formatCurrency(totals.ownCost)}, profit <strong className={totals.profit < 0 ? 'text-red-700' : 'text-emerald-700'} data-testid={`${testId}-profit`}>{formatCurrency(totals.profit)}</strong>{totals.costMissing && ' (some buying prices are not entered)'}</p>
           )}
           {totals.hasFinal ? (
             <p>Total typed earlier. Added up: {formatCurrency(totals.calculated)}. <button type="button" className="font-semibold text-[#a73206] underline" onClick={() => setCosting({ finalPrice: null })}>Use this total</button></p>

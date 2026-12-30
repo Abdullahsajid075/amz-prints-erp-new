@@ -1,6 +1,9 @@
 import { basePrice, defaultChoices, priceChoices } from './productOptions.js';
 import { isServiceItem } from './inventoryTrack.js';
 
+/** Only an admin is sent the purchase price; it is null when none is saved, and absent for staff. */
+export const knowsCost = (product) => product?.costPrice !== undefined;
+
 export const purchasePrice = (product) => Math.max(0, Number(product?.costPrice) || 0);
 
 /** What a customer pays: the discount price if there is one, else the sale price, with the first choices. */
@@ -21,6 +24,6 @@ export const sellsWithoutProfit = (product, price = sellingPrice(product)) => {
 export function priceProblem(product) {
   if (!(sellingPrice(product) > 0)) return 'Sale price is missing';
   if (sellsWithoutProfit(product)) return 'No profit at this sale price';
-  if (!isServiceItem(product) && !purchasePrice(product)) return 'Purchase price is missing';
+  if (knowsCost(product) && !isServiceItem(product) && !purchasePrice(product)) return 'Purchase price is missing';
   return '';
 }

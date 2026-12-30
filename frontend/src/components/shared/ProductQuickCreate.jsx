@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import NoProfitNote from '@/components/shared/NoProfitNote';
+import { useAuth } from '@/context/AuthContext';
 import { productsAPI, settingsAPI } from '@/services/api';
 import { clearGasCache } from '@/services/gasClient';
 import { mergeInventorySettings } from '@/utils/moduleSettings';
@@ -29,6 +30,7 @@ export default function ProductQuickCreate({
   initialName = '',
   initialType = 'Product',
 }) {
+  const { hasFullAccess: isAdmin } = useAuth();
   const [form, setForm] = useState(empty);
   const [saving, setSaving] = useState(false);
   const [options, setOptions] = useState({ categories: [], materials: [] });
@@ -117,11 +119,11 @@ export default function ProductQuickCreate({
                 {options.materials.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
-            <div>
+            {isAdmin && <div>
               <Label htmlFor="quick-cost">{form.productType === 'Service' ? 'Your cost (Rs)' : 'Purchase price (Rs)'}</Label>
               <Input id="quick-cost" type="number" min="0" step="0.01" value={form.costPrice} onChange={(e) => setForm({ ...form, costPrice: e.target.value })} data-testid="quick-product-cost" />
               <p className="mt-1 text-[11px] text-slate-600">What you buy it for. Never billed.</p>
-            </div>
+            </div>}
             <div>
               <Label htmlFor="quick-sale">Sale price (Rs) *</Label>
               <Input id="quick-sale" type="number" min="0" step="0.01" value={form.basePrice} onChange={(e) => setForm({ ...form, basePrice: e.target.value })} data-testid="quick-product-sale" />

@@ -32,4 +32,9 @@ assertEqual(canAccessPath(staffNoPerms, '/lab/jobs'), true, 'staff can open the 
 assertEqual(canAccessModule(staffWithAccounts, 'tasks'), false, 'staff do not get the board of all tasks');
 assertEqual(canAccessModule({ role: 'Admin' }, 'tasks'), true, 'admins keep the board of all tasks');
 
+// What things cost us is for admins, also when a login has every module.
+assertEqual(canAccessPath({ role: 'Staff', permissions: ['all', 'calculator'] }, '/calculator/rates'), false, 'staff never open the cost rates');
+assertEqual(canAccessPath({ role: 'Staff', permissions: ['calculator'] }, '/calculator'), true, 'the calculator itself stays open');
+assertEqual(canAccessPath({ role: 'Admin' }, '/calculator/rates'), true, 'admins open the cost rates');
+
 console.log('permissions.selftest passed');
