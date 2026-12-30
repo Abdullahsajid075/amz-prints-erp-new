@@ -50,6 +50,22 @@ export function productMatchesQuery(product, query) {
   return textMatchesWords(blob, q);
 }
 
+/**
+ * Names holding every typed word as a whole word come first, so "105" lists
+ * card 105 before 1050. The order is otherwise unchanged.
+ */
+export function wholeWordsFirst(products, query) {
+  const typed = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!typed.length) return products;
+  const isWhole = (product) => {
+    const words = String(product?.name || '').toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    return typed.every((word) => words.includes(word));
+  };
+  const [whole, partial] = [[], []];
+  products.forEach((product) => (isWhole(product) ? whole : partial).push(product));
+  return [...whole, ...partial];
+}
+
 function normCode(value) {
   return String(value || '').trim().toLowerCase();
 }

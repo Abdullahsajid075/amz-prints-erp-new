@@ -5,7 +5,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Package, PackagePlus, RotateCcw, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { productMatchesQuery } from '@/utils/productSearch';
+import { productMatchesQuery, wholeWordsFirst } from '@/utils/productSearch';
 import { productImageSrc, catalogFieldsForOrderLine } from '@/utils/productImage';
 import { hasChoice } from '@/utils/productOptions';
 import { tracksInventory } from '@/utils/inventoryTrack';
@@ -15,7 +15,7 @@ const PAGE = 60;
 const TINTS = ['#fde8dc', '#e6efe4', '#e3ecf4', '#f3e6ef', '#f7eed3', '#e5e6f3'];
 
 function initials(name) {
-  return String(name || '?').split(/\s+/).filter((word) => /^[a-z0-9]/i.test(word)).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || '?';
+  return String(name || '').match(/^\d+/)?.[0] || String(name || '?').split(/\s+/).filter((word) => /^[a-z0-9]/i.test(word)).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || '?';
 }
 
 const tintFor = (name) => TINTS[[...String(name || '')].reduce((sum, char) => sum + char.charCodeAt(0), 0) % TINTS.length];
@@ -93,9 +93,9 @@ export default function POSCatalog({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   // Searching looks through the whole catalog, whichever category is open.
-  const filtered = useMemo(() => products.filter((p) => (query.trim()
+  const filtered = useMemo(() => wholeWordsFirst(products.filter((p) => (query.trim()
     ? productMatchesQuery(p, query)
-    : category === 'all' || String(p.category || '').trim() === category)), [products, category, query]);
+    : category === 'all' || String(p.category || '').trim() === category)), query), [products, category, query]);
   useEffect(() => { setShown(PAGE); }, [category, query]);
 
   return (

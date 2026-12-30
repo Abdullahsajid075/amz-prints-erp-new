@@ -8,7 +8,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { productsAPI, settingsAPI } from '@/services/api';
 import { formatCurrency } from '@/utils/helpers';
-import { sortBy } from '@/utils/sortBy';
+import { pinFirst, sortBy } from '@/utils/sortBy';
+import { textMatchesWords, wholeWordsFirst } from '@/utils/productSearch';
 import FilterToggle from '@/components/shared/FilterToggle';
 import SortBar from '@/components/shared/SortBar';
 import PageHeader from '@/components/shared/PageHeader';
@@ -70,6 +71,7 @@ function isCatalogReady(product) {
 }
 
 const shownPrice = sellingPrice;
+const PAGE = 60;
 
 const Products = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -79,6 +81,7 @@ const Products = () => {
   const [sort, setSort] = useState({ field: 'name', dir: 'asc' });
   const [categoryFilter, setCategoryFilter] = useState(undefined);
   const [typeFilter, setTypeFilter] = useState('all');
+  const [shown, setShown] = useState(PAGE);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [formData, setFormData] = useState(emptyProduct);
@@ -130,7 +133,7 @@ const Products = () => {
   }, [fetchProducts]);
 
   const filteredProducts = products.filter((p) => {
-    const matchSearch = !search || p.name?.toLowerCase().includes(search.toLowerCase());
+    const matchSearch = textMatchesWords(p.name, search);
     const matchCategory = !categoryFilter || p.category === categoryFilter;
     const productType = p.productType || 'Product';
     const matchType = typeFilter === 'all' || (typeFilter === 'prices' ? priceProblem(p) : productType === typeFilter);
@@ -139,13 +142,26 @@ const Products = () => {
 
   const toCheck = useMemo(() => products.filter(priceProblem).length, [products]);
 
-  const sorted = useMemo(() => sortBy(filteredProducts, sort, {
-    name: (p) => p.name || '',
-    basePrice: (p) => shownPrice(p),
-    rate: shownPrice,
-    stock: (p) => Number(p.stock ?? 0) || 0,
-    category: (p) => p.category || '',
-  }), [filteredProducts, sort]);
+  const sorted = useMemo(() => {
+    const rows = sortBy(filteredProducts, sort, {
+      name: (p) => p.name || '',
+      basePrice: (p) => shownPrice(p),
+      rate: shownPrice,
+      stock: (p) => Number(p.stock ?? 0) || 0,
+      category: (p) => p.category || '',
+    });
+    // Hundreds of cards are named by their number. A to Z, they come after the other products.
+    const listed = sort.field === 'name' && sort.dir === 'asc' ? pinFirst(rows, (p) => (/^\d/.test(p.name || '') ? 0 : 1)) : rows;
+    return wholeWordsFirst(listed, search);
+  }, [filteredProducts, sort, search]);
+
+  useEffect(() => { setShown(PAGE); }, [search, sort, categoryFilter, typeFilter]);
+
+  // Categories saved on products but missing in the settings can be filtered and kept too.
+  const catalogLists = useMemo(() => ({
+    ...catalogOptions,
+    categories: [...new Set([...catalogOptions.categories, ...products.map((p) => String(p.category || '').trim()).filter(Boolean)])],
+  }), [catalogOptions, products]);
 
   const openCreateDialog = useCallback(() => {
     setEditingProduct(null);
@@ -428,7 +444,7 @@ const Products = () => {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All categories</SelectItem>
-                {catalogOptions.categories.map((cat) => (
+                {catalogLists.categories.map((cat) => (
                   <SelectItem key={cat} value={cat}>{cat}</SelectItem>
                 ))}
               </SelectContent>
@@ -462,7 +478,7 @@ const Products = () => {
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-              {sorted.map((product) => {
+              {sorted.slice(0, shown).map((product) => {
                 const service = isServiceItem(product);
                 const tracking = tracksInventory(product);
                 const imgs = productImagesList(product);
@@ -576,6 +592,13 @@ const Products = () => {
               })}
             </div>
           )}
+          {!loading && sorted.length > shown && (
+            <div className="pt-4 text-center">
+              <Button type="button" variant="outline" className="h-10 rounded-xl" onClick={() => setShown((n) => n + PAGE)} data-testid="show-more-products">
+                Show more ({sorted.length - shown} left)
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -594,7 +617,7 @@ const Products = () => {
             onChange={(patch) => setFormData((previous) => ({ ...previous, ...patch }))}
             editing={editingProduct}
             products={products}
-            catalogOptions={catalogOptions}
+            catalogOptions={catalogLists}
             allowManualStock={allowManualStock}
             isReady={isCatalogReady}
             saving={saving}

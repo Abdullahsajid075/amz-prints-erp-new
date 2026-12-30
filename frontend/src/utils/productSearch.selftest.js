@@ -1,4 +1,4 @@
-import { findProductByBarcode, productMatchesQuery } from './productSearch.js';
+import { findProductByBarcode, productMatchesQuery, wholeWordsFirst } from './productSearch.js';
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -20,6 +20,12 @@ const catalog = [
 assert(productMatchesQuery(catalog[0], 'MUG-01'), 'sku search');
 assert(productMatchesQuery(catalog[1], 'TEE-BLK'), 'variation sku search');
 assert(!productMatchesQuery(catalog[0], 'nope'), 'miss');
+
+const cards = ['1050 YY', '105 LH', '1105 YY', '105 YY Extra Inner'].map((name) => ({ name }));
+const listed = (query) => wholeWordsFirst(cards, query).map((card) => card.name).join(', ');
+assert(listed('105') === '105 LH, 105 YY Extra Inner, 1050 YY, 1105 YY', 'the typed card number comes first');
+assert(listed('YY 105') === '105 YY Extra Inner, 1050 YY, 105 LH, 1105 YY', 'words in any order');
+assert(listed(' ') === '1050 YY, 105 LH, 1105 YY, 105 YY Extra Inner', 'nothing typed keeps the order');
 
 const skuHit = findProductByBarcode(catalog, 'MUG-01');
 assert(skuHit?.product?.id === 'p1' && !skuHit.variation, 'product sku scan');
