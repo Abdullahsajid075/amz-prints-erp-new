@@ -1,4 +1,4 @@
-/** CODE128-B barcode as inline SVG, so a slip prints without waiting for the internet. */
+/** CODE128 barcode as inline SVG, so a slip prints without waiting for the internet. */
 
 const PATTERNS = (
   '212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 '
@@ -10,16 +10,21 @@ const PATTERNS = (
   + '114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112'
 ).split(' ');
 const START_B = 104;
+const START_C = 105;
 const STOP = 106;
 
 /** Bar and space widths, starting with a bar. Characters outside CODE128-B become "-". */
 export function code128Widths(text) {
-  const values = [...String(text || '')].map((char) => {
+  const chars = String(text || '');
+  // Set C puts two digits in one symbol, so a number takes half the room.
+  const digits = /^(\d\d){2,}$/.test(chars);
+  const start = digits ? START_C : START_B;
+  const values = digits ? chars.match(/../g).map(Number) : [...chars].map((char) => {
     const value = char.charCodeAt(0) - 32;
     return value >= 0 && value <= 94 ? value : 13;
   });
-  const check = values.reduce((sum, value, i) => sum + value * (i + 1), START_B) % 103;
-  return [START_B, ...values, check, STOP].map((value) => PATTERNS[value]).join('');
+  const check = values.reduce((sum, value, i) => sum + value * (i + 1), start) % 103;
+  return [start, ...values, check, STOP].map((value) => PATTERNS[value]).join('');
 }
 
 export function code128Svg(text, { height = 36, id = 'barcode' } = {}) {
